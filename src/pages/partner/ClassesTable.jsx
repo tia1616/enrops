@@ -583,8 +583,11 @@ function ClassMediaLine({ c, ask, file, viewer, canEdit, orgId, partnerName, ter
   const keyOfClass = (o) => `${o.kind}:${o.class_id}`;
   // This class's own due date (20261130a): its start minus the ask's lead
   // time. Only while it's still asked for, missing and not yet started.
+  // A class that has already started isn't asked for any more (the same rule
+  // mediaGaps uses for the To do), so it gets the quiet "+ Add" link, not amber.
   const today = todayIso();
-  const due = !file && ask.wanted && stillToPromote(c, today) ? dueText(classDueDate(c.first_date, ask.lead_weeks), today) : "";
+  const asked = ask.wanted && stillToPromote(c, today);
+  const due = !file && asked ? dueText(classDueDate(c.first_date, ask.lead_weeks), today) : "";
 
   // The partner's rows stay clean: a small marker when it's in, and only the
   // due date when it isn't (the gallery and the "1 of 4" count say the rest).
@@ -596,7 +599,7 @@ function ClassMediaLine({ c, ask, file, viewer, canEdit, orgId, partnerName, ter
   const accept = ask.file_types.map((t) => (t === "pdf" ? "application/pdf" : t === "png" ? "image/png" : "image/jpeg")).join(",");
 
   // Not asked for and not added: one quiet link, never amber (20261124m).
-  if (!ask.wanted && !file && !pending) {
+  if (!asked && !file && !pending) {
     if (!canEdit) return null;
     return (
       <div className="mt-0.5 text-xs">
@@ -613,7 +616,7 @@ function ClassMediaLine({ c, ask, file, viewer, canEdit, orgId, partnerName, ter
   return (
     <div className="mt-0.5 text-xs">
       <span className="font-semibold text-j2s-ink/70">{label}:</span>{" "}
-      {file ? <span className="text-emerald-700">✓ Added</span> : ask.wanted ? <span className="text-amber-700">Not added yet{due ? `, ${due}` : ""}</span> : null}
+      {file ? <span className="text-emerald-700">✓ Added</span> : asked ? <span className="text-amber-700">Not added yet{due ? `, ${due}` : ""}</span> : null}
       <div className="flex flex-wrap gap-x-3">
         {file && <button type="button" className={btn} onClick={view} disabled={!!busy}>{busy === "view" ? "Opening…" : "View"}</button>}
         {canEdit && !pending && (
@@ -650,7 +653,7 @@ function ClassMediaLine({ c, ask, file, viewer, canEdit, orgId, partnerName, ter
           </div>
         </div>
       )}
-      {!file && ask.wanted && <div className="text-j2s-ink/55">{askLine(ask, partnerName)}{ask.note ? ` · ${ask.note}` : ""}</div>}
+      {!file && asked && <div className="text-j2s-ink/55">{askLine(ask, partnerName)}{ask.note ? ` · ${ask.note}` : ""}</div>}
       {note?.ok && <div role="status" className="text-emerald-700">{note.ok}</div>}
       {note?.err && <div role="alert" className="text-red-700">{note.err}</div>}
     </div>
