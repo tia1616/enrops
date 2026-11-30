@@ -15,6 +15,7 @@
 //     draft filled in - its own preview, test send, recipient list and log.
 // Nothing is sent without the operator pressing a button for it.
 import { useEffect, useMemo, useState } from "react";
+import { useCoversScreen } from "../../../lib/screenCover.js";
 import { supabase } from "../../../lib/supabase.js";
 import MessageFamiliesModal from "./MessageFamiliesModal.jsx";
 import {
@@ -57,6 +58,10 @@ const choiceStyle = (on, disabled) => ({
 //   onChanged - re-derive the schedule after a successful write; returns false if
 //               that refresh failed
 export default function RescheduleSessionModal({ mode = "skip", program, schedule, skip, orgId, senderName, onChanged, onClose }) {
+  // Owns the screen while open (see src/lib/screenCover.js). It can open Message
+  // families on top of itself; the cover is counted, so the page stays pinned
+  // until both close.
+  useCoversScreen(true);
   const sessions = useMemo(
     () => (schedule ?? []).filter((x) => x?.kind === "session").map((x) => x.date).sort(),
     [schedule],
