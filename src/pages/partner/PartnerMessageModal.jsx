@@ -22,6 +22,22 @@ import { sendPartnerMessage, listPartnerMessages, listMessageContacts } from "..
 import { formatDate } from "../../lib/providerDocumentLogic.js";
 import { localDateOf } from "../../lib/partnerPortalLogic.js";
 
+// The button that opens it, the same on both sides (Jessica 2026-11-30: "a
+// different color with a messaging icon"): filled orange with a speech bubble,
+// so it reads as an action apart from the purple outline buttons around it.
+export function MessageButton({ name, onClick }) {
+  return (
+    <button type="button" onClick={onClick}
+      className="inline-flex items-center gap-2 rounded-lg bg-j2s-orange px-3 py-1.5 text-sm font-semibold text-j2s-ink shadow-sm hover:brightness-95">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+      </svg>
+      Message {name}
+    </button>
+  );
+}
+
 export default function PartnerMessageModal({ partnerId, direction, orgName = "", partnerName = "", onClose }) {
   const toProvider = direction === "to_provider";
   const toName = toProvider ? (orgName || "the provider") : (partnerName || "the partner");
