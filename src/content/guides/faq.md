@@ -147,6 +147,12 @@ Every published class has either finished, or started while **Settings → Late 
 ### Can my school or park see our classes and insurance themselves? {#faq-partner-login}
 Yes. Give them a login from **Partner portal → open the partner → People & emails**. See **Give your school partner a login**.
 
+### How do I send a message to my school partner? {#faq-partner-message}
+**Partner portal**, open the partner, then tap **Message** and their name at the top. It goes as an email, and their reply comes straight to you. See **Message a school partner**.
+
+### My partner wants plain pictures, not flyers. Can they ask for that? {#faq-partner-images}
+Yes. They tick **Ask for an image (no text) for each class**: plain pictures with no words, for their own marketing and social posts. See **Flyers, social graphics and images for a partner**.
+
 ### Can my partner see what families paid? {#faq-partner-paid}
 Only if you turn it on for that partner: **Partner portal → open the partner → Classes → Show ... what families paid**. It's off until you do. See **When a class finishes: the partner summary**.
 
