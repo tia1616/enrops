@@ -27,8 +27,10 @@
 // Mount once at the app root.
 
 import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { registerSW } from 'virtual:pwa-register';
 import { useScreenCovered } from '../../lib/screenCover.js';
+import { isWorkTypingTarget } from '../../lib/typedWork.js';
 
 const PURPLE = '#1C004F';
 const INK = '#1a1a1a';
@@ -42,6 +44,25 @@ export default function PwaUpdateToast() {
   // page reloaded, and his message was gone. Nothing is lost by waiting: the
   // update is still there when the panel closes.
   const covered = useScreenCovered();
+
+  // AND WAITS ONCE YOU HAVE TYPED ON THIS PAGE (Jessica 2026-11-30: "fix the
+  // update banner on the full-page editors too"). The campaign editor, the
+  // automation editor, the class builder and the rest are whole pages, not
+  // panels, and Update reloads them just the same. Rather than teach every
+  // editor to report "unsaved", the toast notices typing itself: after any typing
+  // into a field on this page it stays hidden until you move to another page,
+  // where it shows again. Saved or not, nothing typed can be reloaded away.
+  // Search boxes, tick boxes and buttons do not count - nothing is lost there.
+  const location = useLocation();
+  const [typedOnPath, setTypedOnPath] = useState(null);
+  useEffect(() => {
+    const onInput = (e) => {
+      if (isWorkTypingTarget(e.target)) setTypedOnPath(window.location.pathname);
+    };
+    document.addEventListener('input', onInput, true);
+    return () => document.removeEventListener('input', onInput, true);
+  }, []);
+  const typedHere = typedOnPath !== null && typedOnPath === location.pathname;
 
   useEffect(() => {
     const update = registerSW({
@@ -58,7 +79,7 @@ export default function PwaUpdateToast() {
 
   // `updating` keeps it up once pressed, so a panel opening mid-update cannot hide
   // the "Loading it now" state.
-  if (!needRefresh || (covered && !updating)) return null;
+  if (!needRefresh || ((covered || typedHere) && !updating)) return null;
 
   const onUpdate = () => {
     if (updating) return;
@@ -77,7 +98,10 @@ export default function PwaUpdateToast() {
       role="status"
       style={{
         position: 'fixed',
-        bottom: 20,
+        // Above any bar pinned to the bottom of a page (the campaign steps and
+        // schedule review register theirs through useEnnieLift), and above an
+        // iPhone's home bar - never on top of a Save or Send button.
+        bottom: 'calc(20px + var(--ennie-lift, 0px) + env(safe-area-inset-bottom, 0px))',
         left: 16,
         right: 16,
         maxWidth: 420,
