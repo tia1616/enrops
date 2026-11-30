@@ -153,6 +153,7 @@ export default function MarketingAsksSection({ partner, viewer = "partner", orgN
               return (
                 <div key={item.key} className="rounded-xl border border-j2s-ink/10 p-3">
                   <div className="text-sm font-semibold text-j2s-ink">{item.label} for each class</div>
+                  {item.purpose && <div className="mt-0.5 text-xs text-j2s-ink/60">{item.purpose(partner.partner_name)}</div>}
                   {a.wanted ? (
                     <>
                       <div className="mt-1 text-sm text-j2s-ink/80">{askLine(a, partner.partner_name)}</div>
@@ -170,6 +171,7 @@ export default function MarketingAsksSection({ partner, viewer = "partner", orgN
                   <input type="checkbox" checked={a.wanted} onChange={(e) => change(item.key, { wanted: e.target.checked })} className="h-4 w-4" />
                   Ask for {item.lower} for each class
                 </label>
+                {item.purpose && <p className="mt-0.5 pl-6 text-xs text-j2s-ink/60">{item.purpose(null)}</p>}
                 {a.wanted && (
                   <div className="mt-2 grid gap-2 pl-6 text-sm text-j2s-ink">
                     <div>
@@ -184,12 +186,10 @@ export default function MarketingAsksSection({ partner, viewer = "partner", orgN
                         ))}
                       </div>
                     </div>
-                    {item.logo !== false && (
-                      <label className="flex items-center gap-2">
-                        <input type="checkbox" className="h-4 w-4" checked={a.needs_logo} onChange={(e) => change(item.key, { needs_logo: e.target.checked })} />
-                        Must include our logo
-                      </label>
-                    )}
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" className="h-4 w-4" checked={a.needs_logo} onChange={(e) => change(item.key, { needs_logo: e.target.checked })} />
+                      Must include our logo
+                    </label>
                     {item.accessible && (
                       <label className="flex items-start gap-2">
                         <input type="checkbox" className="mt-0.5 h-4 w-4" checked={a.needs_accessible} onChange={(e) => change(item.key, { needs_accessible: e.target.checked })} />

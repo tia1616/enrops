@@ -86,6 +86,10 @@ eq('due text', [dueText('2026-12-15', '2026-12-01'), dueText('2026-12-15', '2026
 eq('image ask line with a lead time', askLine({ item_key: 'image', wanted: true, file_types: ['jpg', 'png'], needs_logo: false, needs_accessible: true, lead_weeks: 4 }, 'Vancouver'),
   'JPG or PNG · needed 4 weeks before each class starts');
 eq('image is an item, after the social graphic', MARKETING_ITEMS.map((i) => i.key), ['flyer', 'social_graphic', 'image']);
+eq('image ask can carry the logo, like the others', askLine({ item_key: 'image', wanted: true, file_types: ['png'], needs_logo: true, needs_accessible: false }, 'Vancouver'),
+  "PNG · with Vancouver's logo");
+eq('image says it is for the partner\'s own posts', [MARKETING_ITEMS[2].purpose('Vancouver'), MARKETING_ITEMS[2].purpose(null)],
+  ["Plain pictures with no words on them, for Vancouver's own marketing and social posts.", 'Plain pictures with no words on them, for your own marketing and social posts.']);
 {
   // Today Dec 1. p1 starts Dec 10 (4 weeks: due Nov 12, needed now), p2 Feb 2
   // (due Jan 5), p3 already started (left out), p4 cancelled, p5 has its flyer.
