@@ -107,6 +107,10 @@ const BARE_ROUTES = new Set([
   // their SELECT policies), which is what actually bounds a non-admin caller
   // of platform_revenue_by_state() to their own org rather than every org.
   'platform/revenue-by-state',
+  // platform/ennie-questions is read-only (Ennie's question log, 2026-11-30).
+  // Bare like its neighbours: platform_admins checked in the component, and
+  // again by ennie_questions' RLS (own rows, or every row for is_platform_admin()).
+  'platform/ennie-questions',
 ]);
 
 // ---------------------------------------------------------------------------
