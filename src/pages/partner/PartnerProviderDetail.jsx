@@ -30,7 +30,7 @@ import PartnerDecision from "./PartnerDecision.jsx";
 import ClassesTable from "./ClassesTable.jsx";
 import MarketingAsksSection from "./MarketingAsksSection.jsx";
 import EmailsSent from "./EmailsSent.jsx";
-import PartnerMessageModal from "./PartnerMessageModal.jsx";
+import PartnerMessageModal, { MessageButton } from "./PartnerMessageModal.jsx";
 import { RecordTabRow, RecordTabPanel, RecordSection, SectionJumps, useRecordTab, alertFor } from "./RecordTabs.jsx";
 import { decisionTag, worstAlert } from "../../lib/recordTabs.js";
 
@@ -140,10 +140,7 @@ export default function PartnerProviderDetail() {
       {/* Message button beside the name (20261130a): where a vendor profile puts "Send message". */}
       <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-bold text-j2s-ink">{orgName}</h1>
-        <button type="button" onClick={() => setMessaging(true)}
-          className="rounded-lg border border-j2s-purple px-3 py-1.5 text-sm font-semibold text-j2s-purple hover:bg-j2s-purple/5">
-          Message {orgName || "them"}
-        </button>
+        <MessageButton name={orgName || "them"} onClick={() => setMessaging(true)} />
       </div>
       {messaging && (
         <PartnerMessageModal partnerId={m.partner_id} direction="to_provider" orgName={orgName} partnerName={m.partner_name}

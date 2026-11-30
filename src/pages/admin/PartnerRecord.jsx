@@ -29,7 +29,7 @@ import MarketingAsksSection from "../partner/MarketingAsksSection.jsx";
 import ProviderTodo from "./ProviderTodo.jsx";
 import { partnerTodo } from "../../lib/partnerTodo.js";
 import EmailsSent from "../partner/EmailsSent.jsx";
-import PartnerMessageModal from "../partner/PartnerMessageModal.jsx";
+import PartnerMessageModal, { MessageButton } from "../partner/PartnerMessageModal.jsx";
 import { RecordTabRow, RecordTabPanel, RecordSection, SectionJumps, useRecordTab, alertFor } from "../partner/RecordTabs.jsx";
 import { decisionTag, worstAlert } from "../../lib/recordTabs.js";
 
@@ -225,10 +225,7 @@ export default function PartnerRecord() {
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12, margin: "8px 0 4px" }}>
         <h1 style={{ margin: 0, color: PURPLE, fontSize: 24, fontWeight: 700 }}>{partner.partner_name}</h1>
         {canManage && !partner.inactive && (
-          <button type="button" onClick={() => setMessaging(true)}
-            style={{ border: `1px solid ${PURPLE}`, color: PURPLE, background: "#fff", borderRadius: 8, padding: "6px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
-            Message {partner.partner_name}
-          </button>
+          <MessageButton name={partner.partner_name} onClick={() => setMessaging(true)} />
         )}
       </div>
       {messaging && (
