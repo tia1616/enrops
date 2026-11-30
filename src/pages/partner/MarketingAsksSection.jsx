@@ -22,7 +22,8 @@ const blankAsk = (key) => ({ item_key: key, wanted: false, file_types: ["pdf", "
 // "Needed N weeks before each class starts" (20261130a, Jessica 2026-11-30): a
 // lead time, never a calendar date, since the ask is one rule for every class
 // this term and later. Each class's own due date shows on its row in Classes.
-const LEAD_CHOICES = [1, 2, 3, 4, 5, 6, 8, 10, 12];
+// Every value the database accepts (1-12), so the form always shows what's saved.
+const LEAD_CHOICES = Array.from({ length: 12 }, (_, i) => i + 1);
 
 export default function MarketingAsksSection({ partner, viewer = "partner", orgName = "", canEdit = false, onSaved }) {
   const isPartner = viewer === "partner";
