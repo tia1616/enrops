@@ -17,7 +17,7 @@ import { MARKETING_ITEMS, FILE_TYPES, ACCESSIBLE_HINT, askLine, extOfPath } from
 import { fileProblem, formatDate } from "../../lib/providerDocumentLogic.js";
 import { localDateOf } from "../../lib/partnerPortalLogic.js";
 
-const blankAsk = (key) => ({ item_key: key, wanted: false, file_types: ["pdf", "jpg", "png"], needs_logo: false, needs_accessible: false, note: "" });
+const blankAsk = (key) => ({ item_key: key, wanted: false, file_types: ["pdf", "jpg", "png"], needs_logo: false, needs_accessible: false, note: "", needed_by: null });
 
 export default function MarketingAsksSection({ partner, viewer = "partner", orgName = "", canEdit = false, onSaved }) {
   const isPartner = viewer === "partner";
@@ -69,7 +69,12 @@ export default function MarketingAsksSection({ partner, viewer = "partner", orgN
       .then(() => setMarketingAsk(partner.id, next))
       .then(() => {
         savedNote.current[key] = next.note ?? "";
-        setMsg((m) => ({ ...m, [key]: { ok: "Saved." } }));
+        // True as said: saving an ask that is on emails the provider's owners
+        // and admins once it has sat 10 minutes unchanged (partner-marketing-notify-cron
+        // runs every 15), with this note and date, replying to whoever saved it.
+        setMsg((m) => ({ ...m, [key]: { ok: isPartner && next.wanted
+          ? `Saved. ${orgName || "The provider"} gets an email with this within half an hour.`
+          : "Saved." } }));
         onSaved?.();
       })
       .catch((err) => setMsg((m) => ({ ...m, [key]: { err: `That didn't save: ${err?.message ?? "unknown error"}` } })));
@@ -126,7 +131,7 @@ export default function MarketingAsksSection({ partner, viewer = "partner", orgN
     <section id="marketing-asks" className="mt-5 scroll-mt-24 rounded-2xl bg-white p-4 shadow-card">
       <h2 className="text-base font-bold text-j2s-ink">
         {/* Says "flyers" (Jessica 2026-11-25: "i don't see flyer asks?"). */}
-        {isPartner ? `Flyers and social graphics you ask ${orgName || "this provider"} for` : `Flyers and social graphics ${partner.partner_name} asks for`}
+        {isPartner ? `Flyers, social graphics and images you ask ${orgName || "this provider"} for` : `Flyers, social graphics and images ${partner.partner_name} asks for`}
       </h2>
       <p className="mt-1 text-sm text-j2s-ink/70">
         {isPartner
@@ -173,10 +178,12 @@ export default function MarketingAsksSection({ partner, viewer = "partner", orgN
                         ))}
                       </div>
                     </div>
-                    <label className="flex items-center gap-2">
-                      <input type="checkbox" className="h-4 w-4" checked={a.needs_logo} onChange={(e) => change(item.key, { needs_logo: e.target.checked })} />
-                      Must include our logo
-                    </label>
+                    {item.logo !== false && (
+                      <label className="flex items-center gap-2">
+                        <input type="checkbox" className="h-4 w-4" checked={a.needs_logo} onChange={(e) => change(item.key, { needs_logo: e.target.checked })} />
+                        Must include our logo
+                      </label>
+                    )}
                     {item.accessible && (
                       <label className="flex items-start gap-2">
                         <input type="checkbox" className="mt-0.5 h-4 w-4" checked={a.needs_accessible} onChange={(e) => change(item.key, { needs_accessible: e.target.checked })} />
@@ -184,8 +191,14 @@ export default function MarketingAsksSection({ partner, viewer = "partner", orgN
                       </label>
                     )}
                     <label className="text-xs font-semibold text-j2s-ink/60">
-                      Anything else, in your words
-                      <input type="text" maxLength={300} value={a.note} onChange={(e) => typeNote(item.key, e.target.value)}
+                      Needed by <span className="font-normal">(optional)</span>
+                      <input type="date" value={a.needed_by ?? ""} min={localDateOf(new Date())}
+                        onChange={(e) => change(item.key, { needed_by: e.target.value || null })}
+                        className="mt-1 block rounded border border-j2s-ink/20 px-2 py-1 text-sm font-normal text-j2s-ink" />
+                    </label>
+                    <label className="text-xs font-semibold text-j2s-ink/60">
+                      What you need and why, in your words
+                      <textarea rows={2} maxLength={600} value={a.note} onChange={(e) => typeNote(item.key, e.target.value)}
                         onBlur={() => saveNote(item.key)}
                         placeholder={item.example}
                         className="mt-1 block w-full rounded border border-j2s-ink/20 px-2 py-1 text-sm font-normal text-j2s-ink" />

@@ -311,6 +311,11 @@ verify_jwt = false
 [functions.partner-invites]
 verify_jwt = true
 
+# Partner messages (20261130a). Signed in; create_partner_message, called AS the
+# caller, decides who may send and to whom (the anon key alone gets 'not allowed').
+[functions.partner-message]
+verify_jwt = true
+
 [functions.marketing-resend-webhook]
 verify_jwt = false
 

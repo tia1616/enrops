@@ -281,7 +281,12 @@ async function sendRaw(brand: Brand, to: string, subject: string, html: string, 
 /** Claim one group's rows, email each recipient the lines that are theirs, confirm or release. */
 async function sendGroup(supabase: SupabaseClient, brand: Brand, rows: NoticeRow[]) {
   const kind = rows[0].kind;
-  const replyTo = kind === "media" ? (await loadOrgBrand(supabase, rows[0].organization_id)).tenant_reply_to : null;
+  // media: the provider's own reply address. ask (20261130a): the person at the
+  // partner who saved the ask, so the provider's reply reaches them, not the
+  // enrops inbox; null (no login found) falls back to the enrops inbox as before.
+  const replyTo = kind === "media"
+    ? (await loadOrgBrand(supabase, rows[0].organization_id)).tenant_reply_to
+    : (rows.find((r) => r.asker_email)?.asker_email ?? null);
   // Media ids go in chunks: PostgREST's .in() fails past ~100 long keys
   // (reference_postgrest_in_url_ceiling), which would fail a big group forever.
   const claim = async (all: NoticeRow[]): Promise<NoticeRow[]> => {
@@ -378,8 +383,9 @@ async function send(brand: Brand, rows: NoticeRow[], to: string, replyTo: string
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${RESEND_API_KEY}` },
       body: JSON.stringify({
         // A partner replying about a flyer reaches the provider's own reply
-        // address when it has one; otherwise, and for every ask email, the
-        // enrops inbox (a real mailbox; mail.enrops.com has no MX).
+        // address when it has one; a provider replying to an ask reaches the
+        // person at the partner who asked (20261130a). Otherwise the enrops
+        // inbox (a real mailbox; mail.enrops.com has no MX).
         from: formatFromAddress(brand), to, reply_to: replyTo ?? brand.reply_to, subject, html, text,
         tags: [{ name: "type", value: rows[0].kind === "ask" ? "partner_marketing_ask" : "partner_marketing_media" }],
       }),

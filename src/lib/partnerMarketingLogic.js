@@ -15,6 +15,12 @@ export const MARKETING_ITEMS = [
     example: "e.g. 8.5 x 11 portrait, 4 weeks before the class starts" },
   { key: "social_graphic", label: "Social graphic", plural: "Social graphics", lower: "a social graphic", accessible: false,
     example: "e.g. 1080 x 1080 square, 4 weeks before the class starts" },
+  // 20261130a (Stacey Allington, City of Vancouver: "our marketing coordinator
+  // will combine all the camps into one post"): a plain picture per class with
+  // no words on it, for a partner that makes its own posts.
+  // `logo: false`: a picture with no words carries no logo either.
+  { key: "image", label: "Image (no text)", plural: "Images (no text)", lower: "an image (no text)", accessible: false, logo: false,
+    example: "e.g. one photo per camp, no words on it, so we can build one combined post" },
 ];
 export const FILE_TYPES = [
   { key: "pdf", label: "PDF" },
@@ -48,7 +54,16 @@ export function askLine(ask, partnerName = "the partner") {
     typesText(ask.file_types),
     ask.needs_logo ? `with ${partnerName}'s logo` : null,
     ask.needs_accessible && itemOf(ask.item_key).accessible ? "accessible (ADA)" : null,
+    ask.needed_by ? `needed by ${neededByLabel(ask.needed_by)}` : null,
   ].filter(Boolean).join(" · ");
+}
+
+/** "Fri, Dec 4" from "2026-12-04", read as a calendar date (never shifted by timezone). */
+export function neededByLabel(d) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d ?? "");
+  if (!m) return "";
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))
+    .toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 }
 
 /** A reason this file can't be used for this ask, or null when it fits. */
