@@ -14,6 +14,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import ReactMarkdown from "react-markdown";
 import { supabase } from "../../lib/supabase";
 import Ennie from "../Ennie.jsx";
+import { useCoversScreen, useScreenCovered } from "../../lib/screenCover.js";
 
 const PURPLE = "#1C004F";
 const BRIGHT = "#5847C9";
@@ -160,13 +161,14 @@ export default function EnnieChat({ org, user }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [open, close]);
 
-  // A phone sheet covers the page; stop the page scrolling underneath it.
-  useEffect(() => {
-    if (!(open && phone)) return undefined;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = prev; };
-  }, [open, phone]);
+  // A phone sheet covers the page; stop the page scrolling underneath it. The
+  // shared lock, not body overflow:hidden, which iPhone Safari scrolls straight
+  // through (see src/lib/screenCover.js).
+  useCoversScreen(open && phone);
+  // Another panel covering the screen (Message families) hides the corner button,
+  // which otherwise sat on top of that panel's Send button on a phone (Jeff,
+  // 2026-11-30). Never hidden while Ennie herself is open.
+  const coveredByOther = useScreenCovered() && !open;
 
   async function ask(text) {
     const question = String(text ?? "").trim();
@@ -256,7 +258,7 @@ export default function EnnieChat({ org, user }) {
 
   return (
     <>
-      {!(open && phone) && (
+      {!(open && phone) && !coveredByOther && (
         <button
           ref={launcherRef}
           type="button"
