@@ -32,6 +32,8 @@ Deno.test("text can never open a tag, and tags always close", () => {
   assertEquals(safeBodyHtml("<p><strong>unclosed"), "<p><strong>unclosed</strong></p>");
   assertEquals(safeBodyHtml("</p>stray"), "stray");
   assertEquals(safeBodyHtml("<strong><em>x</strong>y</em>"), "<strong><em>x</em></strong>y");
+  assertEquals(safeBodyHtml('<p>See <a href="https://x.com">this</p>after'),
+    '<p>See <a href="https://x.com" style="color:#1a56db;">this</a></p>after');
 });
 
 Deno.test("plain text half", () => {

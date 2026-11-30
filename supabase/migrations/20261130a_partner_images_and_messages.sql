@@ -309,13 +309,14 @@ create index if not exists partner_messages_partner_idx on public.partner_messag
 create index if not exists partner_messages_sender_idx on public.partner_messages (sender_user_id, created_at desc);
 alter table public.partner_messages enable row level security;
 
--- Read: the provider's members, or any login of that partner. Both sides see
--- the same list. Writes only through create_partner_message (definer) and the
--- edge function (service role).
+-- Read: the provider's owners and admins (the people who send and receive
+-- these; not instructors or staff), or any login of that partner. Both sides
+-- see the same list. Writes only through create_partner_message (definer) and
+-- the edge function (service role).
 drop policy if exists partner_messages_select on public.partner_messages;
 create policy partner_messages_select on public.partner_messages
   for select to authenticated using (
-    public.is_org_member(organization_id)
+    public.can_admin_org(organization_id)
     or exists (select 1 from private.current_partner_access() a
                where a.partner_id = partner_messages.partner_id
                  and a.organization_id = partner_messages.organization_id));
@@ -357,6 +358,12 @@ begin
 
   if p_direction = 'to_provider' then
     -- A login of this partner (any role, any sites) writes to the provider.
+    -- Through current_partner_access(), the portal's own rule, so a login of an
+    -- archived partner is refused here exactly as it is everywhere else.
+    if not exists (select 1 from private.current_partner_access() a
+                   where a.partner_id = p_partner_id and a.organization_id = v_org) then
+      raise exception 'not allowed' using errcode = '42501';
+    end if;
     select c.contact_name, lower(btrim(c.contact_email::text)) into v_sender_name, v_sender_email
     from public.partner_portal_access pa
     join public.partner_contacts c on c.id = pa.contact_id
@@ -377,6 +384,9 @@ begin
   elsif p_direction = 'to_partner' then
     if not public.can_admin_org(v_org) then
       raise exception 'not allowed' using errcode = '42501';
+    end if;
+    if exists (select 1 from public.partners p where p.id = p_partner_id and coalesce(p.inactive, false)) then
+      raise exception 'this partner is archived' using errcode = '22023';
     end if;
     select m.name, lower(btrim(m.email)) into v_sender_name, v_sender_email
     from public.org_members m

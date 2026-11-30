@@ -81,6 +81,9 @@ eq('no date, no label', neededByLabel(null), '');
 eq('image ask line with a date', askLine({ item_key: 'image', wanted: true, file_types: ['jpg', 'png'], needs_logo: false, needs_accessible: true, needed_by: '2026-12-04' }, 'Vancouver'),
   'JPG or PNG · needed by Fri, Dec 4');
 eq('image is an item, after the social graphic', MARKETING_ITEMS.map((i) => i.key), ['flyer', 'social_graphic', 'image']);
+eq('to do says the date', partnerTodo({ s, instructors: [], orgName: 'J2S', today: '2026-11-23',
+  mediaGaps: mediaGaps(classes, [{ ...flyer, needed_by: '2026-12-04' }], rows), partnerName: 'Happy Valley' })[0]?.text,
+  'Happy Valley asks for a flyer on each class, needed by Fri, Dec 4. 1 class still needs one.');
 eq('image share name', shareName('Minecraft Makers', 'WI27', 'image', 'jpg'), 'Minecraft Makers - WI27 - Image (no text).jpg');
 
 console.log(`\n${pass} passed, ${fail} failed`);
