@@ -4,7 +4,7 @@
 // button). Pure, so the rule is pinned by typedWork.test.mjs.
 //
 // COUNTS: a text box, a text area, a rich editor (contenteditable), number/date
-// fields - anything a person types into and would have to type again.
+// fields, a dropdown - anything a person would have to enter again.
 // DOES NOT COUNT: search boxes (filtering a list loses nothing), tick boxes, radio
 // buttons, buttons, colour pickers and file pickers.
 
@@ -15,7 +15,8 @@ const NOT_WORK_INPUT_TYPES = new Set([
 export function isWorkTypingTarget(el) {
   if (!el || typeof el !== "object") return false;
   const tag = String(el.tagName || "").toUpperCase();
-  if (tag === "TEXTAREA") return true;
+  // A dropdown choice is work too: a reload resets it (code review 2026-11-30).
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
   if (tag === "INPUT") {
     const type = String(el.type || "text").toLowerCase();
     return !NOT_WORK_INPUT_TYPES.has(type);

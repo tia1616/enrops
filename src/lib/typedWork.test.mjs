@@ -14,6 +14,7 @@ eq('price (number)', w({ tagName: 'INPUT', type: 'number' }), true);
 eq('date field', w({ tagName: 'INPUT', type: 'date' }), true);
 eq('textarea', w({ tagName: 'TEXTAREA' }), true);
 eq('rich editor body', w({ tagName: 'DIV', isContentEditable: true }), true);
+eq('dropdown (day / term / site) counts', w({ tagName: 'SELECT' }), true);
 eq('roster search box does not count', w({ tagName: 'INPUT', type: 'search' }), false);
 eq('tick box does not count', w({ tagName: 'INPUT', type: 'checkbox' }), false);
 eq('radio does not count', w({ tagName: 'INPUT', type: 'radio' }), false);
