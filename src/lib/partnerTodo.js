@@ -17,6 +17,7 @@
 
 import { instructorChecklist } from "./partnerPortalLogic.js";
 import { formatDate, EXPIRY_STATUS } from "./providerDocumentLogic.js";
+import { neededByLabel } from "./partnerMarketingLogic.js";
 
 const bad = (b) => b?.tone === "bad";
 const soon = (b) => b?.tone === "warn";
@@ -48,7 +49,7 @@ export function partnerTodo({ s, instructors, orgName, today, mediaGaps = [], pa
   for (const g of mediaGaps) {
     items.push({
       key: `media:${g.item.key}`, tone: "warn",
-      text: `${partnerName} asks for ${g.item.lower} on each class. ${g.count} ${g.count === 1 ? "class still needs one" : "classes still need one"}.`,
+      text: `${partnerName} asks for ${g.item.lower} on each class${g.neededBy ? `, needed by ${neededByLabel(g.neededBy)}` : ""}. ${g.count} ${g.count === 1 ? "class still needs one" : "classes still need one"}.`,
       // "marketing" opens Classes at the flyer asks (an alias, 2026-11-25).
       action: { type: "tab", tab: "marketing", label: "Go to the flyer asks" },
     });

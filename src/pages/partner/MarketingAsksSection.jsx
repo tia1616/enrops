@@ -33,6 +33,7 @@ export default function MarketingAsksSection({ partner, viewer = "partner", orgN
       const byKey = Object.fromEntries(MARKETING_ITEMS.map((i) => [i.key, blankAsk(i.key)]));
       for (const r of rows) byKey[r.item_key] = { ...r, note: r.note ?? "" };
       savedNote.current = Object.fromEntries(Object.entries(byKey).map(([k, v]) => [k, v.note]));
+      savedDate.current = Object.fromEntries(Object.entries(byKey).map(([k, v]) => [k, v.needed_by ?? null]));
       setAsks(byKey);
       setLogo(lg);
       setLoadError("");
@@ -92,6 +93,18 @@ export default function MarketingAsksSection({ partner, viewer = "partner", orgN
   function saveNote(key) {
     const a = asks[key];
     if ((a.note ?? "") !== (savedNote.current[key] ?? "")) save(key, a);
+  }
+  const savedDate = useRef({});
+  function saveDate(key) {
+    const a = asks[key];
+    const d = a.needed_by || null;
+    if (d === (savedDate.current[key] ?? null)) return;
+    if (d && d < localDateOf(new Date())) {
+      setMsg((m) => ({ ...m, [key]: { err: "Pick today or a later date." } }));
+      return;
+    }
+    savedDate.current[key] = d;
+    save(key, a);
   }
 
   async function onLogo(e) {
@@ -192,8 +205,12 @@ export default function MarketingAsksSection({ partner, viewer = "partner", orgN
                     )}
                     <label className="text-xs font-semibold text-j2s-ink/60">
                       Needed by <span className="font-normal">(optional)</span>
+                      {/* Saves when you leave the box, like the note: typing a year
+                          fires a change per digit (0002, 0020...), and each would
+                          otherwise save. A date before today isn't saved. */}
                       <input type="date" value={a.needed_by ?? ""} min={localDateOf(new Date())}
-                        onChange={(e) => change(item.key, { needed_by: e.target.value || null })}
+                        onChange={(e) => setAsks((x) => ({ ...x, [item.key]: { ...x[item.key], needed_by: e.target.value || null } }))}
+                        onBlur={() => saveDate(item.key)}
                         className="mt-1 block rounded border border-j2s-ink/20 px-2 py-1 text-sm font-normal text-j2s-ink" />
                     </label>
                     <label className="text-xs font-semibold text-j2s-ink/60">

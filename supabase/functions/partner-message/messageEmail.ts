@@ -62,6 +62,8 @@ export function safeBodyHtml(input: string): string {
     if (closing) {
       const at = open.lastIndexOf(t);
       if (at === -1) continue; // a close with no open: drop it
+      // A link never outlives the paragraph or bold around it.
+      if (linkOpen) { out.push("</a>"); linkOpen = false; }
       // Close anything opened inside it first, so tags always nest.
       while (open.length > at) out.push(`</${open.pop()}>`);
     } else {

@@ -156,6 +156,7 @@ export function mediaGaps(classes, asks, media) {
   const idx = media instanceof Map ? media : indexMedia(media);
   return wantedAsks(asks).map((a) => ({
     item: itemOf(a.item_key),
+    neededBy: a.needed_by ?? null, // 20261130a: the To do says when
     count: (classes || []).filter((c) => takesMarketing(c) && !idx.has(mediaKey(c.kind, c.class_id, a.item_key))).length,
   })).filter((g) => g.count > 0);
 }

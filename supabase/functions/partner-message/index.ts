@@ -61,8 +61,11 @@ serve(async (req) => {
 
   const m = row as MessageRow & { id: string; partner_id?: string; to_emails: string[]; copy_me: boolean; organization_id: string };
   const service = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-  const mark = (status: "sent" | "failed") =>
-    service.from("partner_messages").update({ status, sent_at: status === "sent" ? new Date().toISOString() : null }).eq("id", m.id);
+  const mark = async (status: "sent" | "failed") => {
+    const { error } = await service.from("partner_messages")
+      .update({ status, sent_at: status === "sent" ? new Date().toISOString() : null }).eq("id", m.id);
+    if (error) console.error(`[partner-message] could not mark ${m.id} ${status}: ${error.message}`);
+  };
 
   const to = m.to_emails.filter(isEmailAllowed);
   const cc = m.copy_me && isEmailAllowed(m.sender_email) && !to.includes(m.sender_email) ? [m.sender_email] : [];
@@ -72,18 +75,21 @@ serve(async (req) => {
     return json({ error: "Not sent: no one on the list can be emailed from this environment." }, 400);
   }
 
-  const partnerId = String(body.partner_id);
-  const link = m.direction === "to_provider"
-    ? `${PUBLIC_SITE_URL}/admin/partner-documents/${partnerId}`
-    : `${PUBLIC_SITE_URL}/partner/${partnerId}`;
-  const { subject, html, text } = renderMessage(m, link);
-  const brand = await loadOrgBrand(service, null); // enrops's verified sender
-  const from = `${encodeDisplayName(fromName(m))} <${brand.sender_email}>`;
-
+  // Everything after the row exists is inside the try, so any failure marks
+  // it failed rather than leaving it "Sending" for ever.
   try {
+    const partnerId = String(body.partner_id);
+    const link = m.direction === "to_provider"
+      ? `${PUBLIC_SITE_URL}/admin/partner-documents/${partnerId}`
+      : `${PUBLIC_SITE_URL}/partner/${partnerId}`;
+    const { subject, html, text } = renderMessage(m, link);
+    const brand = await loadOrgBrand(service, null); // enrops's verified sender
+    const from = `${encodeDisplayName(fromName(m))} <${brand.sender_email}>`;
     const { res } = await fetchWithRateLimitRetry(() => fetch("https://api.resend.com/emails", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${RESEND_API_KEY}` },
+      // One message row = one email: if Resend took it but the answer was lost,
+      // a retry of the same row is dropped by Resend rather than sent twice.
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${RESEND_API_KEY}`, "Idempotency-Key": `partner-message-${m.id}` },
       body: JSON.stringify({
         from, to, ...(cc.length ? { cc } : {}), reply_to: m.sender_email, subject, html, text,
         tags: [{ name: "type", value: "partner_message" }],
@@ -91,7 +97,8 @@ serve(async (req) => {
     }), SINGLE_EMAIL_RETRY);
     if (res.ok) {
       await mark("sent");
-      return json({ ok: true, id: m.id, to: m.to_emails }, 200);
+      // A count, not the addresses: a partner never needs the provider's admins' emails.
+      return json({ ok: true, id: m.id, to_count: m.to_emails.length }, 200);
     }
     console.error(`[partner-message] send failed: ${res.status} ${(await res.text()).slice(0, 200)}`);
   } catch (e) {

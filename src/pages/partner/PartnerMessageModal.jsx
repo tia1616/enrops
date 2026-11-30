@@ -71,7 +71,7 @@ export default function PartnerMessageModal({ partnerId, direction, orgName = ""
         partnerId, direction, subject: subject.trim(), bodyHtml: sanitizeRichHtml(bodyHtml),
         contactIds: toProvider ? null : [...picked], copyMe,
       });
-      const n = res?.to?.length ?? 0;
+      const n = res?.to_count ?? 0;
       setDone(toProvider
         ? `Sent to ${toName}. Their reply comes to your email.`
         : `Sent to ${n} ${n === 1 ? "person" : "people"} at ${toName}. Replies come to your email.`);
@@ -124,7 +124,7 @@ export default function PartnerMessageModal({ partnerId, direction, orgName = ""
                     {contacts.map((c) => (
                       <label key={c.id} className="flex items-center gap-2 py-1 text-sm text-j2s-ink">
                         <input type="checkbox" className="h-4 w-4" checked={picked.has(c.id)} disabled={sending}
-                          onChange={(e) => setPicked((s) => { const n = new Set(s); if (e.target.checked) n.add(c.id); else n.delete(c.id); return n; })} />
+                          onChange={(e) => { setDone(""); setPicked((s) => { const n = new Set(s); if (e.target.checked) n.add(c.id); else n.delete(c.id); return n; }); }} />
                         <span>{c.contact_name || c.contact_email}</span>
                         {c.contact_name && <span className="truncate text-xs text-j2s-ink/50">{c.contact_email}</span>}
                       </label>
@@ -134,13 +134,14 @@ export default function PartnerMessageModal({ partnerId, direction, orgName = ""
             )}
             <label className="block text-sm font-semibold text-j2s-ink">
               Subject
-              <input type="text" maxLength={200} value={subject} disabled={sending} onChange={(e) => setSubject(e.target.value)}
+              <input type="text" maxLength={200} value={subject} disabled={sending} onChange={(e) => { setDone(""); setSubject(e.target.value); }}
                 placeholder={toProvider ? "e.g. Images for our winter camps post" : "e.g. Winter camp flyers are ready"}
                 className="mt-1 block w-full rounded border border-j2s-ink/20 px-2 py-1.5 text-sm font-normal" />
             </label>
             <div>
               <span className="mb-1 block text-sm font-semibold text-j2s-ink">Message</span>
-              <RichBodyEditor value={bodyHtml} onChange={setBodyHtml} disabled={sending} rows={6} showPreview={false}
+              {/* Any edit clears the last "Sent to ..." so it never sits over a new draft. */}
+              <RichBodyEditor value={bodyHtml} onChange={(v) => { if (v !== bodyHtml) setDone(""); setBodyHtml(v); }} disabled={sending} rows={6} showPreview={false}
                 placeholder={toProvider ? "What you need, by when, and why." : "Write your message."} />
             </div>
             <label className="flex items-center gap-2 text-sm text-j2s-ink">
@@ -178,7 +179,10 @@ export default function PartnerMessageModal({ partnerId, direction, orgName = ""
                         {/* Stored as written; cleaned again before it is shown. */}
                         <div className="mt-2 rounded-lg bg-j2s-ink/[0.03] p-3 text-sm text-j2s-ink"
                           dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(m.body_html) }} />
-                        <div className="mt-1 text-xs text-j2s-ink/50">To {m.to_emails.join(", ")}</div>
+                        {/* A partner sees the provider's team by name, not each owner's and admin's address. */}
+                        <div className="mt-1 text-xs text-j2s-ink/50">
+                          To {toProvider && m.direction === "to_provider" ? `${orgName || "the provider"}'s team` : m.to_emails.join(", ")}
+                        </div>
                       </details>
                     </li>
                   ))}
