@@ -57,6 +57,7 @@ const RefundWatch = lazy(() => import('./pages/admin/dev/RefundWatch.jsx'));
 const OperatorOverview = lazy(() => import('./pages/admin/platform/OperatorOverview.jsx'));
 const StripeMoves = lazy(() => import('./pages/admin/platform/StripeMoves.jsx'));
 const RevenueByState = lazy(() => import('./pages/admin/platform/RevenueByState.jsx'));
+const EnnieQuestions = lazy(() => import('./pages/admin/platform/EnnieQuestions.jsx'));
 const CurriculaList = lazy(() => import('./pages/admin/curricula/CurriculaList.jsx'));
 const CurriculumNew = lazy(() => import('./pages/admin/curricula/CurriculumNew.jsx'));
 const CurriculumExtracting = lazy(() => import('./pages/admin/curricula/CurriculumExtracting.jsx'));
@@ -447,6 +448,7 @@ export default function App() {
         <Route path="platform/operators" element={<OperatorOverview />} />
         <Route path="platform/stripe-moves" element={<StripeMoves />} />
         <Route path="platform/revenue-by-state" element={<RevenueByState />} />
+        <Route path="platform/ennie-questions" element={<EnnieQuestions />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
