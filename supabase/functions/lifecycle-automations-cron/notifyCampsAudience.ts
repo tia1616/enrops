@@ -15,8 +15,11 @@
 // operator to tag every camp:
 //   - a ONE-DAY camp outside the summer months  -> a no-school-day camp
 //   - otherwise the month the camp STARTS in    -> winter break / spring break / summer
-// The month lists are a per-provider setting (automations.timing_override
-// .season_months), defaulting to a US school year. A camp starting in a month
+// The month lists are stored per provider (automations.timing_override
+// .season_months), defaulting to a US school year. There is NO screen for them
+// yet: a provider whose breaks fall elsewhere is changed in SQL until one is
+// built (AutomationEditor's TIMING_CONTROLS does not list this template, so a
+// Comms save never touches the key). A camp starting in a month
 // no list names (May, September...) matches no interest and is never announced:
 // silence is recoverable, telling a spring-break family about an October camp
 // is not.

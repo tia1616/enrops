@@ -2250,22 +2250,14 @@ async function resolveInstallmentReminderAudience(
   }));
 }
 
-// ─── Final class photo (instructor reminder, classes only) ──────────────────
-// Reminds whoever teaches a class's LAST session to take a class photo and share
-// it in enrops: once 2-7 days before (see finalPhotoReminder.ts for the window)
-// and again the morning of. Recipient = each confirmed assignment's instructor,
-// or the settled substitute covering that assignment on that day (a confirmed
-// sub can upload photos for the day they cover, 20261009b).
-// Skipped: provider has class photos off (nowhere to upload), partner-run classes
-// (photos are hidden from instructors there), camps (a "week before" a 5-day camp
-// is before it starts), and classes with no confirmed family (no one to share with).
 // ─── Camps you asked about (interest_camps_open) ────────────────────────────
 // Contact-based like welcome_contact: the audience is marketing_recipients
 // tagged 'website-notify' (website-lead-intake), because these families asked
 // to hear from us and have usually bought nothing. Each family gets ONE email
 // per run listing every open, upcoming camp that matches an interest they
-// ticked, minus camps they were already told about (notify_program_announcements)
-// and camps they are already registered for. The matching rule is
+// ticked, minus camps they were already told about (notify_program_announcements),
+// camps they are already registered for, and camps that are full (told about
+// later if a seat frees up). The matching rule is
 // notifyCampsAudience.ts.
 //
 // NOT forward-only, on purpose, and unlike welcome_contact/review_request: a
@@ -2321,6 +2313,27 @@ async function resolveNotifyCampsAudience(
     if (!kind) continue;
     camps.push({ id: p.id, kind, startsOn: p.first_session_date });
     campById.set(p.id, p);
+  }
+  if (camps.length === 0) return [];
+
+  // A FULL camp is not "open now", and "sign up soon" would land the family on a
+  // waitlist. program_seat_counts is the canonical seat rule (the one checkout
+  // enforces; service_role only). FAILS CLOSED: an unread count would announce
+  // full camps, so it throws and nothing is sent this run. A full camp is NOT
+  // recorded as told, so if a seat frees up it is announced on a later run.
+  const fullIds = new Set<string>();
+  {
+    const ids = camps.map((c) => c.id);
+    for (let i = 0; i < ids.length; i += 50) {
+      const { data: seats, error: seatErr } = await supabase.rpc("program_seat_counts", { p_program_ids: ids.slice(i, i + 50) });
+      if (seatErr) throw seatErr;
+      for (const s of (seats ?? []) as Array<{ program_id: string; is_full: boolean | null }>) {
+        if (s.is_full === true) fullIds.add(s.program_id);
+      }
+    }
+  }
+  for (let i = camps.length - 1; i >= 0; i--) {
+    if (fullIds.has(camps[i].id)) camps.splice(i, 1);
   }
   if (camps.length === 0) return [];
 
@@ -2428,6 +2441,15 @@ function notifyCampLine(p: any, catalogBase: string): NotifyCampLine {
   };
 }
 
+// ─── Final class photo (instructor reminder, classes only) ──────────────────
+// Reminds whoever teaches a class's LAST session to take a class photo and share
+// it in enrops: once 2-7 days before (see finalPhotoReminder.ts for the window)
+// and again the morning of. Recipient = each confirmed assignment's instructor,
+// or the settled substitute covering that assignment on that day (a confirmed
+// sub can upload photos for the day they cover, 20261009b).
+// Skipped: provider has class photos off (nowhere to upload), partner-run classes
+// (photos are hidden from instructors there), camps (a "week before" a 5-day camp
+// is before it starts), and classes with no confirmed family (no one to share with).
 async function resolveFinalClassPhotoAudience(
   supabase: SupabaseClient,
   a: AutomationRow,

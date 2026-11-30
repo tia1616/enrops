@@ -58,7 +58,7 @@ insert into public.automation_templates
    push_to_parent_portal, is_v1_enabled, sort_order, audience, audiences, lifecycle_stage)
 values (
   'interest_camps_open', 'Camps you asked about',
-  'When you publish camps, tells every family who signed up on your website to hear about them. A family who ticked spring break hears about your spring break camps, and the same for winter break, summer and no-school days. One morning email listing the new camps, within a day of them going live. Nobody hears about the same camp twice, and families already signed up for a camp are not told about it.',
+  'When you publish camps, tells every family who signed up on your website to hear about them. A family who ticked spring break hears about your spring break camps, and the same for winter break, summer and no-school days. One morning email listing the new camps, within a day of them going live. Nobody hears about the same camp twice. Camps that are full, and camps a family already registered for with the same email, are left out.',
   'notify_camps_open', 'camps', 'marketing',
   'Now open: {{camp_kinds}}',
   '<p style="margin:0 0 16px;">Hi {{first_name}},</p>' ||
