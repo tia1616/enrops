@@ -194,8 +194,12 @@ export default function ClassesTable({ partnerId, orgId, orgName, viewer = "part
   const wanted = wantedAsks(asks);
   // Every item a class can carry (20261124m): what the partner asked for, with
   // its rules, and the rest open to the provider anyway (any PDF, JPG or PNG).
+  // Plain images (20261130a) show only where they were asked for or one is
+  // already in, so a partner that never asks doesn't get a third line per class.
   const rowItems = MARKETING_ITEMS.map((i) => wanted.find((a) => a.item_key === i.key)
-    ?? { item_key: i.key, wanted: false, file_types: FILE_TYPES.map((t) => t.key) });
+    ?? { item_key: i.key, wanted: false, file_types: FILE_TYPES.map((t) => t.key) })
+    .filter((a) => a.item_key !== "image" || a.wanted
+      || (classes ?? []).some((c) => media.has(mediaKey(c.kind, c.class_id, "image"))));
 
   async function toggleRoster(c) {
     const k = keyOf(c);
@@ -297,7 +301,7 @@ export default function ClassesTable({ partnerId, orgId, orgName, viewer = "part
       {/* Nothing asked yet: tell the partner it can, and take it there. */}
       {viewer === "partner" && classes?.length > 0 && wanted.length === 0 && !mediaError && onAskMarketing && (
         <p className="px-4 pt-1 text-sm text-j2s-ink/70">
-          Want a flyer or social graphic for each class?{" "}
+          Want a flyer, social graphic or plain images for each class?{" "}
           <button type="button" onClick={onAskMarketing} className="font-semibold text-j2s-purple hover:underline">
             Ask {orgName || "the provider"} for them →
           </button>

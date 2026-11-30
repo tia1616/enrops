@@ -1,7 +1,7 @@
 // Marketing on the partner portal (20261123r).
 import {
   typesText, wantedAsks, askLine, fileProblemForAsk, indexMedia, mediaKey, shareName, extOfPath, mediaGaps,
-  galleryGroups, zipName, uniqueNames, isPicture,
+  galleryGroups, zipName, uniqueNames, isPicture, neededByLabel, MARKETING_ITEMS,
 } from './partnerMarketingLogic.js';
 import { partnerTodo } from './partnerTodo.js';
 
@@ -74,6 +74,14 @@ eq('to do: goes to the flyer asks', todo[0]?.action, { type: 'tab', tab: 'market
 eq('zip name', zipName('Journey to STEAM', 'Winter 2027'), 'Journey to STEAM - Winter 2027 - flyers and graphics.zip');
 eq('unique names in one zip', uniqueNames(['a.pdf', 'b.jpg', 'A.pdf', 'a.pdf']), ['a.pdf', 'b.jpg', 'A (2).pdf', 'a (3).pdf']);
 eq('picture or tile', [isPicture('o/x.JPG'), isPicture('o/x.png'), isPicture('o/x.pdf')], [true, true, false]);
+
+// Plain images and a needed-by date (20261130a).
+eq('needed-by label is the calendar date', neededByLabel('2026-12-04'), 'Fri, Dec 4');
+eq('no date, no label', neededByLabel(null), '');
+eq('image ask line with a date', askLine({ item_key: 'image', wanted: true, file_types: ['jpg', 'png'], needs_logo: false, needs_accessible: true, needed_by: '2026-12-04' }, 'Vancouver'),
+  'JPG or PNG · needed by Fri, Dec 4');
+eq('image is an item, after the social graphic', MARKETING_ITEMS.map((i) => i.key), ['flyer', 'social_graphic', 'image']);
+eq('image share name', shareName('Minecraft Makers', 'WI27', 'image', 'jpg'), 'Minecraft Makers - WI27 - Image (no text).jpg');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

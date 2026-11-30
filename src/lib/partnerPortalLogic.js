@@ -544,7 +544,7 @@ export function emailsTheyGet({ contacts = [], siteEmails = [], logins = [], ros
     {
       key: "flyers",
       title: "New flyers and graphics",
-      when: "When you add or replace a flyer or social graphic on one of their classes. A login limited to some sites hears only about those.",
+      when: "When you add or replace a flyer, social graphic or image on one of their classes. A login limited to some sites hears only about those.",
       to: signedInNames,
       note: signedInNames.length ? "" : nobodyYet,
     },

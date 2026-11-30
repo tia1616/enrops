@@ -14,7 +14,8 @@ const LINK_DAYS = 7;
 export async function listMarketingAsks(partnerId) {
   const { data, error } = await supabase
     .from("partner_marketing_asks")
-    .select("item_key, wanted, file_types, needs_logo, needs_accessible, note, updated_at")
+    // needed_by: 20261130a. Ship that migration to an environment BEFORE this page.
+    .select("item_key, wanted, file_types, needs_logo, needs_accessible, note, needed_by, updated_at")
     .eq("partner_id", partnerId);
   if (error) throw error;
   return data ?? [];
@@ -29,6 +30,7 @@ export async function setMarketingAsk(partnerId, ask) {
     p_needs_logo: !!ask.needs_logo,
     p_needs_accessible: !!ask.needs_accessible,
     p_note: ask.note ?? null,
+    p_needed_by: ask.needed_by || null,
   });
   if (error) throw error;
 }

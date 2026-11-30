@@ -29,6 +29,7 @@ import MarketingAsksSection from "../partner/MarketingAsksSection.jsx";
 import ProviderTodo from "./ProviderTodo.jsx";
 import { partnerTodo } from "../../lib/partnerTodo.js";
 import EmailsSent from "../partner/EmailsSent.jsx";
+import PartnerMessageModal from "../partner/PartnerMessageModal.jsx";
 import { RecordTabRow, RecordTabPanel, RecordSection, SectionJumps, useRecordTab, alertFor } from "../partner/RecordTabs.jsx";
 import { decisionTag, worstAlert } from "../../lib/recordTabs.js";
 
@@ -95,6 +96,7 @@ export default function PartnerRecord() {
   // (ClassesTable reports them; 20261123r). Amber on the To do list, never red.
   const [mediaGaps, setMediaGaps] = useState([]);
   const [emailCount, setEmailCount] = useState(null);
+  const [messaging, setMessaging] = useState(false); // the Message box (20261130a)
   const [decision, setDecision] = useState(null);
   // undefined = loading, null = couldn't load (20261119p).
   const [reqControl, setReqControl] = useState(undefined);
@@ -218,7 +220,21 @@ export default function PartnerRecord() {
     // the partner's portal.
     <div style={{ maxWidth: 860, margin: "0 auto", padding: "8px 0 40px", contain: "inline-size" }}>
       <Link to="/admin/partner-documents" style={{ fontSize: 13, color: MUTED, textDecoration: "none" }}>← All partners</Link>
-      <h1 style={{ margin: "8px 0 4px", color: PURPLE, fontSize: 24, fontWeight: 700 }}>{partner.partner_name}</h1>
+      {/* Message button beside the name (20261130a), the same box the partner has.
+          Admins only: create_partner_message requires can_admin_org. */}
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12, margin: "8px 0 4px" }}>
+        <h1 style={{ margin: 0, color: PURPLE, fontSize: 24, fontWeight: 700 }}>{partner.partner_name}</h1>
+        {canManage && !partner.inactive && (
+          <button type="button" onClick={() => setMessaging(true)}
+            style={{ border: `1px solid ${PURPLE}`, color: PURPLE, background: "#fff", borderRadius: 8, padding: "6px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+            Message {partner.partner_name}
+          </button>
+        )}
+      </div>
+      {messaging && (
+        <PartnerMessageModal partnerId={partnerId} direction="to_partner" orgName={org?.name ?? ""} partnerName={partner.partner_name}
+          onClose={() => setMessaging(false)} />
+      )}
       <p style={{ color: MUTED, fontSize: 14, marginTop: 0, lineHeight: 1.5, maxWidth: 620 }}>
         This is what {partner.partner_name} sees when they log in. Upload what's missing and keep each document current
         here; background checks and training come from each instructor's record.

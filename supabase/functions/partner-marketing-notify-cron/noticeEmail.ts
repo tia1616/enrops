@@ -13,7 +13,7 @@ export interface NoticeRow {
   provider_name: string;
   partner_id: string | null;
   partner_name: string | null;
-  item_key: "flyer" | "social_graphic";
+  item_key: "flyer" | "social_graphic" | "image";
   media_id: string | null;
   class_title: string | null;
   site: string | null;
@@ -23,11 +23,15 @@ export interface NoticeRow {
   note: string | null;
   updated_at: string | null; // ask only: the version read, for the claim
   to_emails: string[];
+  needed_by?: string | null;   // ask only (20261130a): YYYY-MM-DD
+  asker_email?: string | null; // ask only: who at the partner saved it, for reply-to
 }
 
 const ITEM = {
   flyer: { one: "flyer", many: "flyers", Label: "Flyer" },
   social_graphic: { one: "social graphic", many: "social graphics", Label: "Social graphic" },
+  // 20261130a: a plain image per class, no words on it, for a partner that builds its own posts.
+  image: { one: "image (no text)", many: "images (no text)", Label: "Image (no text)" },
 } as const;
 
 const TYPE = { pdf: "PDF", jpg: "JPG", png: "PNG" } as Record<string, string>;
@@ -52,7 +56,17 @@ export function askLine(r: NoticeRow): string {
   const parts = [`${ITEM[r.item_key].Label} for each class, as ${typesText(r.file_types)}`];
   if (r.needs_logo) parts.push(`with ${r.partner_name ?? "their"} logo on it`);
   if (r.needs_accessible) parts.push("accessible (ADA)");
+  const by = neededByText(r.needed_by);
+  if (by) parts.push(`needed by ${by}`);
   return parts.join(", ");
+}
+
+/** "Friday, Dec 4" from "2026-12-04"; "" when there is no date. Read as a calendar date, never shifted by timezone. */
+export function neededByText(d: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d ?? "");
+  if (!m) return "";
+  const date = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return date.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });
 }
 
 /** One line per file added: "Super Mario Game Makers (Happy Valley Library): flyer". */
@@ -90,8 +104,11 @@ export function renderAsk(brand: Brand, rows: NoticeRow[], siteUrl: string) {
   const extra = notes.length ? notes.join(" ") : null;
   const link = `${siteUrl}/admin/partner-documents/${rows[0].partner_id}#classes`;
   const button = "Add them to your classes";
-  const html = page(brand, subject, intro, lines, extra, button, link);
-  const text = [subject, "", intro, ...lines.map((l) => `- ${l}`), ...(extra ? ["", extra] : []), "", `${button}: ${link}`, ""].join("\n");
+  // A reply goes to the person who asked (index.ts sets reply-to), so say so.
+  const replyLine = rows.some((r) => r.asker_email) ? ` Reply to this email to answer ${partner} directly.` : "";
+  const extraAll = extra ? extra + replyLine : (replyLine.trim() || null);
+  const html = page(brand, subject, intro, lines, extraAll, button, link);
+  const text = [subject, "", intro, ...lines.map((l) => `- ${l}`), ...(extraAll ? ["", extraAll] : []), "", `${button}: ${link}`, ""].join("\n");
   return { subject, html, text };
 }
 

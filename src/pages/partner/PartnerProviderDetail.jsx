@@ -30,6 +30,7 @@ import PartnerDecision from "./PartnerDecision.jsx";
 import ClassesTable from "./ClassesTable.jsx";
 import MarketingAsksSection from "./MarketingAsksSection.jsx";
 import EmailsSent from "./EmailsSent.jsx";
+import PartnerMessageModal from "./PartnerMessageModal.jsx";
 import { RecordTabRow, RecordTabPanel, RecordSection, SectionJumps, useRecordTab, alertFor } from "./RecordTabs.jsx";
 import { decisionTag, worstAlert } from "../../lib/recordTabs.js";
 
@@ -57,6 +58,7 @@ export default function PartnerProviderDetail() {
   const [requirements, setRequirements] = useState(undefined);
   const [loadError, setLoadError] = useState("");
   const [openError, setOpenError] = useState("");
+  const [messaging, setMessaging] = useState(false); // the Message box (20261130a)
   const opening = useRef(false);
   const [tab, setTab] = useRecordTab(PARTNER_TABS, PARTNER_TAB_ALIASES,
     !!m && docs !== null && instructors !== null && requirements !== undefined);
@@ -135,7 +137,18 @@ export default function PartnerProviderDetail() {
     <PartnerShell onSignOut={signOut} feedbackOrg={{ id: m.organization_id }}>
       <Link to="/partner" className="text-sm text-j2s-ink/60 hover:underline">← All providers</Link>
       <div className="mt-2 text-sm font-semibold uppercase tracking-wide text-j2s-ink/50">{m.partner_name}</div>
-      <h1 className="mt-1 text-3xl font-bold text-j2s-ink">{orgName}</h1>
+      {/* Message button beside the name (20261130a): where a vendor profile puts "Send message". */}
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-3xl font-bold text-j2s-ink">{orgName}</h1>
+        <button type="button" onClick={() => setMessaging(true)}
+          className="rounded-lg border border-j2s-purple px-3 py-1.5 text-sm font-semibold text-j2s-purple hover:bg-j2s-purple/5">
+          Message {orgName || "them"}
+        </button>
+      </div>
+      {messaging && (
+        <PartnerMessageModal partnerId={m.partner_id} direction="to_provider" orgName={orgName} partnerName={m.partner_name}
+          onClose={() => setMessaging(false)} />
+      )}
       <RegistrationLine orgId={m.organization_id} />
 
       {(error || loadError || openError) && <p className="error-text mt-4">{error || loadError || openError}</p>}
