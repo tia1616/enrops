@@ -82,7 +82,8 @@ Two weeks out, make sure families know what's coming and your school knows who's
 
 **What they see when they sign in**
 - **Classes:** each class at their sites with enrollment as it happens, the roster with how each child goes home, and the session dates.
-- **Flyers and social graphics:** everything you've added, ready to view, share or download.
+- **Flyers, social graphics and images:** everything you've added, ready to view, share or download.
+- **A Message button** at the top of your page, so they can write to you from enrops (see **Message a school partner**).
 - **A share button on each open class**, so they can send families straight to sign-up. Those sign-ups show as coming from that partner.
 - **Safety record:** your documents with the date each is good through, and your instructors' checks at their sites.
 - **Emails sent:** every email enrops has sent them.
@@ -110,16 +111,38 @@ Two weeks out, make sure families know what's coming and your school knows who's
 - A document shared with every partner shows on each partner's page. Upload it once.
 - **What they require** is the list the partner set. **Decision** is whether they've accepted your record.
 
-## Flyers and social graphics for a partner {#partner-flyers}
+## Message a school partner {#partner-message}
+
+**Goal:** write to your school or park from enrops, and they can write to you, without hunting for the right email address.
+
+**Steps**
+1. **Partner portal**, open the partner.
+2. Tap **Message** and the partner's name, at the top next to their name.
+3. Tick who gets it, write a **Subject** and your message, and tap **Send**. **Email me a copy** is on unless you untick it.
+
+**Ennie's advice**
+- It goes as an email with your name on it. When they reply, it comes straight to your email, not into enrops.
+- Their people can message you the same way from their login. It goes to your business's owners and admins.
+- The **Sent** tab lists every message between you and that partner, both ways.
+- You can send up to 20 messages a day.
+- Only people with an email on file show in the list. Add one in **Locations** first.
+
+## Flyers, social graphics and images for a partner {#partner-flyers}
 
 **Goal:** your partner gets the flyers they want without an email chain.
 
 **How it works**
-1. The partner ticks what they want for each class (a flyer, a social graphic, their logo on it, file types). You get an email, and it shows in the box at the top of their page.
-2. On their page, **Classes** shows what they ask for under **Flyers they ask for**. On each class, tap **Upload** next to the flyer or social graphic. To use one file on several classes, tick them and tap **Add to N classes**.
+1. The partner ticks what they want for each class: a flyer, a social graphic, or an **Image (no text)**. For each one they pick the file types, whether it must include their logo, **When you need it** (for example **4 weeks before each class starts**) and a note in their own words. You get an email, and it shows in the box at the top of their page.
+2. On their page, **Classes** shows what they ask for under **Flyers they ask for**. On each class, tap **Upload** next to the item. To use one file on several classes, tick them and tap **Add to N classes**.
 3. The partner gets an email that it's ready, and it shows on their **Flyers & graphics** board.
 
+**Due dates**
+- Each class gets its own due date: its start date minus the weeks the partner picked. It shows on the class as **Not added yet, due** and the date, or **needed now** once that date has come.
+- The box at the top of their page says how many classes still need one and when the next is due.
+- A class that has already started isn't counted.
+
 **Ennie's advice**
+- An **Image (no text)** is a plain picture with no words on it, for the partner's own marketing and social posts (for example, so they can build one post for all their camps).
 - You can add a flyer before they ask. It shows on their board the same way.
 - Files can be PDF, JPG or PNG.
 
@@ -139,7 +162,7 @@ Two weeks out, make sure families know what's coming and your school knows who's
 
 ## What emails your partners get {#partner-emails}
 
-**Partner portal**, open the partner, **People & emails**, then **Emails they get**. It lists every automatic email enrops sends their people and exactly who gets it: rosters, the class summary, flyer emails and sign-in links.
+**Partner portal**, open the partner, **People & emails**, then **Emails they get**. It lists every automatic email enrops sends their people and exactly who gets it: rosters, the class summary, flyer emails and sign-in links. Messages you write with the **Message** button aren't listed there; they're on that button's **Sent** tab.
 
 ## Invite families to the parent portal {#invite-families}
 
