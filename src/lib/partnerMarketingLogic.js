@@ -54,12 +54,44 @@ export function askLine(ask, partnerName = "the partner") {
     typesText(ask.file_types),
     ask.needs_logo ? `with ${partnerName}'s logo` : null,
     ask.needs_accessible && itemOf(ask.item_key).accessible ? "accessible (ADA)" : null,
-    ask.needed_by ? `needed by ${neededByLabel(ask.needed_by)}` : null,
+    ask.lead_weeks ? `needed ${leadLabel(ask.lead_weeks)}` : null,
   ].filter(Boolean).join(" · ");
 }
 
+// LEAD TIME (20261130a, Jessica 2026-11-30): an ask is one standing rule for
+// every class at the partner's sites, this term and later ones, so it carries
+// "N weeks before each class starts", never a calendar date. Each class's own
+// due date is its start date minus that, and this is the only place it is
+// worked out (To do, Classes table and ask line all call these).
+
+/** "4 weeks before each class starts" (or "" with no lead time). */
+export function leadLabel(weeks) {
+  const n = Number(weeks);
+  if (!Number.isInteger(n) || n < 1) return "";
+  return `${n} ${n === 1 ? "week" : "weeks"} before each class starts`;
+}
+
+/** A class's due date, YYYY-MM-DD: its start date minus the lead time. Null without both. */
+export function classDueDate(firstDate, weeks) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(firstDate ?? "");
+  const n = Number(weeks);
+  if (!m || !Number.isInteger(n) || n < 1) return null;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] - 7 * n));
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * When this class's file is wanted, for the class's row: "due Mon, Jan 5", or
+ * "needed now" once the date has come (amber, never red: marketing never
+ * counts toward requirements). "" when there's no due date.
+ */
+export function dueText(due, today) {
+  if (!due) return "";
+  return today && due <= String(today) ? "needed now" : `due ${dayLabel(due)}`;
+}
+
 /** "Fri, Dec 4" from "2026-12-04", read as a calendar date (never shifted by timezone). */
-export function neededByLabel(d) {
+export function dayLabel(d) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d ?? "");
   if (!m) return "";
   return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))
@@ -148,15 +180,28 @@ export function uniqueNames(names) {
   });
 }
 
+/** Still worth promoting: takesMarketing, and (given today) not started yet. */
+export const stillToPromote = (c, today) =>
+  takesMarketing(c) && !(today && c?.first_date && c.first_date <= String(today));
+
 /**
- * What the partner asked for that isn't on a class yet, per item: [{ item, count }].
- * Cancelled and finished classes don't count.
+ * What the partner asked for that isn't on a class yet, per item:
+ * [{ item, count, leadWeeks, nowCount, nextDue }]. Cancelled and finished
+ * classes don't count, nor (given today) classes that have already started.
+ * nowCount = missing classes whose due date has come; nextDue = the earliest
+ * due date still ahead.
  */
-export function mediaGaps(classes, asks, media) {
+export function mediaGaps(classes, asks, media, today = null) {
   const idx = media instanceof Map ? media : indexMedia(media);
-  return wantedAsks(asks).map((a) => ({
-    item: itemOf(a.item_key),
-    neededBy: a.needed_by ?? null, // 20261130a: the To do says when
-    count: (classes || []).filter((c) => takesMarketing(c) && !idx.has(mediaKey(c.kind, c.class_id, a.item_key))).length,
-  })).filter((g) => g.count > 0);
+  return wantedAsks(asks).map((a) => {
+    const missing = (classes || []).filter((c) => stillToPromote(c, today) && !idx.has(mediaKey(c.kind, c.class_id, a.item_key)));
+    const dues = missing.map((c) => classDueDate(c.first_date, a.lead_weeks)).filter(Boolean);
+    return {
+      item: itemOf(a.item_key),
+      count: missing.length,
+      leadWeeks: a.lead_weeks ?? null,
+      nowCount: today ? dues.filter((d) => d <= String(today)).length : 0,
+      nextDue: dues.filter((d) => !today || d > String(today)).sort()[0] ?? null,
+    };
+  }).filter((g) => g.count > 0);
 }

@@ -2,7 +2,7 @@
 // (partner_marketing_notices_due, 20261125v).
 
 import { assertEquals, assert } from "https://deno.land/std@0.208.0/assert/mod.ts";
-import { itemsPhrase, typesText, askLine, mediaLine, renderAsk, renderMedia, groupKey, neededByText, type NoticeRow } from "./noticeEmail.ts";
+import { itemsPhrase, typesText, askLine, mediaLine, renderAsk, renderMedia, groupKey, leadText, type NoticeRow } from "./noticeEmail.ts";
 
 const brand = { org_name: "enrops", logo_url: null, primary_color: "#5847C9", page_bg_color: "#f5f3ee" };
 const base: NoticeRow = {
@@ -19,8 +19,9 @@ Deno.test("phrases", () => {
   assertEquals(itemsPhrase(["social_graphic", "flyer"]), "flyers and social graphics");
   assertEquals(itemsPhrase(["image"]), "images (no text)");
   assertEquals(itemsPhrase(["image", "flyer"]), "flyers and images (no text)");
-  assertEquals(neededByText("2026-12-04"), "Friday, Dec 4");
-  assertEquals(neededByText(null), "");
+  assertEquals(leadText(4), "4 weeks before each class starts");
+  assertEquals(leadText(1), "1 week before each class starts");
+  assertEquals(leadText(null), "");
   assertEquals(typesText(["pdf"]), "PDF");
   assertEquals(typesText(["pdf", "jpg", "png"]), "PDF, JPG or PNG");
 });
@@ -40,10 +41,10 @@ Deno.test("ask email to the provider", () => {
   assert(!text.includes("Reply to this email"));
 });
 
-Deno.test("ask email: images, the date, and the reply line (20261130a)", () => {
+Deno.test("ask email: images, the lead time, and the reply line (20261130a)", () => {
   const img: NoticeRow = { ...ask, item_key: "image", needs_logo: false, needs_accessible: false, file_types: ["jpg", "png"],
-    note: "One per camp, our coordinator combines them", needed_by: "2026-12-04", asker_email: "stacey@x.org" };
-  assertEquals(askLine(img), "Image (no text) for each class, as JPG or PNG, needed by Friday, Dec 4");
+    note: "One per camp, our coordinator combines them", lead_weeks: 4, asker_email: "stacey@x.org" };
+  assertEquals(askLine(img), "Image (no text) for each class, as JPG or PNG, needed 4 weeks before each class starts");
   const { subject, text } = renderAsk(brand, [img], "https://enrops.com");
   assertEquals(subject, "Happy Valley Parks and Rec asked for images (no text)");
   assert(text.includes('Image (no text) note from Happy Valley Parks and Rec: "One per camp, our coordinator combines them"'));

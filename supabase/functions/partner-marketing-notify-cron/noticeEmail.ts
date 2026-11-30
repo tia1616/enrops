@@ -23,7 +23,7 @@ export interface NoticeRow {
   note: string | null;
   updated_at: string | null; // ask only: the version read, for the claim
   to_emails: string[];
-  needed_by?: string | null;   // ask only (20261130a): YYYY-MM-DD
+  lead_weeks?: number | null;  // ask only (20261130a): weeks before each class starts
   asker_email?: string | null; // ask only: who at the partner saved it, for reply-to
 }
 
@@ -56,17 +56,16 @@ export function askLine(r: NoticeRow): string {
   const parts = [`${ITEM[r.item_key].Label} for each class, as ${typesText(r.file_types)}`];
   if (r.needs_logo) parts.push(`with ${r.partner_name ?? "their"} logo on it`);
   if (r.needs_accessible) parts.push("accessible (ADA)");
-  const by = neededByText(r.needed_by);
-  if (by) parts.push(`needed by ${by}`);
+  const lead = leadText(r.lead_weeks);
+  if (lead) parts.push(`needed ${lead}`);
   return parts.join(", ");
 }
 
-/** "Friday, Dec 4" from "2026-12-04"; "" when there is no date. Read as a calendar date, never shifted by timezone. */
-export function neededByText(d: string | null | undefined): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d ?? "");
-  if (!m) return "";
-  const date = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-  return date.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });
+/** "4 weeks before each class starts"; "" with no lead time. Mirrors leadLabel in src/lib/partnerMarketingLogic.js. */
+export function leadText(weeks: number | null | undefined): string {
+  const n = Number(weeks);
+  if (!Number.isInteger(n) || n < 1) return "";
+  return `${n} ${n === 1 ? "week" : "weeks"} before each class starts`;
 }
 
 /** One line per file added: "Super Mario Game Makers (Happy Valley Library): flyer". */

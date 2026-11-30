@@ -9,12 +9,16 @@
 --    emails; only the key 'image' is new. Never "accessible (ADA)" (that is a
 --    flyer rule; the existing check already says so).
 --
--- 2) WHAT, BY WHEN, WHY. An ask gets a `needed_by` date beside its note, and
---    the note can be longer (300 -> 600), so the partner says exactly what it
---    needs and by when. Saving an ask already emails the provider's owners and
---    admins (partner-marketing-notify-cron); the date now goes in that email,
---    a changed date re-sends it, and a reply to that email reaches the person
---    at the partner who asked (asker_email), not the enrops inbox.
+-- 2) WHAT, BY WHEN, WHY. An ask gets a lead time, `lead_weeks` ("needed N
+--    weeks before each class starts", 1-12, null = no deadline), beside its
+--    note, and the note can be longer (300 -> 600). Not a calendar date
+--    (Jessica 2026-11-30): the ask is one standing rule for every class at the
+--    partner's sites, this term and every later one, so each class gets its
+--    own due date, its start date minus the lead time, worked out on the page.
+--    Saving an ask already emails the provider's owners and admins
+--    (partner-marketing-notify-cron); the lead time now goes in that email, a
+--    changed lead time re-sends it, and a reply to that email reaches the
+--    person at the partner who asked (asker_email), not the enrops inbox.
 --
 -- 3) MESSAGES. Either side can write the other a plain message from enrops
 --    (the "Send Message" on a vendor profile that vendor portals use): a
@@ -39,12 +43,13 @@ alter table public.class_media drop constraint class_media_item_check;
 alter table public.class_media add constraint class_media_item_check
   check (item_key in ('flyer', 'social_graphic', 'image'));
 
-alter table public.partner_marketing_asks add column if not exists needed_by date;
+alter table public.partner_marketing_asks add column if not exists lead_weeks smallint
+  constraint partner_marketing_asks_lead_weeks_check check (lead_weeks between 1 and 12);
 alter table public.partner_marketing_asks drop constraint partner_marketing_asks_note_check;
 alter table public.partner_marketing_asks add constraint partner_marketing_asks_note_check
   check (note is null or char_length(note) <= 600);
 
--- A changed date is a changed ask: re-arm the provider email.
+-- A changed lead time is a changed ask: re-arm the provider email.
 create or replace function private.rearm_marketing_ask_notice()
 returns trigger
 language plpgsql
@@ -57,7 +62,7 @@ begin
      and new.needs_logo is not distinct from old.needs_logo
      and new.needs_accessible is not distinct from old.needs_accessible
      and new.note is not distinct from old.note
-     and new.needed_by is not distinct from old.needed_by then
+     and new.lead_weeks is not distinct from old.lead_weeks then
     return new;  -- same ask (or only the notice timestamp moved)
   end if;
   new.provider_notified_at := null;
@@ -67,12 +72,12 @@ $$;
 revoke all on function private.rearm_marketing_ask_notice() from public, anon, authenticated;
 
 -- One more argument, defaulted, so a page still on the 7-argument call keeps
--- working (it resolves here, with no date). The old signature is dropped so
--- PostgREST never has two candidates to choose between.
+-- working (it resolves here, with no lead time). The old signature is dropped
+-- so PostgREST never has two candidates to choose between.
 drop function if exists public.set_partner_marketing_ask(uuid, text, boolean, text[], boolean, boolean, text);
 create function public.set_partner_marketing_ask(
   p_partner_id uuid, p_item_key text, p_wanted boolean, p_file_types text[],
-  p_needs_logo boolean, p_needs_accessible boolean, p_note text, p_needed_by date default null)
+  p_needs_logo boolean, p_needs_accessible boolean, p_note text, p_lead_weeks smallint default null)
 returns void
 language plpgsql
 security definer
@@ -98,23 +103,26 @@ begin
   if cardinality(v_types) = 0 or not (v_types <@ array['pdf', 'jpg', 'png']) then
     raise exception 'pick at least one file type: PDF, JPG or PNG' using errcode = '22023';
   end if;
+  if p_lead_weeks is not null and p_lead_weeks not between 1 and 12 then
+    raise exception 'pick between 1 and 12 weeks' using errcode = '22023';
+  end if;
 
   perform pg_advisory_xact_lock(hashtext('partner_marketing:' || p_partner_id::text || ':' || p_item_key));
   select to_jsonb(m) - 'updated_at' - 'updated_by' - 'provider_notified_at' into v_before
   from public.partner_marketing_asks m where m.partner_id = p_partner_id and m.item_key = p_item_key;
 
   insert into public.partner_marketing_asks
-    (partner_id, organization_id, item_key, wanted, file_types, needs_logo, needs_accessible, note, needed_by, updated_by, updated_at)
+    (partner_id, organization_id, item_key, wanted, file_types, needs_logo, needs_accessible, note, lead_weeks, updated_by, updated_at)
   values
     (p_partner_id, v_org, p_item_key, coalesce(p_wanted, false), v_types,
      -- A plain image has no words, so no logo either (the form hides the box;
      -- this keeps a crafted call from asking for one).
      p_item_key <> 'image' and coalesce(p_needs_logo, false),
      p_item_key = 'flyer' and coalesce(p_needs_accessible, false),
-     nullif(btrim(coalesce(p_note, '')), ''), p_needed_by, auth.uid(), now())
+     nullif(btrim(coalesce(p_note, '')), ''), p_lead_weeks, auth.uid(), now())
   on conflict (partner_id, item_key) do update set
     wanted = excluded.wanted, file_types = excluded.file_types, needs_logo = excluded.needs_logo,
-    needs_accessible = excluded.needs_accessible, note = excluded.note, needed_by = excluded.needed_by,
+    needs_accessible = excluded.needs_accessible, note = excluded.note, lead_weeks = excluded.lead_weeks,
     updated_by = excluded.updated_by, updated_at = excluded.updated_at
   returning to_jsonb(partner_marketing_asks) - 'updated_at' - 'updated_by' - 'provider_notified_at' into v_after;
 
@@ -124,8 +132,8 @@ begin
   end if;
 end;
 $$;
-revoke all on function public.set_partner_marketing_ask(uuid, text, boolean, text[], boolean, boolean, text, date) from public, anon;
-grant execute on function public.set_partner_marketing_ask(uuid, text, boolean, text[], boolean, boolean, text, date) to authenticated;
+revoke all on function public.set_partner_marketing_ask(uuid, text, boolean, text[], boolean, boolean, text, smallint) from public, anon;
+grant execute on function public.set_partner_marketing_ask(uuid, text, boolean, text[], boolean, boolean, text, smallint) to authenticated;
 
 -- set_class_media: the live body, with 'image' accepted.
 create or replace function public.set_class_media(
@@ -180,7 +188,7 @@ begin
 end;
 $$;
 
--- notices_due: the 20261125v body plus two ask columns at the end (needed_by,
+-- notices_due: the 20261125v body plus two ask columns at the end (lead_weeks,
 -- asker_email). New columns go LAST so the deployed cron, which reads rows by
 -- name, is unaffected until it is redeployed.
 drop function if exists public.partner_marketing_notices_due();
@@ -201,7 +209,7 @@ returns table(
   note text,
   updated_at timestamptz,
   to_emails text[],
-  needed_by date,           -- ask only
+  lead_weeks smallint,      -- ask only: weeks before each class starts
   asker_email text          -- ask only: the partner login who saved it, for reply-to
 )
 language sql
@@ -245,7 +253,7 @@ as $$
                      where m.organization_id = a.organization_id and m.role in ('owner', 'admin')
                        and m.accepted_at is not null and nullif(btrim(m.email), '') is not null), '{}')
          else '{}' end,
-         a.needed_by,
+         a.lead_weeks,
          (select lower(btrim(c.contact_email::text))
           from public.partner_portal_access pa
           join public.partner_contacts c on c.id = pa.contact_id
@@ -274,7 +282,7 @@ as $$
                        and (pa.site_ids is null or r.location_id = any(pa.site_ids))
                        and nullif(btrim(c.contact_email::text), '') is not null), '{}')
          else '{}' end,
-         null::date, null::text
+         null::smallint, null::text
   from media_rows r
   join media_groups g on g.organization_id = r.organization_id and g.partner_id is not distinct from r.partner_id
   join public.organizations o on o.id = r.organization_id

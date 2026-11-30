@@ -17,7 +17,7 @@
 
 import { instructorChecklist } from "./partnerPortalLogic.js";
 import { formatDate, EXPIRY_STATUS } from "./providerDocumentLogic.js";
-import { neededByLabel } from "./partnerMarketingLogic.js";
+import { dayLabel } from "./partnerMarketingLogic.js";
 
 const bad = (b) => b?.tone === "bad";
 const soon = (b) => b?.tone === "warn";
@@ -46,10 +46,17 @@ export function partnerTodo({ s, instructors, orgName, today, mediaGaps = [], pa
 
   // Marketing the partner asked for (20261123r): amber, never red, since it
   // never counts toward requirements. One item per kind, to the Classes tab.
+  // With a lead time (20261130a) it says which are already wanted and when the
+  // next one is due; each class's own date is on its row in Classes.
   for (const g of mediaGaps) {
+    const lead = g.leadWeeks ? `, ${g.leadWeeks} ${g.leadWeeks === 1 ? "week" : "weeks"} before it starts` : "";
+    const when = [
+      g.nowCount ? `${g.nowCount === g.count ? (g.count === 1 ? "it's" : "they're") : g.nowCount} needed now` : null,
+      g.nextDue ? `${g.nowCount ? "the next is" : "the first is"} due ${dayLabel(g.nextDue)}` : null,
+    ].filter(Boolean).join(", ");
     items.push({
       key: `media:${g.item.key}`, tone: "warn",
-      text: `${partnerName} asks for ${g.item.lower} on each class${g.neededBy ? `, needed by ${neededByLabel(g.neededBy)}` : ""}. ${g.count} ${g.count === 1 ? "class still needs one" : "classes still need one"}.`,
+      text: `${partnerName} asks for ${g.item.lower} on each class${lead}. ${g.count} ${g.count === 1 ? "class still needs one" : "classes still need one"}${when ? `: ${when}` : ""}.`,
       // "marketing" opens Classes at the flyer asks (an alias, 2026-11-25).
       action: { type: "tab", tab: "marketing", label: "Go to the flyer asks" },
     });
