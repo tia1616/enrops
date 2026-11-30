@@ -115,9 +115,9 @@ begin
     (partner_id, organization_id, item_key, wanted, file_types, needs_logo, needs_accessible, note, lead_weeks, updated_by, updated_at)
   values
     (p_partner_id, v_org, p_item_key, coalesce(p_wanted, false), v_types,
-     -- A plain image has no words, so no logo either (the form hides the box;
-     -- this keeps a crafted call from asking for one).
-     p_item_key <> 'image' and coalesce(p_needs_logo, false),
+     -- Any item may ask for the partner's logo, a plain image included
+     -- (Jessica 2026-11-30: the image ask "should match the other ones").
+     coalesce(p_needs_logo, false),
      p_item_key = 'flyer' and coalesce(p_needs_accessible, false),
      nullif(btrim(coalesce(p_note, '')), ''), p_lead_weeks, auth.uid(), now())
   on conflict (partner_id, item_key) do update set

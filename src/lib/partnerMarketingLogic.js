@@ -17,10 +17,13 @@ export const MARKETING_ITEMS = [
     example: "e.g. 1080 x 1080 square, 4 weeks before the class starts" },
   // 20261130a (Stacey Allington, City of Vancouver: "our marketing coordinator
   // will combine all the camps into one post"): a plain picture per class with
-  // no words on it, for a partner that makes its own posts.
-  // `logo: false`: a picture with no words carries no logo either.
-  { key: "image", label: "Image (no text)", plural: "Images (no text)", lower: "an image (no text)", accessible: false, logo: false,
-    example: "e.g. one photo per camp, no words on it, so we can build one combined post" },
+  // no words on it, for a partner that makes its own posts. The same choices
+  // as a social graphic (file types, logo, when, note; Jessica 2026-11-30:
+  // "should match the other ones"), and a `purpose` line on both sides so no
+  // one mistakes it for a finished flyer or post.
+  { key: "image", label: "Image (no text)", plural: "Images (no text)", lower: "an image (no text)", accessible: false,
+    purpose: (partnerName) => `Plain pictures with no words on them, for ${partnerName ? `${partnerName}'s` : "your"} own marketing and social posts.`,
+    example: "e.g. one photo per camp, no words on it, so our coordinator can build one combined post" },
 ];
 export const FILE_TYPES = [
   { key: "pdf", label: "PDF" },

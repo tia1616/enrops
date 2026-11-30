@@ -53,7 +53,10 @@ export function typesText(types: string[] | null): string {
 
 /** One line per thing the partner asked for, in plain words. */
 export function askLine(r: NoticeRow): string {
-  const parts = [`${ITEM[r.item_key].Label} for each class, as ${typesText(r.file_types)}`];
+  // An image is raw material for the partner's own posts, not a finished
+  // flyer or graphic (Jessica 2026-11-30), so the email says what it's for.
+  const forWhat = r.item_key === "image" ? `, for ${r.partner_name ? `${r.partner_name}'s` : "their"} own marketing and social posts` : "";
+  const parts = [`${ITEM[r.item_key].Label} for each class${forWhat}, as ${typesText(r.file_types)}`];
   if (r.needs_logo) parts.push(`with ${r.partner_name ?? "their"} logo on it`);
   if (r.needs_accessible) parts.push("accessible (ADA)");
   const lead = leadText(r.lead_weeks);

@@ -42,9 +42,9 @@ Deno.test("ask email to the provider", () => {
 });
 
 Deno.test("ask email: images, the lead time, and the reply line (20261130a)", () => {
-  const img: NoticeRow = { ...ask, item_key: "image", needs_logo: false, needs_accessible: false, file_types: ["jpg", "png"],
+  const img: NoticeRow = { ...ask, item_key: "image", needs_logo: true, needs_accessible: false, file_types: ["jpg", "png"],
     note: "One per camp, our coordinator combines them", lead_weeks: 4, asker_email: "stacey@x.org" };
-  assertEquals(askLine(img), "Image (no text) for each class, as JPG or PNG, needed 4 weeks before each class starts");
+  assertEquals(askLine(img), "Image (no text) for each class, for Happy Valley Parks and Rec's own marketing and social posts, as JPG or PNG, with Happy Valley Parks and Rec logo on it, needed 4 weeks before each class starts");
   const { subject, text } = renderAsk(brand, [img], "https://enrops.com");
   assertEquals(subject, "Happy Valley Parks and Rec asked for images (no text)");
   assert(text.includes('Image (no text) note from Happy Valley Parks and Rec: "One per camp, our coordinator combines them"'));
