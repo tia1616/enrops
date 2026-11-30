@@ -23,6 +23,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { formatCalendarDate } from "../lib/programSchedule";
 import { moveConfirmSentence, seatLabel } from "../lib/rosterActions";
+import { useCoversScreen } from "../lib/screenCover.js";
 
 const PURPLE = "#1C004F";
 const INK = "#1a1a1a";
@@ -38,6 +39,8 @@ const AMBER_INK = "#7c2d12";
 const fmtCents = (c) => `$${((Number(c) || 0) / 100).toFixed(2)}`;
 
 export default function MoveRegistrationDrawer({ registration, onClose, onDone }) {
+  // Owns the screen while open (see src/lib/screenCover.js).
+  useCoversScreen(true);
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState("");
   const [data, setData] = useState(null); // { registration, from, classes }

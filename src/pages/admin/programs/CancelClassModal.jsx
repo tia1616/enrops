@@ -27,6 +27,7 @@
 // silently, so they are counted, named, and left on screen afterwards as the
 // thing still to do.
 import { useEffect, useState } from "react";
+import { useCoversScreen } from "../../../lib/screenCover.js";
 import { supabase } from "../../../lib/supabase.js";
 
 const PURPLE = "#1C004F";
@@ -69,6 +70,8 @@ function groupFamilies(rows) {
 // refused check and the local row refresh. This panel decides and reports; it
 // does not keep a second copy of the write.
 export default function CancelClassModal({ program, orgId, onConfirm, onTellFamilies, onClose }) {
+  // Owns the screen while open (see src/lib/screenCover.js).
+  useCoversScreen(true);
   const [rows, setRows] = useState(null);       // null = loading
   const [loadError, setLoadError] = useState("");
   const [phase, setPhase] = useState("confirm"); // confirm | cancelling | done

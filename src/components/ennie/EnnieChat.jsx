@@ -165,10 +165,11 @@ export default function EnnieChat({ org, user }) {
   // shared lock, not body overflow:hidden, which iPhone Safari scrolls straight
   // through (see src/lib/screenCover.js).
   useCoversScreen(open && phone);
-  // Another panel covering the screen (Message families) hides the corner button,
-  // which otherwise sat on top of that panel's Send button on a phone (Jeff,
-  // 2026-11-30). Never hidden while Ennie herself is open.
-  const coveredByOther = useScreenCovered() && !open;
+  // Another panel covering the screen (Message families) hides the corner button
+  // ON A PHONE, where it sat on top of that panel's Send button (Jeff,
+  // 2026-11-30). On a wider screen the panels are centred and the corner button
+  // covers nothing, so it stays available. Never hidden while Ennie is open.
+  const coveredByOther = useScreenCovered() && !open && phone;
 
   async function ask(text) {
     const question = String(text ?? "").trim();

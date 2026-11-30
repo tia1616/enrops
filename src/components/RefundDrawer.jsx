@@ -33,6 +33,7 @@ import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { formatCalendarDate } from "../lib/programSchedule";
 import { refundConfirmSentence } from "../lib/rosterActions";
+import { useCoversScreen } from "../lib/screenCover.js";
 
 const PURPLE = "#1C004F";
 const BRIGHT = "#5847C9";   // indigo - primary actions (Figma)
@@ -146,6 +147,9 @@ function humanError(code, payload) {
 
 export default function RefundDrawer({ registration, onClose, onDone }) {
   const reg = registration;
+  // Owns the screen while open: no update toast or Ennie button over its buttons,
+  // no page scrolling behind it on a phone. See src/lib/screenCover.js.
+  useCoversScreen(true);
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState("");
   const [paidCents, setPaidCents] = useState(0);

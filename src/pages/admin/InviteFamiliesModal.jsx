@@ -7,6 +7,7 @@
 // per-program roster page.
 
 import { useEffect, useState } from "react";
+import { useCoversScreen } from "../../lib/screenCover.js";
 import { Link } from "react-router-dom";
 import { supabase } from "../../lib/supabase";
 
@@ -18,6 +19,8 @@ const GREEN = "#166534";
 const RED = "#b53737";
 
 export default function InviteFamiliesModal({ orgId, orgSlug, programId, onClose, onSent }) {
+  // Owns the screen while open (see src/lib/screenCover.js).
+  useCoversScreen(true);
   const [phase, setPhase] = useState("loading"); // loading | review | sending | sent | error
   const [preview, setPreview] = useState(null);
   const [result, setResult] = useState(null);
