@@ -47,6 +47,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../../../lib/supabase.js";
 import RichBodyEditor, { EDITOR_CSS } from "../../../components/RichBodyEditor.jsx";
 import { sanitizeRichHtml, stripHtml } from "../marketing-v2/bodyEditorUtils.js";
+import { useCoversScreen } from "../../../lib/screenCover.js";
 
 const PURPLE = "#1C004F";
 const BRIGHT = "#5847C9";
@@ -187,6 +188,12 @@ export default function MessageFamiliesModal({ programs, orgId, onClose, onSent,
   // The class the panel is titled after and whose name fills a merge field in
   // the test send. With several, it is simply the first.
   const program = programs?.[0];
+  // WHILE OPEN, THIS PANEL OWNS THE SCREEN: the page behind stops scrolling, and
+  // the "New version available" toast and the Ask Ennie button step aside instead
+  // of sitting on the Send button. Jeff, 2026-11-30, on an iPhone: the toast hid
+  // Send, Update reloaded the page and lost his message, Ennie covered Send, and
+  // the page behind scrolled instead of this one. See src/lib/screenCover.js.
+  useCoversScreen(true);
   const [tab, setTab] = useState("write");          // write | sent
   // A starting draft ONLY when a caller hands one in. The blank default above
   // still stands for every other entry point; the one caller that passes a
@@ -952,7 +959,10 @@ export default function MessageFamiliesModal({ programs, orgId, onClose, onSent,
     // and a fixed-position child still INHERITS text alignment from its DOM
     // parent - so every label, the placeholder list and the footer note came out
     // right-aligned. A modal must not depend on where it happens to be mounted.
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: 24, zIndex: 60, overflowY: "auto", textAlign: "left" }}>
+    // overscrollBehavior "contain": a swipe that reaches the end of this panel
+    // stops here instead of being handed to the page behind. The bottom padding
+    // clears an iPhone's home bar so Send is never under it.
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "24px 24px calc(24px + env(safe-area-inset-bottom, 0px))", zIndex: 60, overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch", textAlign: "left" }}>
       <div style={{ background: "#fff", borderRadius: 12, maxWidth: 640, width: "100%", padding: 20, boxShadow: "0 12px 40px rgba(0,0,0,0.2)", textAlign: "left" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 4 }}>
           <div>

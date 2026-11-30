@@ -28,6 +28,7 @@
 
 import { useEffect, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
+import { useScreenCovered } from '../../lib/screenCover.js';
 
 const PURPLE = '#1C004F';
 const INK = '#1a1a1a';
@@ -36,6 +37,11 @@ export default function PwaUpdateToast() {
   const [needRefresh, setNeedRefresh] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [updateSW, setUpdateSW] = useState(() => () => {});
+  // WAITS while a panel covers the screen (Message families, Ennie on a phone).
+  // Jeff, 2026-11-30: the toast sat over the Send button, he pressed Update, the
+  // page reloaded, and his message was gone. Nothing is lost by waiting: the
+  // update is still there when the panel closes.
+  const covered = useScreenCovered();
 
   useEffect(() => {
     const update = registerSW({
@@ -50,7 +56,9 @@ export default function PwaUpdateToast() {
     setUpdateSW(() => update);
   }, []);
 
-  if (!needRefresh) return null;
+  // `updating` keeps it up once pressed, so a panel opening mid-update cannot hide
+  // the "Loading it now" state.
+  if (!needRefresh || (covered && !updating)) return null;
 
   const onUpdate = () => {
     if (updating) return;
