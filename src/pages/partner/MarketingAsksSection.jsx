@@ -17,7 +17,12 @@ import { MARKETING_ITEMS, FILE_TYPES, ACCESSIBLE_HINT, askLine, extOfPath } from
 import { fileProblem, formatDate } from "../../lib/providerDocumentLogic.js";
 import { localDateOf } from "../../lib/partnerPortalLogic.js";
 
-const blankAsk = (key) => ({ item_key: key, wanted: false, file_types: ["pdf", "jpg", "png"], needs_logo: false, needs_accessible: false, note: "", needed_by: null });
+const blankAsk = (key) => ({ item_key: key, wanted: false, file_types: ["pdf", "jpg", "png"], needs_logo: false, needs_accessible: false, note: "", lead_weeks: null });
+
+// "Needed N weeks before each class starts" (20261130a, Jessica 2026-11-30): a
+// lead time, never a calendar date, since the ask is one rule for every class
+// this term and later. Each class's own due date shows on its row in Classes.
+const LEAD_CHOICES = [1, 2, 3, 4, 5, 6, 8, 10, 12];
 
 export default function MarketingAsksSection({ partner, viewer = "partner", orgName = "", canEdit = false, onSaved }) {
   const isPartner = viewer === "partner";
@@ -33,7 +38,6 @@ export default function MarketingAsksSection({ partner, viewer = "partner", orgN
       const byKey = Object.fromEntries(MARKETING_ITEMS.map((i) => [i.key, blankAsk(i.key)]));
       for (const r of rows) byKey[r.item_key] = { ...r, note: r.note ?? "" };
       savedNote.current = Object.fromEntries(Object.entries(byKey).map(([k, v]) => [k, v.note]));
-      savedDate.current = Object.fromEntries(Object.entries(byKey).map(([k, v]) => [k, v.needed_by ?? null]));
       setAsks(byKey);
       setLogo(lg);
       setLoadError("");
@@ -72,7 +76,7 @@ export default function MarketingAsksSection({ partner, viewer = "partner", orgN
         savedNote.current[key] = next.note ?? "";
         // True as said: saving an ask that is on emails the provider's owners
         // and admins once it has sat 10 minutes unchanged (partner-marketing-notify-cron
-        // runs every 15), with this note and date, replying to whoever saved it.
+        // runs every 15), with this note and lead time, replying to whoever saved it.
         setMsg((m) => ({ ...m, [key]: { ok: isPartner && next.wanted
           ? `Saved. ${orgName || "The provider"} gets an email with this within half an hour.`
           : "Saved." } }));
@@ -93,18 +97,6 @@ export default function MarketingAsksSection({ partner, viewer = "partner", orgN
   function saveNote(key) {
     const a = asks[key];
     if ((a.note ?? "") !== (savedNote.current[key] ?? "")) save(key, a);
-  }
-  const savedDate = useRef({});
-  function saveDate(key) {
-    const a = asks[key];
-    const d = a.needed_by || null;
-    if (d === (savedDate.current[key] ?? null)) return;
-    if (d && d < localDateOf(new Date())) {
-      setMsg((m) => ({ ...m, [key]: { err: "Pick today or a later date." } }));
-      return;
-    }
-    savedDate.current[key] = d;
-    save(key, a);
   }
 
   async function onLogo(e) {
@@ -204,14 +196,18 @@ export default function MarketingAsksSection({ partner, viewer = "partner", orgN
                       </label>
                     )}
                     <label className="text-xs font-semibold text-j2s-ink/60">
-                      Needed by <span className="font-normal">(optional)</span>
-                      {/* Saves when you leave the box, like the note: typing a year
-                          fires a change per digit (0002, 0020...), and each would
-                          otherwise save. A date before today isn't saved. */}
-                      <input type="date" value={a.needed_by ?? ""} min={localDateOf(new Date())}
-                        onChange={(e) => setAsks((x) => ({ ...x, [item.key]: { ...x[item.key], needed_by: e.target.value || null } }))}
-                        onBlur={() => saveDate(item.key)}
-                        className="mt-1 block rounded border border-j2s-ink/20 px-2 py-1 text-sm font-normal text-j2s-ink" />
+                      When you need it <span className="font-normal">(optional)</span>
+                      <select value={a.lead_weeks ?? ""}
+                        onChange={(e) => change(item.key, { lead_weeks: e.target.value ? Number(e.target.value) : null })}
+                        className="mt-1 block rounded border border-j2s-ink/20 px-2 py-1 text-sm font-normal text-j2s-ink">
+                        <option value="">No set time</option>
+                        {LEAD_CHOICES.map((n) => (
+                          <option key={n} value={n}>{n} {n === 1 ? "week" : "weeks"} before each class starts</option>
+                        ))}
+                      </select>
+                      <span className="mt-1 block font-normal text-j2s-ink/55">
+                        Each class gets its own due date from its start date, this term and every term after.
+                      </span>
                     </label>
                     <label className="text-xs font-semibold text-j2s-ink/60">
                       What you need and why, in your words

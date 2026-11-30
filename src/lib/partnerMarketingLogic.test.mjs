@@ -1,7 +1,7 @@
 // Marketing on the partner portal (20261123r).
 import {
   typesText, wantedAsks, askLine, fileProblemForAsk, indexMedia, mediaKey, shareName, extOfPath, mediaGaps,
-  galleryGroups, zipName, uniqueNames, isPicture, neededByLabel, MARKETING_ITEMS,
+  galleryGroups, zipName, uniqueNames, isPicture, dayLabel, leadLabel, classDueDate, dueText, MARKETING_ITEMS,
 } from './partnerMarketingLogic.js';
 import { partnerTodo } from './partnerTodo.js';
 
@@ -75,15 +75,39 @@ eq('zip name', zipName('Journey to STEAM', 'Winter 2027'), 'Journey to STEAM - W
 eq('unique names in one zip', uniqueNames(['a.pdf', 'b.jpg', 'A.pdf', 'a.pdf']), ['a.pdf', 'b.jpg', 'A (2).pdf', 'a (3).pdf']);
 eq('picture or tile', [isPicture('o/x.JPG'), isPicture('o/x.png'), isPicture('o/x.pdf')], [true, true, false]);
 
-// Plain images and a needed-by date (20261130a).
-eq('needed-by label is the calendar date', neededByLabel('2026-12-04'), 'Fri, Dec 4');
-eq('no date, no label', neededByLabel(null), '');
-eq('image ask line with a date', askLine({ item_key: 'image', wanted: true, file_types: ['jpg', 'png'], needs_logo: false, needs_accessible: true, needed_by: '2026-12-04' }, 'Vancouver'),
-  'JPG or PNG · needed by Fri, Dec 4');
+// Plain images and a lead time (20261130a): one rule, each class its own date.
+eq('day label is the calendar date', dayLabel('2026-12-04'), 'Fri, Dec 4');
+eq('no date, no label', dayLabel(null), '');
+eq('lead label', [leadLabel(4), leadLabel(1), leadLabel(null), leadLabel(0)], ['4 weeks before each class starts', '1 week before each class starts', '', '']);
+eq('due date = start minus the weeks, across a month and a year', [classDueDate('2027-01-12', 4), classDueDate('2027-03-02', 1)], ['2026-12-15', '2027-02-23']);
+eq('no start or no lead time, no due date', [classDueDate(null, 4), classDueDate('2027-01-12', null)], [null, null]);
+eq('due text', [dueText('2026-12-15', '2026-12-01'), dueText('2026-12-15', '2026-12-15'), dueText('2026-12-01', '2026-12-15'), dueText(null, '2026-12-01')],
+  ['due Tue, Dec 15', 'needed now', 'needed now', '']);
+eq('image ask line with a lead time', askLine({ item_key: 'image', wanted: true, file_types: ['jpg', 'png'], needs_logo: false, needs_accessible: true, lead_weeks: 4 }, 'Vancouver'),
+  'JPG or PNG · needed 4 weeks before each class starts');
 eq('image is an item, after the social graphic', MARKETING_ITEMS.map((i) => i.key), ['flyer', 'social_graphic', 'image']);
-eq('to do says the date', partnerTodo({ s, instructors: [], orgName: 'J2S', today: '2026-11-23',
-  mediaGaps: mediaGaps(classes, [{ ...flyer, needed_by: '2026-12-04' }], rows), partnerName: 'Happy Valley' })[0]?.text,
-  'Happy Valley asks for a flyer on each class, needed by Fri, Dec 4. 1 class still needs one.');
+{
+  // Today Dec 1. p1 starts Dec 10 (4 weeks: due Nov 12, needed now), p2 Feb 2
+  // (due Jan 5), p3 already started (left out), p4 cancelled, p5 has its flyer.
+  const cls = [
+    { kind: 'class', class_id: 'p1', status: 'open', first_date: '2026-12-10' },
+    { kind: 'class', class_id: 'p2', status: 'open', first_date: '2027-02-02' },
+    { kind: 'class', class_id: 'p3', status: 'open', first_date: '2026-11-20' },
+    { kind: 'class', class_id: 'p4', status: 'cancelled', first_date: '2027-02-02' },
+    { kind: 'class', class_id: 'p5', status: 'open', first_date: '2027-02-02' },
+  ];
+  const have = [{ program_id: 'p5', camp_session_id: null, item_key: 'flyer', storage_path: 'o/x.pdf' }];
+  const g = mediaGaps(cls, [{ ...flyer, lead_weeks: 4 }], have, '2026-12-01');
+  eq('gaps: started and cancelled left out, one now, next due', g.map((x) => [x.count, x.nowCount, x.nextDue, x.leadWeeks]), [[2, 1, '2027-01-05', 4]]);
+  eq('to do: lead time, now and next', partnerTodo({ s, instructors: [], orgName: 'J2S', today: '2026-12-01', mediaGaps: g, partnerName: 'Happy Valley' })[0]?.text,
+    "Happy Valley asks for a flyer on each class, 4 weeks before it starts. 2 classes still need one: 1 needed now, the next is due Tue, Jan 5.");
+  const later = mediaGaps(cls.slice(1, 2), [{ ...flyer, lead_weeks: 4 }], [], '2026-12-01');
+  eq('to do: nothing due yet', partnerTodo({ s, instructors: [], orgName: 'J2S', today: '2026-12-01', mediaGaps: later, partnerName: 'Happy Valley' })[0]?.text,
+    'Happy Valley asks for a flyer on each class, 4 weeks before it starts. 1 class still needs one: the first is due Tue, Jan 5.');
+  const now = mediaGaps(cls.slice(0, 1), [{ ...flyer, lead_weeks: 4 }], [], '2026-12-01');
+  eq('to do: all of them due', partnerTodo({ s, instructors: [], orgName: 'J2S', today: '2026-12-01', mediaGaps: now, partnerName: 'Happy Valley' })[0]?.text,
+    "Happy Valley asks for a flyer on each class, 4 weeks before it starts. 1 class still needs one: it's needed now.");
+}
 eq('image share name', shareName('Minecraft Makers', 'WI27', 'image', 'jpg'), 'Minecraft Makers - WI27 - Image (no text).jpg');
 
 console.log(`\n${pass} passed, ${fail} failed`);

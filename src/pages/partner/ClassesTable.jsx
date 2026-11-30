@@ -34,7 +34,7 @@ import {
 } from "../../lib/partnerMarketing.js";
 import {
   wantedAsks, indexMedia, mediaKey, itemOf, askLine, fileProblemForAsk, shareName, extOfPath, mediaGaps, galleryGroups,
-  takesMarketing, MARKETING_ITEMS, FILE_TYPES,
+  takesMarketing, stillToPromote, classDueDate, dueText, MARKETING_ITEMS, FILE_TYPES,
 } from "../../lib/partnerMarketingLogic.js";
 import MarketingGallery from "./MarketingGallery.jsx";
 
@@ -187,7 +187,7 @@ export default function ClassesTable({ partnerId, orgId, orgName, viewer = "part
 
   // The provider's To do list hears what's still missing.
   useEffect(() => {
-    if (classes && onMediaGaps) onMediaGaps(mediaGaps(classes, asks, media));
+    if (classes && onMediaGaps) onMediaGaps(mediaGaps(classes, asks, media, todayIso()));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [classes, asks, media]);
 
@@ -581,11 +581,16 @@ function ClassMediaLine({ c, ask, file, viewer, canEdit, orgId, partnerName, ter
     run("remove", async () => { await removeClassMedia(c, ask.item_key); await onChanged(); });
   };
   const keyOfClass = (o) => `${o.kind}:${o.class_id}`;
+  // This class's own due date (20261130a): its start minus the ask's lead
+  // time. Only while it's still asked for, missing and not yet started.
+  const today = todayIso();
+  const due = !file && ask.wanted && stillToPromote(c, today) ? dueText(classDueDate(c.first_date, ask.lead_weeks), today) : "";
 
-  // The partner's rows stay clean: a small marker when it's in, nothing when
-  // it isn't (the gallery and the "1 of 4" count say the rest).
+  // The partner's rows stay clean: a small marker when it's in, and only the
+  // due date when it isn't (the gallery and the "1 of 4" count say the rest).
   if (!isProvider) {
-    return file ? <div className="mt-0.5 text-xs text-emerald-700">✓ {label}</div> : null;
+    if (file) return <div className="mt-0.5 text-xs text-emerald-700">✓ {label}</div>;
+    return due ? <div className="mt-0.5 text-xs text-j2s-ink/55">{label} {due}</div> : null;
   }
 
   const accept = ask.file_types.map((t) => (t === "pdf" ? "application/pdf" : t === "png" ? "image/png" : "image/jpeg")).join(",");
@@ -608,7 +613,7 @@ function ClassMediaLine({ c, ask, file, viewer, canEdit, orgId, partnerName, ter
   return (
     <div className="mt-0.5 text-xs">
       <span className="font-semibold text-j2s-ink/70">{label}:</span>{" "}
-      {file ? <span className="text-emerald-700">✓ Added</span> : ask.wanted ? <span className="text-amber-700">Not added yet</span> : null}
+      {file ? <span className="text-emerald-700">✓ Added</span> : ask.wanted ? <span className="text-amber-700">Not added yet{due ? `, ${due}` : ""}</span> : null}
       <div className="flex flex-wrap gap-x-3">
         {file && <button type="button" className={btn} onClick={view} disabled={!!busy}>{busy === "view" ? "Opening…" : "View"}</button>}
         {canEdit && !pending && (
