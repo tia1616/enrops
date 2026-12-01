@@ -10,7 +10,7 @@
 // partner, and partner_portal_instructors() only that partner's instructors.
 
 import { useEffect, useRef, useState } from "react";
-import { Link, NavLink } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import { useEnnieLift } from "../../lib/ennieLift.js";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { myPartnerMemberships, sendPartnerSignInLink, getRequirementsControl, logPartnerPortalEvent } from "../../lib/partnerPortal.js";
@@ -35,28 +35,35 @@ export const PARTNER_NAV = [
   { to: "/partner/settings", label: "Settings" },
 ];
 
+// A provider's own page (/partner/<partner id>) is reached from Home, so Home
+// stays lit there: the menu always says where you are.
+const MENU_PATHS = new Set(PARTNER_NAV.map((n) => n.to));
+const isProviderPage = (pathname) => pathname.startsWith("/partner/") && !MENU_PATHS.has(pathname.replace(/\/+$/, ""));
+
 function PartnerNavBar() {
   const barRef = useRef(null);
+  const { pathname } = useLocation();
   // The "new version" notice sits above the phone bar, not under it.
   useEnnieLift(barRef);
-  const top = ({ isActive }) =>
+  const lit = (n, isActive) => isActive || (n.to === "/partner" && isProviderPage(pathname));
+  const top = (n) => ({ isActive }) =>
     `-mb-px whitespace-nowrap border-b-2 px-3 py-3 text-sm font-semibold ${
-      isActive ? "border-j2s-purple text-j2s-purple" : "border-transparent text-j2s-ink/60 hover:text-j2s-ink"}`;
-  const bottom = ({ isActive }) =>
+      lit(n, isActive) ? "border-j2s-purple text-j2s-purple" : "border-transparent text-j2s-ink/60 hover:text-j2s-ink"}`;
+  const bottom = (n) => ({ isActive }) =>
     `flex flex-1 flex-col items-center justify-center py-2.5 text-xs font-semibold ${
-      isActive ? "text-j2s-purple" : "text-j2s-ink/55"}`;
+      lit(n, isActive) ? "text-j2s-purple" : "text-j2s-ink/55"}`;
   return (
     <>
       <nav aria-label="Partner menu" className="mx-auto hidden max-w-6xl gap-1 px-2 sm:px-4 md:flex">
-        {PARTNER_NAV.map((n) => <NavLink key={n.to} to={n.to} end={n.end} className={top}>{n.label}</NavLink>)}
+        {PARTNER_NAV.map((n) => <NavLink key={n.to} to={n.to} end={n.end} className={top(n)}>{n.label}</NavLink>)}
       </nav>
       <nav ref={barRef} aria-label="Partner menu"
         className="fixed inset-x-0 bottom-0 z-40 flex border-t border-j2s-ink/10 bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
         {PARTNER_NAV.map((n) => (
-          <NavLink key={n.to} to={n.to} end={n.end} className={bottom}>
+          <NavLink key={n.to} to={n.to} end={n.end} className={bottom(n)}>
             {({ isActive }) => (
               <>
-                <span aria-hidden="true" className={`mb-1 h-1 w-6 rounded-full ${isActive ? "bg-j2s-purple" : "bg-transparent"}`} />
+                <span aria-hidden="true" className={`mb-1 h-1 w-6 rounded-full ${lit(n, isActive) ? "bg-j2s-purple" : "bg-transparent"}`} />
                 {n.label}
               </>
             )}

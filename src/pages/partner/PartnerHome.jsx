@@ -24,7 +24,7 @@ function Home({ memberships }) {
   // Each part loads on its own, so a slow safety read never holds up the classes.
   const [glances, setGlances] = useState(null);    // Map partner_id -> glance | null
   const [safety, setSafety] = useState(null);      // { rows, failed }
-  const [marketing, setMarketing] = useState(null); // [{ m, gaps }]
+  const [marketing, setMarketing] = useState(null); // { rows: [{ m, gaps }], failed }
   const [messaging, setMessaging] = useState(null); // the membership being messaged
 
   useEffect(() => {
@@ -41,13 +41,19 @@ function Home({ memberships }) {
     Promise.allSettled(memberships.map((m, i) => classReads[i].then((rows) => loadProviderMarketing(m, today, rows))))
       .then((rs) => {
         if (cancelled) return;
-        setMarketing(rs.map((r, i) => (r.status === "fulfilled" ? { m: memberships[i], gaps: r.value.gaps } : null)).filter(Boolean));
+        setMarketing({
+          rows: rs.map((r, i) => (r.status === "fulfilled" ? { m: memberships[i], gaps: r.value.gaps } : null)).filter(Boolean),
+          failed: rs.map((r, i) => (r.status === "rejected" ? memberships[i].organization_name : null)).filter(Boolean),
+        });
       });
     return () => { cancelled = true; };
   }, [memberships]);
 
   const total = glances ? totalGlance([...glances.values()]) : null;
-  const attention = safety && marketing ? attentionItems(safety.rows, marketing, gapText) : null;
+  const attention = safety && marketing ? attentionItems(safety.rows, marketing.rows, gapText) : null;
+  // Providers that couldn't be checked: never call the page "all clear" over them.
+  const unchecked = safety && marketing ? [...new Set([...safety.failed, ...marketing.failed])] : [];
+  const listUnknown = (safety?.rows ?? []).some((r) => r.listUnknown);
   const providers = sortedByProvider(memberships);
   const sameOrgTwice = (m) => memberships.filter((x) => x.organization_id === m.organization_id).length > 1;
 
@@ -59,7 +65,8 @@ function Home({ memberships }) {
       {/* What's running, first (portal rule 1: enrollment first). */}
       <div className="mt-6 grid grid-cols-3 gap-3 sm:max-w-2xl">
         <Tile label={total?.running === 1 ? "Class running" : "Classes running"} value={total?.running} />
-        <Tile label="Starting soon" value={total?.upcoming} />
+        {/* Every open class not started yet, however far ahead: "upcoming", not "soon". */}
+        <Tile label="Upcoming" value={total?.upcoming} />
         <Tile label={total?.children === 1 ? "Child enrolled" : "Children enrolled"} value={total?.children} />
       </div>
       {total?.partial && <p className="mt-2 text-xs text-j2s-ink/50">Some classes couldn't be loaded just now; these counts leave them out.</p>}
@@ -69,7 +76,9 @@ function Home({ memberships }) {
         {attention === null ? (
           <p className="mt-2 text-sm text-j2s-ink/60">Checking…</p>
         ) : attention.length === 0 ? (
-          <p className="mt-2 text-sm text-emerald-700">Nothing right now. Every provider's record is current and no flyers are late.</p>
+          unchecked.length === 0
+            ? <p className="mt-2 text-sm text-emerald-700">Nothing right now. Every provider's record is current and no flyers are late.</p>
+            : <p className="mt-2 text-sm text-j2s-ink/70">Nothing found, but not every provider could be checked.</p>
         ) : (
           <ul className="mt-2 space-y-2">
             {attention.map((a) => (
@@ -84,8 +93,11 @@ function Home({ memberships }) {
             ))}
           </ul>
         )}
-        {safety?.failed.length > 0 && (
-          <p className="mt-2 text-xs text-red-700">Couldn't check {safety.failed.join(", ")} right now. Try refreshing.</p>
+        {unchecked.length > 0 && (
+          <p className="mt-2 text-xs text-red-700">Couldn't check {unchecked.join(", ")} right now. Try refreshing.</p>
+        )}
+        {listUnknown && (
+          <p className="mt-2 text-xs text-j2s-ink/50">Checking every standard requirement: your list couldn't be loaded just now.</p>
         )}
       </section>
 
