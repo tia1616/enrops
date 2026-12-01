@@ -736,14 +736,19 @@ serve(async (req) => {
       const allowedIdx = lineInputs
         .map((li, i) => (li.is_vip || discountsAllowedFor(li.program, new Date(), orgTimeZone) ? i : -1))
         .filter((i) => i >= 0);
-      if (codeRow && allowedIdx.length === 0) {
+      // Money, not lines: a $0 class is "allowed" but a code on it is worth
+      // nothing, and a redemption would still use up a per-family slot.
+      const allowedCents = allowedIdx.reduce(
+        (s, i) => s + preview.lines[i].base_cents - preview.lines[i].sibling_discount_cents, 0);
+      // Only when an early-step camp is what is in the way: a cart of a free
+      // class alone keeps exactly the behaviour it had before.
+      if (codeRow && allowedIdx.length < lineInputs.length && allowedCents <= 0) {
         return json({ error: 'Codes start when early-bird pricing ends. Your early-bird price is already your discount.', promo_error: true }, 400);
       }
       const v = validatePromo(codeRow, {
         orgId,
         lineProgramIds: allowedIdx.map((i) => flat[i].program_id),
-        afterSiblingSubtotalCents: allowedIdx.reduce(
-          (s, i) => s + preview.lines[i].base_cents - preview.lines[i].sibling_discount_cents, 0),
+        afterSiblingSubtotalCents: allowedCents,
         totalRedemptions: totalRedemptions ?? 0,
         familyRedemptions: familyRedemptions ?? 0,
       });

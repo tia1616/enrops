@@ -36,7 +36,10 @@
 -- ---------------------------------------------------------------------------
 -- steps: ordered JSON array of {"price_cents": int, "ends_on": "YYYY-MM-DD"|null}.
 -- Every step but the last has an ends_on, strictly increasing; the last has
--- none (it is the full price and runs forever). Prices are > 0.
+-- none (it is the full price and runs forever). Prices are whole cents, above
+-- zero, fit an int, and go UP step by step (an "early bird" dearer than the
+-- price after it would be charged while it runs). Same rule as the form's
+-- src/lib/priceSchedule.js scheduleStepsProblem.
 create or replace function public.price_schedule_steps_valid(p_steps jsonb)
 returns boolean
 language plpgsql
@@ -47,6 +50,7 @@ declare
   n int;
   i int;
   prev date := null;
+  prev_price int := null;
   s jsonb;
 begin
   if p_steps is null or jsonb_typeof(p_steps) <> 'array' then return false; end if;
@@ -54,14 +58,20 @@ begin
   if n < 1 or n > 6 then return false; end if;
   for i in 0 .. n - 1 loop
     s := p_steps -> i;
-    if jsonb_typeof(s) <> 'object' then return false; end if;
-    if jsonb_typeof(s -> 'price_cents') <> 'number'
-       or (s ->> 'price_cents')::numeric <> floor((s ->> 'price_cents')::numeric)
-       or (s ->> 'price_cents')::numeric <= 0 then
+    if coalesce(jsonb_typeof(s), '') <> 'object' then return false; end if;
+    -- coalesce: a MISSING key gives jsonb_typeof(NULL) = NULL, and NULL <> x is
+    -- NULL, which an IF treats as false - so without it a step with no price
+    -- passed. The digits-only test also refuses 250.0 and anything that would
+    -- fail the ::int cast the trigger makes.
+    if coalesce(jsonb_typeof(s -> 'price_cents'), '') <> 'number'
+       or (s ->> 'price_cents') !~ '^[0-9]{1,9}$'
+       or (s ->> 'price_cents')::int <= 0
+       or (prev_price is not null and (s ->> 'price_cents')::int <= prev_price) then
       return false;
     end if;
+    prev_price := (s ->> 'price_cents')::int;
     if i < n - 1 then
-      if s ->> 'ends_on' is null then return false; end if;
+      if coalesce(jsonb_typeof(s -> 'ends_on'), '') <> 'string' then return false; end if;
       begin
         if prev is not null and (s ->> 'ends_on')::date <= prev then return false; end if;
         prev := (s ->> 'ends_on')::date;
@@ -113,11 +123,15 @@ grant all on public.price_schedules to service_role;
 -- ---------------------------------------------------------------------------
 -- 2. Programs point at a schedule.
 -- ---------------------------------------------------------------------------
--- ON DELETE RESTRICT: deleting a schedule its camps still use would leave them
--- on whatever step happened to be materialized last. Take the camps off first.
+-- ON DELETE NO ACTION: deleting a schedule its camps still use would leave them
+-- on whatever step happened to be materialized last, so it is refused - take
+-- the camps off first. NO ACTION rather than RESTRICT because NO ACTION is
+-- checked at the END of the statement: deleting a whole organization cascades
+-- to its programs and its schedules in one statement, and RESTRICT could refuse
+-- that depending on which cascade ran first.
 alter table public.programs
   add column if not exists price_schedule_id uuid
-    references public.price_schedules(id) on delete restrict,
+    references public.price_schedules(id) on delete no action,
   add column if not exists discounts_wait_through date;
 
 create index if not exists programs_price_schedule_idx
@@ -201,7 +215,10 @@ begin
     new.early_bird_price_cents        := null;
     new.early_bird_deadline           := null;
     new.discounts_wait_through        := null;
-  elsif tg_op = 'INSERT' then
+  else
+    -- Not on a schedule, never was in this write: the date can only have come
+    -- from a stale whole-row save or a direct write, and it would silently hold
+    -- back every sibling discount and code. Only a schedule sets it.
     new.discounts_wait_through        := null;
   end if;
   return new;
@@ -209,10 +226,13 @@ end;
 $$;
 
 drop trigger if exists programs_follow_price_schedule on public.programs;
+-- organization_id is in the list so moving a program to another organization
+-- re-runs the ownership check: a program must never keep a schedule its new
+-- organization does not own.
 create trigger programs_follow_price_schedule
   before insert or update of price_schedule_id, price_cents, early_bird_price_cents,
                              early_bird_deadline, early_bird_opt_out,
-                             discounts_wait_through
+                             discounts_wait_through, organization_id
   on public.programs
   for each row execute function public.tg_programs_follow_price_schedule();
 
@@ -245,6 +265,10 @@ revoke all on function public.tg_price_schedule_reprice_programs() from public, 
 -- 5. The daily roll: move each scheduled camp onto today's step.
 -- ---------------------------------------------------------------------------
 -- Touches only rows whose values would change, so most days it writes nothing.
+-- ONE CAMP AT A TIME, each in its own sub-transaction: one bad row (a schedule
+-- of another organization, a broken timezone) is logged and skipped, never
+-- allowed to roll back every other business's camps. A missed night is only
+-- cosmetic for one step change, but two in a row would charge the wrong step.
 create or replace function public.roll_price_schedules()
 returns integer
 language plpgsql
@@ -252,9 +276,10 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_count int;
+  v_count int := 0;
+  r record;
 begin
-  with due as (
+  for r in
     select p.id
       from programs p
       join price_schedules s on s.id = p.price_schedule_id
@@ -264,12 +289,14 @@ begin
      where p.price_cents is distinct from f.price_cents
         or p.early_bird_price_cents is distinct from f.early_bird_price_cents
         or p.early_bird_deadline is distinct from f.early_bird_deadline
-  )
-  update programs p
-     set price_schedule_id = p.price_schedule_id
-    from due
-   where p.id = due.id;
-  get diagnostics v_count = row_count;
+  loop
+    begin
+      update programs p set price_schedule_id = p.price_schedule_id where p.id = r.id;
+      v_count := v_count + 1;
+    exception when others then
+      raise warning 'roll_price_schedules: program % skipped: % %', r.id, sqlstate, sqlerrm;
+    end;
+  end loop;
   return v_count;
 end;
 $$;
@@ -484,3 +511,65 @@ begin
   left join fitted f on true;
 end;
 $$;
+
+-- ---------------------------------------------------------------------------
+-- 7. Copying a scheduled camp starts the copy at the schedule's FULL price.
+-- ---------------------------------------------------------------------------
+-- A copy goes to another term and does not carry the schedule (its dates
+-- belong to one season, the same reason 20261105b stopped copying the early
+-- bird). But a scheduled camp's price_cents holds the NEXT step ($265 in
+-- January), so copying it verbatim made a draft that would sell at $265 for
+-- good. The copy takes the schedule's last step instead. Unscheduled programs
+-- copy exactly as before. Otherwise identical to the live definition
+-- (20261105b, read back from staging 2026-12-01); same signature, so CREATE OR
+-- REPLACE keeps its grants.
+create or replace function public.duplicate_program(p_program_id uuid, p_target_term text)
+returns uuid
+language plpgsql
+set search_path to 'public', 'pg_temp'
+as $function$
+declare
+  v_new_id uuid;
+begin
+  if p_target_term is null or btrim(p_target_term) = '' then
+    raise exception 'p_target_term is required';
+  end if;
+
+  insert into programs (
+    program_location_id, term, curriculum, day_of_week, start_time, end_time,
+    early_release_start_time, early_release_end_time,
+    first_session_date, end_date, schedule_mode, grade_min, grade_max, max_capacity,
+    price_cents, early_bird_price_cents, early_bird_deadline, vip_price_cents, status,
+    instructor_name, instructor_email, room, notes, price_tier, legacy_price_cents,
+    legacy_deadline, vip_returning_price_cents, vip_new_price_cents, organization_id,
+    session_count, program_type, age_format, age_min, age_max, short_description,
+    instructor_guide_url, curriculum_id, runs_own_registration,
+    external_registration_url, list_in_public_catalog, photo_url,
+    instructors_needed, second_instructor_after_registrations
+  )
+  select
+    p.program_location_id, p_target_term, p.curriculum, p.day_of_week, p.start_time, p.end_time,
+    p.early_release_start_time, p.early_release_end_time,
+    null, null, p.schedule_mode, p.grade_min, p.grade_max, p.max_capacity,
+    coalesce(
+      (select (s.steps -> (jsonb_array_length(s.steps) - 1) ->> 'price_cents')::int
+         from price_schedules s where s.id = p.price_schedule_id),
+      p.price_cents),
+    null, null, p.vip_price_cents, 'draft',
+    p.instructor_name, p.instructor_email, p.room, p.notes, p.price_tier, p.legacy_price_cents,
+    p.legacy_deadline, p.vip_returning_price_cents, p.vip_new_price_cents, p.organization_id,
+    p.session_count, p.program_type, p.age_format, p.age_min, p.age_max, p.short_description,
+    p.instructor_guide_url, p.curriculum_id, p.runs_own_registration,
+    p.external_registration_url, p.list_in_public_catalog, p.photo_url,
+    p.instructors_needed, p.second_instructor_after_registrations
+  from programs p
+  where p.id = p_program_id
+  returning id into v_new_id;
+
+  if v_new_id is null then
+    raise exception 'Source program not found or not visible to this user';
+  end if;
+
+  return v_new_id;
+end;
+$function$;

@@ -1002,6 +1002,10 @@ function CampPriceSchedules({ org, programs, narrow, onSaved }) {
         .insert({ ...row, organization_id: org.id }).select("id").single();
       if (error) { setSaving(false); setFormError(error.code === "23505" ? "You already have a schedule with that name." : "Couldn't save the schedule."); return; }
       id = data.id;
+      // From here the schedule exists: a retry after a camp write fails must
+      // UPDATE it, not insert it again (which would hit "already have a
+      // schedule with that name").
+      setEditing((e) => (e ? { ...e, id } : e));
     }
     // Which camps follow it. Only rows whose answer changes are written; the
     // database sets each one's price from the schedule as it is written.

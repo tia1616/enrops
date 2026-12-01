@@ -28,6 +28,12 @@ check('days go backwards', scheduleStepsProblem([
 check('same day twice', scheduleStepsProblem([
   { price_cents: 25000, ends_on: '2027-02-21' }, { price_cents: 26500, ends_on: '2027-02-21' }, { price_cents: 27500, ends_on: null },
 ]), 'Step 2 has to end after step 1.');
+check('a price that goes down', scheduleStepsProblem([
+  { price_cents: 30000, ends_on: '2027-02-21' }, { price_cents: 27500, ends_on: null },
+]), 'The full price has to be more than the earlier prices.');
+check('a middle step that goes down', scheduleStepsProblem([
+  { price_cents: 26500, ends_on: '2027-02-21' }, { price_cents: 25000, ends_on: '2027-04-15' }, { price_cents: 27500, ends_on: null },
+]), 'Step 2 has to cost more than step 1.');
 check('full price with an end date', scheduleStepsProblem([{ price_cents: 27500, ends_on: '2027-09-01' }]), 'The full price has no end date.');
 
 check('describe', describeScheduleSteps(summer), '$250 through Feb 21 · $265 through Apr 15 · then $275');

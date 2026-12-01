@@ -276,6 +276,33 @@ export function discountsAllowedFor(program, today = new Date(), timeZone = 'UTC
   return !isEarlyBirdActive(program?.discounts_wait_through ?? null, today, timeZone);
 }
 
+// Can this code take anything off THIS cart? null = yes; otherwise the
+// sentence to show. The browser's copy of the checks create-registration makes
+// before it charges (validatePromo in promoPricing.ts, run over the lines
+// allowed a discount), so a code the review screen accepts is not then refused
+// at Pay. `promo` carries scope_program_ids and min_subtotal_cents as loaded.
+export function promoProblemFor(cart, promo) {
+  if (!promo) return null;
+  const { lines } = calculateCart({ ...cart, promo: null });
+  const allowed = lines.filter((l) => l.discounts_allowed);
+  const allowedCents = allowed.reduce((s, l) => s + l.subtotal_cents, 0);
+  // Only when an early-step camp is what is in the way (same test as the
+  // server): a cart of a free class alone behaves exactly as before.
+  if (allowed.length < lines.length && allowedCents <= 0) {
+    return 'Codes start when early-bird pricing ends. Your early-bird price is already your discount.';
+  }
+  const scope = Array.isArray(promo.scope_program_ids) ? promo.scope_program_ids : [];
+  if (scope.length && !allowed.some((l) => scope.includes(l.program_id))) {
+    return lines.some((l) => scope.includes(l.program_id))
+      ? 'Codes start when early-bird pricing ends. Your early-bird price is already your discount.'
+      : "That code doesn't apply to anything in your cart.";
+  }
+  if (promo.min_subtotal_cents != null && allowedCents < promo.min_subtotal_cents) {
+    return 'Your cart is below the minimum for that code.';
+  }
+  return null;
+}
+
 export function calculateCart(cart) {
   const lines = [];
   let subtotal_cents = 0;

@@ -3146,8 +3146,8 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
           <ExpandField label="Price">
             <div style={{ fontSize: 13, color: "#1a1a1a", lineHeight: 1.45, textTransform: "none", letterSpacing: "normal", fontWeight: 500 }}>
               {program.early_bird_price_cents != null && program.early_bird_deadline
-                ? `$${(program.early_bird_price_cents / 100).toFixed(0)} through ${formatFirstSessionDate(program.early_bird_deadline)}, then $${(program.price_cents / 100).toFixed(0)}`
-                : `$${((program.price_cents ?? 0) / 100).toFixed(0)}`}
+                ? `Now $${scheduleDollars(program.early_bird_price_cents)} through ${formatFirstSessionDate(program.early_bird_deadline)}, then $${scheduleDollars(program.price_cents)}`
+                : `$${scheduleDollars(program.price_cents ?? 0)}`}
               <div style={{ fontSize: 12, color: "#6b6b6b" }}>
                 Set by a camp price schedule. Change it in Money, Discounts.
               </div>
@@ -4649,6 +4649,11 @@ function facBtn(fg, bg, outlined) {
     cursor: "pointer",
     fontFamily: "inherit",
   };
+}
+
+// A schedule price in dollars: "250", or "249.50" when it has cents.
+function scheduleDollars(cents) {
+  return cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2);
 }
 
 function formatFirstSessionDate(iso) {

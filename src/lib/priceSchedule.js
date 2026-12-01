@@ -6,8 +6,8 @@
 // The database enforces the same shape (price_schedule_steps_valid). This is
 // the form's copy of that rule, so an operator reads a sentence instead of a
 // constraint error. Keep the two in step: 1-6 steps, whole-cent prices above
-// zero, every step but the last has a last day, the days go forward, the last
-// step (the full price) has none.
+// zero (at most 9 digits), each dearer than the one before, every step but the
+// last has a last day, the days go forward, the last step (the full price) has none.
 
 const fmt = (d) =>
   new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -18,12 +18,19 @@ export function scheduleStepsProblem(steps) {
   if (!Array.isArray(steps) || steps.length === 0) return 'Add a full price.';
   if (steps.length > 6) return 'A schedule can have at most 6 prices.';
   let prev = null;
+  let prevPrice = null;
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
     const last = i === steps.length - 1;
-    if (!Number.isInteger(s?.price_cents) || s.price_cents <= 0) {
+    if (!Number.isInteger(s?.price_cents) || s.price_cents <= 0 || s.price_cents > 999999999) {
       return last ? 'Enter the full price.' : `Enter a price for step ${i + 1}.`;
     }
+    if (prevPrice != null && s.price_cents <= prevPrice) {
+      return last
+        ? 'The full price has to be more than the earlier prices.'
+        : `Step ${i + 1} has to cost more than step ${i}.`;
+    }
+    prevPrice = s.price_cents;
     if (!last) {
       if (!s.ends_on || !/^\d{4}-\d{2}-\d{2}$/.test(s.ends_on)) return `Pick the last day of step ${i + 1}.`;
       if (prev && s.ends_on <= prev) return `Step ${i + 1} has to end after step ${i}.`;

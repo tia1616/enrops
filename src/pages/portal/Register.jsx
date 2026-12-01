@@ -2,7 +2,7 @@ import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams, useOutletContext } from 'react-router-dom';
 import { supabase, API_BASE } from '../../lib/supabase.js';
 import { advanceProblem } from '../../lib/registerAdvance.js';
-import { VIP_PRICE_PER_TERM_CENTS, INSTALLMENT_MIN_CENTS, discountsAllowedFor } from '../../lib/pricing.js';
+import { VIP_PRICE_PER_TERM_CENTS, INSTALLMENT_MIN_CENTS, promoProblemFor } from '../../lib/pricing.js';
 import { schoolYearTermsForFall } from '../../lib/terms.js';
 import { spreadCreditAcrossLines } from '../../lib/creditSpread.js';
 import { isCampProgram } from '../../lib/programSchedule.js';
@@ -298,6 +298,17 @@ export default function Register() {
     if (step === 3) refreshFamilyCredit();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
+
+  // A code accepted earlier can stop applying when the cart changes (the class
+  // it discounted was removed, leaving only early-step camps). Drop it and say
+  // why, rather than show a $0 code that create-registration then refuses.
+  const stalePromoProblem = cart.promo ? promoProblemFor(cart, cart.promo) : null;
+  useEffect(() => {
+    if (!stalePromoProblem) return;
+    setPromo(null);
+    setPromoError(stalePromoProblem);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stalePromoProblem]);
 
   // /register requires a ?program= param. School + program selection lives on
   // /j2s — anyone landing here without a program (including browser-back from
@@ -1103,20 +1114,22 @@ export default function Register() {
                   .eq('code', code.trim().toUpperCase())
                   .eq('active', true)
                   .maybeSingle();
-                // Same rule and words as create-registration: a camp still on an
-                // early schedule step takes no code, so a cart of only those
-                // would accept a code worth $0. Say why instead.
-                const anyAllowed = cart.children.some((c) => c.items.some((it) =>
-                  it.isVip || discountsAllowedFor(it.program, new Date(), cart.timezone || 'UTC')));
-                if (data && !anyAllowed) {
+                // The same checks create-registration makes before it charges
+                // (promoProblemFor), so a code accepted here is not refused at
+                // Pay - e.g. a camp still on an early schedule step takes no code.
+                const promoRow = data ? {
+                  code: data.code,
+                  discount_type: data.discount_type,
+                  discount_value: data.discount_value,
+                  scope_program_ids: data.scope_program_ids ?? null,
+                  min_subtotal_cents: data.min_subtotal_cents ?? null,
+                } : null;
+                const problem = promoRow ? promoProblemFor(cart, promoRow) : null;
+                if (promoRow && problem) {
                   setPromo(null);
-                  setPromoError('Codes start when early-bird pricing ends. Your early-bird price is already your discount.');
-                } else if (data) {
-                  setPromo({
-                    code: data.code,
-                    discount_type: data.discount_type,
-                    discount_value: data.discount_value,
-                  });
+                  setPromoError(problem);
+                } else if (promoRow) {
+                  setPromo(promoRow);
                   setPromoError('');
                 } else {
                   setPromo(null);
