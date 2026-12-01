@@ -133,7 +133,8 @@ export default function MarketingAsksSection({ partner, viewer = "partner", orgN
     : msg[k]?.err ? <p role="alert" className="mt-1 text-xs text-red-700">{msg[k].err}</p> : null;
 
   return (
-    // id: Classes' "Ask ... for them" scrolls here.
+    // id: a per-partner anchor. "Ask ... for them" links go to the whole
+    // provider block in Settings (#settings-<partner id>), not here.
     <section id={`marketing-asks-${partner.id}`} className="mt-5 scroll-mt-24 rounded-2xl bg-white p-4 shadow-card">
       <h2 className="text-base font-bold text-j2s-ink">
         {/* Says "flyers" (Jessica 2026-11-25: "i don't see flyer asks?"). */}
