@@ -62,11 +62,11 @@ insert into public.automation_templates
    push_to_parent_portal, is_v1_enabled, sort_order, audience, audiences, lifecycle_stage)
 values (
   'interest_camps_open', 'Camps you asked about',
-  'When you publish camps, tells every family who signed up on your website to hear about them. A family who ticked spring break hears about your spring break camps, and the same for winter break, summer and no-school days. The first email goes out the morning after camps go live, then at most one a week per family, so camps you add in between are bundled together. Nobody hears about the same camp twice. Camps that are full, and camps a family already registered for with the same email, are left out.',
+  'When you publish camps, tells every family who signed up on your website to hear about them. A family who ticked spring break hears about your spring break camps, and the same for winter break, summer and no-school days. The first email goes out the morning after camps go live, then at most one a week per family, so camps you add in between are bundled together (a camp starting before a family''s next weekly email goes out right away so they don''t miss it). Nobody hears about the same camp twice. Camps that are full, and camps a family already registered for with the same email, are left out.',
   'notify_camps_open', 'camps', 'marketing',
   'Good news: {{camp_kinds}} are open!',
   '<p style="margin:0 0 16px;">Hi {{first_name}},</p>' ||
-  '<p style="margin:0 0 16px;">The wait is over! You asked us to tell you the moment our {{camp_kinds}} opened, and registration is open right now. Because you''re on our early list, you''re among the very first to hear.</p>' ||
+  '<p style="margin:0 0 16px;">You asked us to let you know when our {{camp_kinds}} opened, and we''re so excited to share them with you. Registration is open now!</p>' ||
   '<p style="margin:0 0 16px;">Here''s what your camper can look forward to:</p>' ||
   '{{camp_list_block}}' ||
   '<p style="margin:0 0 16px;"><strong>Spots are limited</strong>, so save your child''s place today while there''s still room.</p>' ||

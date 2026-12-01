@@ -94,7 +94,8 @@ import { addDaysUtc, formatRetryDate } from "../_shared/declineRetry.ts";
 import { programScheduleLabel } from "../_shared/campProgram.ts";
 import {
   WEBSITE_NOTIFY_TAG, audienceLabelDeno, campKind, campKindsPhrase, familyDue, isNotifySignup,
-  minDaysBetweenFrom, notifyContextKey, pickCamps, seasonMonthsFrom, wantsFromTags,
+  laterIso, minDaysBetweenFrom, notifyContextKey, pickCamps, seasonMonthsFrom, startsBeforeNextSlot,
+  wantsFromTags,
   type CampKind, type ClassifiedCamp,
 } from "./notifyCampsAudience.ts";
 import { basePriceForProgram } from "../_shared/promoPricing.ts";
@@ -2368,7 +2369,23 @@ async function resolveNotifyCampsAudience(
     if (!told.has(k)) told.set(k, new Set());
     told.get(k)!.add(r.program_id);
     const prev = lastSent.get(k);
-    if (r.announced_at && (!prev || r.announced_at > prev)) lastSent.set(k, r.announced_at);
+    const newer = laterIso(prev, r.announced_at);
+    if (newer) lastSent.set(k, newer);
+  }
+  // The SEND LEDGER is the second source for "last emailed": the announcements
+  // stamp above is written after the send and is allowed to fail, and a cap that
+  // trusted it alone would let a failed stamp turn into a second email inside the
+  // week. Only this automation's sent rows count.
+  for (const r of await paged(() => supabase
+    .from("automation_run_recipients")
+    .select("id, email, sent_at")
+    .eq("organization_id", orgId)
+    .eq("automation_id", a.id)
+    .eq("status", "sent"))) {
+    const k = String(r.email ?? "").trim().toLowerCase();
+    if (!k) continue;
+    const newer = laterIso(lastSent.get(k), r.sent_at);
+    if (newer) lastSent.set(k, newer);
   }
   const minDays = minDaysBetweenFrom(a.timing_override);
   const now = new Date();
@@ -2405,10 +2422,6 @@ async function resolveNotifyCampsAudience(
 
   const entries: AudienceEntry[] = [];
   for (const [email, fam] of byEmail) {
-    // At most one email per family per week (familyDue). Camps published in
-    // between are not lost: they are not recorded as told, so they ride in the
-    // next email.
-    if (!familyDue(lastSent.get(email), now, minDays)) continue;
     const picked = pickCamps({
       wants: wantsFromTags(fam.tags),
       camps,
@@ -2416,6 +2429,12 @@ async function resolveNotifyCampsAudience(
       alreadyBooked: booked.get(email) ?? new Set(),
     });
     if (picked.length === 0) continue;
+    // At most one email per family per week (familyDue). Camps published in
+    // between are not lost: they are not recorded as told, so they ride in the
+    // next email - UNLESS one starts before that next email would go, in which
+    // case waiting would mean never announcing it (startsBeforeNextSlot).
+    const last = lastSent.get(email);
+    if (!familyDue(last, now, minDays) && !startsBeforeNextSlot(picked, last, minDays)) continue;
     const ids = picked.map((c) => c.id);
     entries.push({
       context_key: await notifyContextKey(email, ids),
@@ -2448,7 +2467,8 @@ async function resolveNotifyCampsAudience(
 // deno-lint-ignore no-explicit-any
 function notifyCampLine(p: any, catalogBase: string, now: Date, timeZone: string | null): NotifyCampLine {
   // Early bird is advertised ONLY when it is the price checkout would charge right
-  // now - the same function create-checkout uses (eb set, below standard, deadline
+  // now - the same function the charge uses (create-registration priceCart ->
+  // promoPricing basePriceForProgram: eb set, below standard, deadline
   // not passed in the business's timezone). No amounts in the email: the charge
   // also carries a fee share, so a number here could disagree with checkout.
   const standard = Number(p?.price_cents ?? 0);

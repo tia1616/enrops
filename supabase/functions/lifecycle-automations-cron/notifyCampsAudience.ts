@@ -187,8 +187,9 @@ export function campKindsPhrase(kinds: CampKind[]): string {
 
 /**
  * AT MOST ONE EMAIL A WEEK PER FAMILY (Jessica, 2026-12-01: "we don't want to
- * spam the families"). The cron LOOKS every morning so the first email goes out
- * the day camps are published; after that a family is not emailed again until
+ * spam the families"). The cron LOOKS once every morning (the daily run only;
+ * the 15-minute sweep skips this template), so the first email goes out the
+ * morning after camps are published; after that a family is not emailed again until
  * `minDays` have passed since their last one, and camps published in between
  * wait and go out together in that next email. Stored per provider as
  * automations.timing_override.min_days_between; default 7.
@@ -219,10 +220,41 @@ export function familyDue(lastSentIso: string | null | undefined, now: Date, min
 }
 
 /**
+ * THE ONE EXCEPTION TO THE WEEKLY CAP: a camp that STARTS before the family's
+ * next weekly slot. Waiting would mean it is never announced at all (the
+ * audience only takes camps that have not started), which is how a Friday
+ * no-school-day camp published on a Monday would vanish for a family emailed the
+ * day before. Such a camp goes out now, with anything else that is waiting.
+ */
+export function startsBeforeNextSlot(
+  camps: ClassifiedCamp[],
+  lastSentIso: string | null | undefined,
+  minDays: number,
+): boolean {
+  if (!lastSentIso) return false; // never emailed = already due; nothing to except
+  const last = Date.parse(lastSentIso);
+  if (Number.isNaN(last)) return false;
+  const nextSlotDay = new Date(last + minDays * 86400000).toISOString().slice(0, 10);
+  return camps.some((c) => c.startsOn <= nextSlotDay);
+}
+
+/** The newer of two ISO timestamps (either may be missing). */
+export function laterIso(a: string | null | undefined, b: string | null | undefined): string | null {
+  if (!a) return b ?? null;
+  if (!b) return a;
+  const ta = Date.parse(a), tb = Date.parse(b);
+  if (Number.isNaN(ta)) return b;
+  if (Number.isNaN(tb)) return a;
+  return ta >= tb ? a : b;
+}
+
+/**
  * "Ages 6–10" / "Grades K–5" for a camp card.
  *
- * DENO TWIN of audienceLabel() in src/lib/grades.js (Deno cannot import from
- * src/, the same arrangement as _shared/campProgram.ts). Same precedence:
+ * DENO TWIN of audienceLabel() in src/lib/grades.js (src/ is not part of the
+ * deployed function bundle, so the cron cannot import it at runtime; the test
+ * can, and does, to pin the two together - same arrangement as
+ * _shared/campProgram.ts). Same precedence:
  * age_format wins when the pair it names holds data, otherwise grades, then ages.
  * notifyCampsAudience.test.ts pins the cases. Change one, change the other.
  */

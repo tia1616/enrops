@@ -5,7 +5,8 @@
 import { assert, assertEquals, assertNotEquals } from "https://deno.land/std@0.208.0/assert/mod.ts";
 import {
   audienceLabelDeno, campKind, campKindsPhrase, DEFAULT_SEASON_MONTHS, familyDue, isNotifySignup,
-  minDaysBetweenFrom, notifyContextKey, pickCamps, seasonMonthsFrom, wantFromTag, wantsFromTags,
+  laterIso, minDaysBetweenFrom, notifyContextKey, pickCamps, seasonMonthsFrom, startsBeforeNextSlot,
+  wantFromTag, wantsFromTags,
   type ClassifiedCamp,
 } from "./notifyCampsAudience.ts";
 // The browser original the Deno twin must agree with.
@@ -18,6 +19,24 @@ Deno.test("weekly cap: never emailed = due; 6 days ago = not due; 7 days ago = d
   assertEquals(familyDue("2026-12-01T15:00:30Z", now, 7), true); // last week's run ended a bit later
   assertEquals(familyDue("2026-12-07T15:00:00Z", now, 7), false);
   assertEquals(familyDue("garbage", now, 7), true);
+});
+
+Deno.test("weekly cap exception: a camp starting before the next weekly slot goes now", () => {
+  const last = "2026-12-06T15:00:00Z"; // emailed Sunday; next slot Sunday Dec 13
+  const fridayNoSchool: ClassifiedCamp = { id: "f", kind: "no-school-day", startsOn: "2026-12-11" };
+  const spring: ClassifiedCamp = { id: "s", kind: "spring-break", startsOn: "2027-03-22" };
+  assertEquals(startsBeforeNextSlot([fridayNoSchool], last, 7), true);
+  assertEquals(startsBeforeNextSlot([spring], last, 7), false);
+  assertEquals(startsBeforeNextSlot([spring, fridayNoSchool], last, 7), true);
+  assertEquals(startsBeforeNextSlot([fridayNoSchool], null, 7), false); // never emailed: already due
+});
+
+Deno.test("laterIso picks the newer timestamp, tolerating gaps and garbage", () => {
+  assertEquals(laterIso(null, "2026-12-01T15:00:00+00:00"), "2026-12-01T15:00:00+00:00");
+  assertEquals(laterIso("2026-12-02T15:00:00+00:00", "2026-12-01T15:00:00.123+00:00"), "2026-12-02T15:00:00+00:00");
+  assertEquals(laterIso("2026-12-01T15:00:00+00:00", "2026-12-01T15:00:00.5+00:00"), "2026-12-01T15:00:00.5+00:00");
+  assertEquals(laterIso("junk", "2026-12-01T15:00:00Z"), "2026-12-01T15:00:00Z");
+  assertEquals(laterIso(null, null), null);
 });
 
 Deno.test("weekly cap: default 7, provider override honoured within 1-60", () => {
