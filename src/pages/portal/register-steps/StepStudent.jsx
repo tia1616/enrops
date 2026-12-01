@@ -11,6 +11,7 @@ import { referralOptions } from '../../../lib/referral.js';
 // Register.jsx's advance guard so the message and the block agree - see
 // src/lib/studentBirthdate.js for why the band is loose.
 import { birthdateProblem } from '../../../lib/studentBirthdate.js';
+import { matchingSavedChild } from '../../../lib/savedFamily.js';
 
 // Was a local list that stopped at 6th grade while operators could set a class to
 // any grade, so a family whose child was in 7th could not pick a grade and could not
@@ -18,8 +19,16 @@ import { birthdateProblem } from '../../../lib/studentBirthdate.js';
 // gained, nothing a family could already choose is taken away.
 const GRADE_OPTIONS = GRADE_OPTIONS_LONG;
 
-export default function StepStudent({ student, onUpdate, childIndex, regFields = { std: {}, custom: [] }, child = {}, onUpdateChild = () => {}, lean = false, orgName = '' }) {
+// savedChildren / onPickSaved / onStartNew / savedListsNote: the signed-in
+// family's own children (src/lib/savedFamily.js). Picking one fills the form from
+// their record and marks this cart child with its id, so create-registration
+// reuses the record instead of making a second one. Empty for a new family.
+export default function StepStudent({ student, onUpdate, childIndex, regFields = { std: {}, custom: [] }, child = {}, onUpdateChild = () => {}, lean = false, orgName = '', savedChildren = [], onPickSaved = () => {}, onStartNew = () => {}, savedListsNote = null }) {
   const { std = {}, custom = [] } = regFields;
+  const pickedId = child.existing_student_id || null;
+  // Typed a name that is already on their account? Offer the saved record rather
+  // than quietly making a duplicate - but ask, never link silently.
+  const typedMatch = !pickedId ? matchingSavedChild(student, savedChildren) : null;
   const referrals = referralOptions(orgName);
   const dobProblem = birthdateProblem(student.birthdate);
   // EVERY class this child is actually buying, VIP bundle legs included.
@@ -59,6 +68,50 @@ export default function StepStudent({ student, onUpdate, childIndex, regFields =
           ? 'We use this to save your child’s spot and keep their safety details on hand.'
           : 'We use this info for rosters, medical notes, and pickup.'}
       </p>
+
+      {(savedChildren.length > 0 || pickedId) && (
+        <div className="mt-6 rounded-2xl border-2 border-j2s-purple/15 bg-j2s-purple-soft/20 p-4">
+          <p className="text-sm font-semibold text-j2s-ink">Who is this for?</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {savedChildren.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => onPickSaved(c)}
+                aria-pressed={pickedId === c.id}
+                className={`rounded-full border-2 px-4 py-2 text-sm font-semibold transition ${
+                  pickedId === c.id ? 'border-j2s-purple bg-j2s-purple text-white' : 'border-j2s-purple/30 bg-white text-j2s-ink hover:border-j2s-purple'
+                }`}
+              >
+                {`${c.first_name || ''} ${c.last_name || ''}`.trim()}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={onStartNew}
+              aria-pressed={!pickedId}
+              className={`rounded-full border-2 px-4 py-2 text-sm font-semibold transition ${
+                !pickedId ? 'border-j2s-purple bg-j2s-purple text-white' : 'border-j2s-purple/30 bg-white text-j2s-ink hover:border-j2s-purple'
+              }`}
+            >
+              Someone new
+            </button>
+          </div>
+          {pickedId && (
+            <p className="mt-3 text-sm text-j2s-ink/70">
+              We filled in what we have on file. Check it, and add this year's grade{std.homeroom_teacher ? ' and homeroom' : ''}.
+            </p>
+          )}
+        </div>
+      )}
+      {typedMatch && (
+        <div className="mt-4 rounded-lg border-2 border-j2s-purple/20 bg-white px-4 py-3 text-sm text-j2s-ink" role="status">
+          {`${typedMatch.first_name} ${typedMatch.last_name}`.trim()} is already on your account.{' '}
+          <button type="button" className="font-semibold text-j2s-purple hover:underline" onClick={() => onPickSaved(typedMatch)}>
+            Use their saved details
+          </button>
+        </div>
+      )}
 
       {/* data-reg-field marks the field each advanceProblem() sentence is about,
           so the wizard's "Take me there" can find it without this component
@@ -299,6 +352,7 @@ export default function StepStudent({ student, onUpdate, childIndex, regFields =
             onPickupChange={(v) => onUpdateChild({ authorized_pickup: v })}
             doNotRelease={child.do_not_release || []}
             onDoNotReleaseChange={(v) => onUpdateChild({ do_not_release: v })}
+            savedListsNote={pickedId && child.saved_contacts_on_file ? savedListsNote : null}
           />
         </>
       )}
