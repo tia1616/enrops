@@ -202,7 +202,11 @@ export default function Register() {
   // where the form is still blank, so nothing the family typed is overwritten.
   useEffect(() => {
     if (!signedInEmail) return;
-    const p = savedFamily.parent;
+    // Only THIS login's record: right after a switch of login the previous
+    // family's record is still in state until the new one loads, and filling the
+    // just-cleared name and phone from it would register the new family under the
+    // old family's name.
+    const p = authUserId && savedFamily.loadedFor === authUserId ? savedFamily.parent : null;
     const patch = {};
     if (cart.parent.email !== signedInEmail) patch.email = signedInEmail;
     if (p) {
@@ -214,7 +218,7 @@ export default function Register() {
     // cart.owner_user_id: re-run after a change of login has cleared the cart
     // (claimCartFor), which blanks the email this effect had already written.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signedInEmail, savedFamily.parent, cart.owner_user_id]);
+  }, [signedInEmail, savedFamily.parent, savedFamily.loadedFor, cart.owner_user_id]);
 
   // A picked child, put back to blank: their id, their on-file flags, the lists
   // copied from their record, and every detail filled from it. Used whenever the
@@ -225,6 +229,9 @@ export default function Register() {
     saved_dnr_on_file: false,
     authorized_pickup: [],
     do_not_release: [],
+    // Their answers and waiver ticks were given FOR that child, so they go too.
+    custom_answers: {},
+    waivers: {},
     student: { ...ch.student, ...studentPrefill({}) },
   });
 
