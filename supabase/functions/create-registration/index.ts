@@ -187,15 +187,16 @@ serve(async (req) => {
     // ---------------------------------------------------------------------
     // VALIDATE THE CART BEFORE ANY WRITE.
     //
-    // This block sits here, above the parent write, ON PURPOSE. It needs only
-    // `children` and `orgId`, and everything below it writes: the signed-in
-    // family's parent record is updated and attached to this tenant
-    // (parent_org_relationships). A cart that is going to be refused must leave
-    // nothing behind - no renamed record, no tenant link - so reject first. (Before
-    // 2026-12-01 this endpoint was anonymous and the parent was matched by a typed
-    // email, which made a late refusal a way to rename any family; the session
-    // requirement closed that, and this ordering still keeps refusals write-free.)
-    // Do not move it back down.
+    // This block sits here, above the parent upsert, ON PURPOSE. It needs only
+    // `children` and `orgId`, and everything below it writes: the parents UPDATE
+    // matches on email alone against a GLOBAL unique index, and the
+    // parent_org_relationships insert attaches that parent to this tenant. This
+    // function is public (verify_jwt = false), so with the check further down, a
+    // POST carrying a known family's email plus a cart we then reject would
+    // overwrite that family's name and phone, attach them to any tenant, and
+    // return a friendly 400 with nothing registered and nothing charged - no
+    // error for the operator to see, repeatable at will. Rejecting first makes
+    // that unreachable. Do not move it back down.
     // ---------------------------------------------------------------------
 
     // Flatten the cart into priced lines in the EXACT order registrations are
@@ -587,30 +588,6 @@ serve(async (req) => {
     const { data: claimedParentId, error: claimErr } = await userClient.rpc('claim_parent_record');
     if (claimErr) throw new Error(`parent lookup: ${claimErr.message}`);
     const accountParentId: string | null = typeof claimedParentId === 'string' ? claimedParentId : null;
-
-    // A WAITLIST INVITE IS FOR THE FAMILY THAT JOINED THE LIST. The token alone
-    // used to be enough, so a forwarded invite email let anyone claim the held
-    // place - registering another family's child under their own account. Now
-    // that the caller is a signed-in family, the invite is honoured only when the
-    // invited child belongs to them; otherwise it is ignored and they go through
-    // ordinary capacity like anyone else (nothing is spent, the real family's
-    // place is untouched). The family who joined signs in with the email they
-    // joined with, which claim_parent_record resolves to that same record.
-    if (invite) {
-      const { data: invitedKid, error: invitedErr } = await admin
-        .from('students')
-        .select('parent_id')
-        .eq('id', invite.student_id)
-        .maybeSingle();
-      if (invitedErr) throw new Error(`invited child lookup: ${invitedErr.message}`);
-      if (!invitedKid || !accountParentId || invitedKid.parent_id !== accountParentId) {
-        console.warn('[create-registration] waitlist invite is not this family\'s, ignoring it', {
-          program_id: invite.program_id,
-        });
-        invite = null;
-        invitedChildIndex = null;
-      }
-    }
 
     // A child the family picked from "your children" arrives with the id of
     // their stored record. The id is only ever a CLAIM: it is honoured when the
