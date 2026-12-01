@@ -55,7 +55,6 @@ export default function Register() {
     setOrgTimeZone,
     addAnotherChild,
     updateChild,
-    claimCartFor,
   } = useCart();
 
   const [step, setStep] = useState(0);
@@ -108,17 +107,12 @@ export default function Register() {
   // refuses a request without that session. Once signed in we know who they are,
   // so their saved children are offered instead of being typed again - and
   // re-registering a child reuses their record rather than making a duplicate.
-  const { user: authUser, signOut, loading: authLoading } = useAuth();
+  const { user: authUser, signOut } = useAuth();
   const signedInEmail = (authUser?.email || '').trim().toLowerCase();
-  // { parent, children, contactsByStudent, loadedFor } for THIS login at THIS
-  // business. RLS does the authorization: parents_see_own_students and
-  // student_contacts_parent_read return only this family's rows. `loadedFor` is
-  // the user id the lists belong to, so nothing is judged against a load that has
-  // not finished (or that belongs to the previous login).
-  const emptySavedFamily = { parent: null, children: [], contactsByStudent: new Map(), loadedFor: null };
-  const [savedFamily, setSavedFamily] = useState(emptySavedFamily);
-  // Bumped to re-read the family (see the visibilitychange effect below).
-  const [savedFamilyReload, setSavedFamilyReload] = useState(0);
+  // { parent, children, contactsByStudent } for THIS login at THIS business.
+  // RLS does the authorization: parents_see_own_students and
+  // student_contacts_parent_read return only this family's rows.
+  const [savedFamily, setSavedFamily] = useState({ parent: null, children: [], contactsByStudent: new Map() });
   // Keyed on the user's ID, never the user object: supabase hands back a new
   // object on every tab-back, which would reload this (and re-fill the form) each
   // time the family switches tabs.
@@ -126,35 +120,24 @@ export default function Register() {
   useEffect(() => {
     let cancelled = false;
     if (!authUserId || !ORG_ID) {
-      setSavedFamily(emptySavedFamily);
+      setSavedFamily({ parent: null, children: [], contactsByStudent: new Map() });
       return () => { cancelled = true; };
     }
     (async () => {
       try {
-        // CLAIM FIRST, then read. The code card also calls claim_parent_record,
-        // but this effect starts the moment the session lands - before that call
-        // has linked an existing record to the login - and a family whose record
-        // was not yet linked would be shown no children at all. Calling it here
-        // makes the order irrelevant (it is idempotent).
-        const { data: parentId, error: claimErr } = await supabase.rpc('claim_parent_record');
-        if (claimErr) throw claimErr;
-        if (!parentId) {
-          if (!cancelled) setSavedFamily({ ...emptySavedFamily, loadedFor: authUserId });
-          return;
-        }
         const { data: parentRow, error: pErr } = await supabase
           .from('parents')
           .select('id, first_name, last_name, phone')
-          .eq('id', parentId)
+          .eq('auth_id', authUserId)
           .maybeSingle();
         if (pErr) throw pErr;
         if (!parentRow) {
-          if (!cancelled) setSavedFamily({ ...emptySavedFamily, loadedFor: authUserId });
+          if (!cancelled) setSavedFamily({ parent: null, children: [], contactsByStudent: new Map() });
           return;
         }
         const { data: kids, error: kErr } = await supabase
           .from('students')
-          .select(`id, first_name, last_name, homeroom_teacher, birthdate, allergies, medical_notes,
+          .select(`id, first_name, last_name, birthdate, allergies, medical_notes,
             emergency_contact_name, emergency_contact_phone, dismissal_method, aftercare_provider,
             created_at, registrations(status)`)
           .eq('parent_id', parentRow.id)
@@ -178,17 +161,14 @@ export default function Register() {
             contactsByStudent.get(c.student_id).push(c);
           }
         }
-        if (!cancelled) setSavedFamily({ parent: parentRow, children, contactsByStudent, loadedFor: authUserId });
+        if (!cancelled) setSavedFamily({ parent: parentRow, children, contactsByStudent });
       } catch (e) {
-        // Not marked loaded: a failed read must not make a picked child look
-        // like someone else's and unpick them. The family just sees no picker.
         console.warn('[register] saved family unavailable:', e?.message);
-        if (!cancelled) setSavedFamily(emptySavedFamily);
+        if (!cancelled) setSavedFamily({ parent: null, children: [], contactsByStudent: new Map() });
       }
     })();
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authUserId, ORG_ID, savedFamilyReload]);
+  }, [authUserId, ORG_ID]);
 
   // The confirmed email IS the registration's email; the parent step shows it
   // rather than asking for it. Name and phone are filled from their record only
@@ -204,100 +184,51 @@ export default function Register() {
       if (!cart.parent.phone && p.phone) patch.phone = p.phone;
     }
     if (Object.keys(patch).length) updateParent(patch);
-    // cart.owner_user_id: re-run after a change of login has cleared the cart
-    // (claimCartFor), which blanks the email this effect had already written.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signedInEmail, savedFamily.parent, cart.owner_user_id]);
+  }, [signedInEmail, savedFamily.parent]);
 
-  // A picked child, put back to blank: their id, their on-file flags, the lists
-  // copied from their record, and every detail filled from it. Used whenever the
-  // picked record stops being this login's to use.
-  const unpickedChild = (ch) => ({
-    existing_student_id: null,
-    saved_pickup_on_file: false,
-    saved_dnr_on_file: false,
-    authorized_pickup: [],
-    do_not_release: [],
-    student: { ...ch.student, ...studentPrefill({}) },
-  });
-
-  // A DIFFERENT PERSON NOW. The cart records which login filled it
-  // (CartContext.claimCartFor), and a different login clears everything the
-  // previous family entered before any of it is shown. Never while the session is
-  // still loading: AuthContext starts at null before getSession resolves.
+  // Signed out (or switched account) mid-registration: a child picked from the
+  // previous account's saved children is not this account's to reuse. Unpick them
+  // so the server is never asked to reuse a record it would refuse.
   useEffect(() => {
-    if (authLoading) return;
-    claimCartFor(authUserId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authLoading, authUserId]);
-
-  // Back from the family page (opened in a new tab to change a saved list)?
-  // Re-read the family, so what is "on file" here matches what is on file now.
-  useEffect(() => {
-    const onVisible = () => { if (document.visibilityState === 'visible') setSavedFamilyReload((n) => n + 1); };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
-  }, []);
-
-  // Keep every picked child in step with THIS login's saved children, once they
-  // have loaded: a child not among them (a cart restored from another login) is
-  // unpicked - the server would refuse it - and a picked child's lists follow
-  // what is on file now. A list that is not on file keeps what the family typed.
-  useEffect(() => {
-    if (!authUserId || savedFamily.loadedFor !== authUserId) return;
     const savedIds = new Set(savedFamily.children.map((c) => c.id));
     cart.children.forEach((ch, i) => {
-      if (!ch.existing_student_id) return;
-      if (!savedIds.has(ch.existing_student_id)) { updateChild(i, unpickedChild(ch)); return; }
-      const now = savedContactsForCart(savedFamily.contactsByStudent.get(ch.existing_student_id));
-      const patch = {};
-      if (!!ch.saved_pickup_on_file !== now.pickupOnFile) {
-        patch.saved_pickup_on_file = now.pickupOnFile;
-        patch.authorized_pickup = now.pickupOnFile ? now.authorized_pickup : [];
+      if (ch.existing_student_id && (!authUserId || (savedFamily.parent && !savedIds.has(ch.existing_student_id)))) {
+        updateChild(i, { existing_student_id: null, saved_contacts_on_file: false });
       }
-      if (!!ch.saved_dnr_on_file !== now.dnrOnFile) {
-        patch.saved_dnr_on_file = now.dnrOnFile;
-        patch.do_not_release = now.dnrOnFile ? now.do_not_release : [];
-      }
-      if (Object.keys(patch).length) updateChild(i, patch);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authUserId, savedFamily]);
 
   function pickSavedChild(saved) {
     const contacts = savedContactsForCart(savedFamily.contactsByStudent.get(saved.id));
-    // Read at click time; regFieldsForChild is computed further down this render.
-    const askDismissal = !!regFieldsForChild?.std?.dismissal_method;
-    updateActiveStudent(studentPrefill(saved, { askDismissal }));
+    updateActiveStudent(studentPrefill(saved));
     updateActiveChild({
       existing_student_id: saved.id,
-      saved_pickup_on_file: contacts.pickupOnFile,
-      saved_dnr_on_file: contacts.dnrOnFile,
-      // On file: show their list. Not on file: start empty, so names typed for a
-      // different child a moment ago cannot ride along onto this one.
-      authorized_pickup: contacts.pickupOnFile ? contacts.authorized_pickup : [],
-      do_not_release: contacts.dnrOnFile ? contacts.do_not_release : [],
+      saved_contacts_on_file: contacts.onFile,
+      // On file: show their lists. Not on file: start empty, so names typed for
+      // a different child a moment ago cannot ride along onto this one.
+      authorized_pickup: contacts.onFile ? contacts.authorized_pickup : [],
+      do_not_release: contacts.onFile ? contacts.do_not_release : [],
     });
   }
   function startNewChild() {
-    if (!activeChild?.existing_student_id) return;
+    const wasSaved = !!activeChild?.existing_student_id;
+    updateActiveChild({
+      existing_student_id: null,
+      saved_contacts_on_file: false,
+      ...(wasSaved ? { authorized_pickup: [], do_not_release: [] } : {}),
+    });
     // Clear the picked child's details so "someone new" really starts blank.
-    updateChild(cart.active_child_index, unpickedChild(activeChild));
+    if (wasSaved) updateActiveStudent(studentPrefill({}));
   }
-  // Each saved child can be picked for one cart child at a time. Offered only once
-  // THIS login's children have loaded, so a switch of login never shows the
-  // previous family's children for the moment before the new ones arrive.
-  const savedChildrenOfThisLogin = authUserId && savedFamily.loadedFor === authUserId ? savedFamily.children : [];
-  const savedChildrenForActive = savedChildrenOfThisLogin.filter((c) =>
+  // Each saved child can be picked for one cart child at a time.
+  const savedChildrenForActive = savedFamily.children.filter((c) =>
     !cart.children.some((ch, i) => i !== cart.active_child_index && ch.existing_student_id === c.id));
-  // Saved children already picked for ANOTHER child in this cart, so typing that
-  // name again is answered rather than quietly making a second record.
-  const savedChildrenTakenElsewhere = savedChildrenOfThisLogin.filter((c) => !savedChildrenForActive.includes(c));
 
   async function signOutOfRegistration() {
-    // Whoever signs in next is checked against the login that filled this cart
-    // (claimCartFor): someone else starts clean, the same person keeps their work.
     await signOut();
+    updateParent({ email: '' });
   }
 
   // READ AGAIN, not once. A `function` rather than a const so the loader above
@@ -1003,13 +934,7 @@ export default function Register() {
       if (!regResp.ok || regData.error) {
         // Session gone or for another email: back to the start, where the code
         // card is, with the server's sentence saying why.
-        // Sign out too: a session the server rejects but this browser still holds
-        // would otherwise put the family straight back on the child form, not on
-        // the code card that fixes it.
-        if (regData?.needs_sign_in) {
-          await signOut();
-          setStep(0);
-        }
+        if (regData?.needs_sign_in) setStep(0);
         throw new Error(regData.error || 'Could not save registration.');
       }
 
@@ -1269,15 +1194,11 @@ export default function Register() {
 
         <div className="animate-slide-up">
           {step === 0 && !signedInEmail && (
-            // No pre-filled email: after a sign-out the card mounts before the
-            // previous family's address is cleared from the cart, and a shared
-            // computer must not offer the last family's email to the next.
-            <CheckoutEmailCode org={org} />
+            <CheckoutEmailCode org={org} initialEmail={cart.parent.email || ''} />
           )}
           {step === 0 && signedInEmail && (
             <StepStudent
               savedChildren={savedChildrenForActive}
-              savedChildrenTaken={savedChildrenTakenElsewhere}
               onPickSaved={pickSavedChild}
               onStartNew={startNewChild}
               savedListsNote={activeChild?.existing_student_id ? (

@@ -208,37 +208,6 @@ export function CartProvider({ children }) {
     setCart((c) => ({ ...c, timezone: tz }));
   }
 
-  // WHOSE DETAILS ARE IN THIS CART (2026-12-01). Every registration is filled in
-  // while signed in, so the cart records the login that filled it. When a
-  // DIFFERENT login is signed in, everything about the previous family - parent,
-  // second guardian, every child's details, pickup lists and answers, which saved
-  // children were picked - is cleared, keeping only the classes chosen. Stored
-  // with the cart (not in a component), so it holds across reloads, other pages
-  // and other tabs; a shared family computer never hands one family's details to
-  // the next. The same person signing back in keeps their work.
-  function claimCartFor(userId) {
-    setCart((c) => {
-      if (!userId || c.owner_user_id === userId) return c;
-      if (!c.owner_user_id) return { ...c, owner_user_id: userId };
-      const fresh = emptyCart();
-      return {
-        ...c,
-        owner_user_id: userId,
-        parent: fresh.parent,
-        promo: null,
-        promo_input: '',
-        promo_error: '',
-        children: c.children.map((ch, i) => ({
-          ...emptyChild(i),
-          program_location_id: ch.program_location_id,
-          school_name: ch.school_name,
-          district: ch.district,
-          items: ch.items,
-        })),
-      };
-    });
-  }
-
   function setActiveChildIndex(i) {
     setCart((c) => ({ ...c, active_child_index: i }));
   }
@@ -274,7 +243,6 @@ export function CartProvider({ children }) {
     setOrgTimeZone,
     setActiveChildIndex,
     clearCart,
-    claimCartFor,
   };
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

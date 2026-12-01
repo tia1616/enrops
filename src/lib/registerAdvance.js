@@ -183,18 +183,12 @@ export function advanceProblem({
 
       // THE WALL THIS FILE WAS WRITTEN FOR. Says "first and last name" out loud,
       // because a half-filled row looks answered and reads as a working form.
-      // A saved child's list that is ON FILE is shown, not edited, at checkout
-      // (it is edited on the family page). It already answers the question, so it
-      // is never asked again here - even when a saved name lacks a surname, which
-      // the read-only list gives the family no way to add.
-      const pickupOnFile = !!(child.existing_student_id && child.saved_pickup_on_file);
-      const dnrOnFile = !!(child.existing_student_id && child.saved_dnr_on_file);
-      if (std.authorized_pickup?.required && !pickupOnFile && (needsAuthorizedPickup(s.dismissal_method) || !std.dismissal_method)) {
+      if (std.authorized_pickup?.required && (needsAuthorizedPickup(s.dismissal_method) || !std.dismissal_method)) {
         if (fullyNamed(child.authorized_pickup).length === 0) {
           return stop('authorized_pickup', 'Add a first and last name for at least one person who can pick up your child.');
         }
       }
-      if (std.do_not_release?.required && !dnrOnFile && fullyNamed(child.do_not_release).length === 0) {
+      if (std.do_not_release?.required && fullyNamed(child.do_not_release).length === 0) {
         return stop('do_not_release', 'Add a first and last name for anyone we should not release your child to.');
       }
 

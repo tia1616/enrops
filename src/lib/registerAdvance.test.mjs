@@ -258,16 +258,6 @@ const step1 = (over = {}) => ({
   step: 1, regFields: { std: {}, custom: [] }, activeChild: {}, parent: { ...goodParent }, signedInEmail: 'anne@example.com', ...over,
 });
 
-// --- a saved child's lists on file answer the required questions ------------
-{
-  const reqLists = { std: { authorized_pickup: { required: true }, do_not_release: { required: true } }, custom: [] };
-  const saved = (over) => step0({ regFields: reqLists, activeChild: { student: { ...goodStudent }, existing_student_id: 'abc', ...over } });
-  clear('both lists on file: nothing more to ask', saved({ saved_pickup_on_file: true, saved_dnr_on_file: true }));
-  blocked('pickup on file, do-not-release not: still asks for do-not-release', saved({ saved_pickup_on_file: true }), 'not release');
-  blocked('a flag without a picked saved child changes nothing',
-    step0({ regFields: reqLists, activeChild: { student: { ...goodStudent }, saved_pickup_on_file: true, saved_dnr_on_file: true } }), 'pick up');
-}
-
 // --- the confirmed email (2026-12-01): every registration starts with it ----
 blocked('step 0 blocks until the email is confirmed', step0({ signedInEmail: '' }), 'Confirm your email');
 focusOf('the unconfirmed email points at the code card', step0({ signedInEmail: null }), 'checkout_email');

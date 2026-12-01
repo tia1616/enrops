@@ -100,10 +100,7 @@ export default function CheckoutEmailCode({ org, initialEmail = '', onSignedIn =
         <form onSubmit={verify} className="mt-5">
           <p className="text-sm text-j2s-ink/80">
             We sent a code to <strong>{sentTo}</strong>. It can take a minute to arrive.
-            {/* "Use the newest", not "we sent a new one": a second request within
-                30 seconds is not re-sent (the earlier code still works), so the
-                sentence must be true either way. */}
-            {resent && ' If more than one email arrives, use the newest.'}
+            {resent && ' We sent a new one, so use the newest email.'}
           </p>
           <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto]">
             <label className="sr-only" htmlFor="checkout-code">Code from the email</label>
