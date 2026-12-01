@@ -132,7 +132,15 @@ grant all on public.price_schedules to service_role;
 alter table public.programs
   add column if not exists price_schedule_id uuid
     references public.price_schedules(id) on delete no action,
-  add column if not exists discounts_wait_through date;
+  add column if not exists discounts_wait_through date,
+  -- So families and emails are told what the price IS. Step 1 of a schedule is
+  -- the early bird; a later step ($265 Feb 22 - Apr 15) is not, and the doc
+  -- words it "Prices go up April 16". NULL when the camp is at full price or
+  -- not on a schedule (an ordinary early bird keeps its wording).
+  add column if not exists price_schedule_step smallint,
+  -- The schedule's FULL price. price_cents holds the NEXT step, so an email
+  -- saying "regular $X, save $Y" must read this, not price_cents.
+  add column if not exists price_schedule_full_cents integer;
 
 create index if not exists programs_price_schedule_idx
   on public.programs(price_schedule_id) where price_schedule_id is not null;
@@ -207,6 +215,15 @@ begin
       when v_wait and jsonb_array_length(v_steps) > 1
         then (v_steps -> (jsonb_array_length(v_steps) - 2) ->> 'ends_on')::date
     end;
+    new.price_schedule_full_cents := (v_steps -> (jsonb_array_length(v_steps) - 1) ->> 'price_cents')::int;
+    -- 1-based number of the step being sold (the one whose last day is the
+    -- early-bird deadline just set); NULL at full price.
+    new.price_schedule_step := (
+      select (e.ord)::smallint
+        from jsonb_array_elements(v_steps) with ordinality as e(step, ord)
+       where f.early_bird_deadline is not null
+         and (e.step ->> 'ends_on')::date = f.early_bird_deadline
+       limit 1);
   elsif tg_op = 'UPDATE' and old.price_schedule_id is not null then
     select s.steps into v_steps from price_schedules s where s.id = old.price_schedule_id;
     if v_steps is not null then
@@ -215,11 +232,15 @@ begin
     new.early_bird_price_cents        := null;
     new.early_bird_deadline           := null;
     new.discounts_wait_through        := null;
+    new.price_schedule_step           := null;
+    new.price_schedule_full_cents     := null;
   else
-    -- Not on a schedule, never was in this write: the date can only have come
-    -- from a stale whole-row save or a direct write, and it would silently hold
-    -- back every sibling discount and code. Only a schedule sets it.
+    -- Not on a schedule, never was in this write: these can only have come
+    -- from a stale whole-row save or a direct write, and the date would
+    -- silently hold back every sibling discount and code. Only a schedule sets them.
     new.discounts_wait_through        := null;
+    new.price_schedule_step           := null;
+    new.price_schedule_full_cents     := null;
   end if;
   return new;
 end;
@@ -232,7 +253,8 @@ drop trigger if exists programs_follow_price_schedule on public.programs;
 create trigger programs_follow_price_schedule
   before insert or update of price_schedule_id, price_cents, early_bird_price_cents,
                              early_bird_deadline, early_bird_opt_out,
-                             discounts_wait_through, organization_id
+                             discounts_wait_through, organization_id,
+                             price_schedule_step, price_schedule_full_cents
   on public.programs
   for each row execute function public.tg_programs_follow_price_schedule();
 

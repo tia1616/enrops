@@ -111,6 +111,13 @@ export function isEarlyBirdActive(dateStr, today = new Date(), timeZone = 'UTC')
 }
 
 // 'YYYY-MM-DD' -> 'June 5'. Fixed to UTC to avoid TZ wobble shifting the day.
+// 'YYYY-MM-DD' -> the next calendar day, same format. A deadline is the LAST
+// day of a price, so the price changes the day after.
+export function dayAfter(dateStr) {
+  const [y, m, d] = String(dateStr).slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+}
+
 export function formatEarlyBirdDate(dateStr) {
   if (!dateStr) return '';
   const [y, m, d] = dateStr.split('-').map(Number);
@@ -228,9 +235,21 @@ function unproratedBaseForItem(program, today, timeZone) {
     ebPrice < standardPrice &&
     isEarlyBirdActive(ebDeadline, today, timeZone)
   ) {
+    // A camp on a price schedule past its FIRST step (programs.price_schedule_step,
+    // migration 20261201a) is not on an early bird: $265 Feb 22 - Apr 15 is the
+    // price until it goes up. Worded the camp model doc's way ("Prices go up
+    // April 16"). Step 1, and every ordinary early bird, keep their wording.
+    const laterStep = Number(program?.price_schedule_step) >= 2;
     return {
       base_cents: ebPrice,
-      label: `Early bird (through ${formatEarlyBirdDate(ebDeadline)})`,
+      label: laterStep
+        ? `Price through ${formatEarlyBirdDate(ebDeadline)}`
+        : `Early bird (through ${formatEarlyBirdDate(ebDeadline)})`,
+      // The one sentence a catalog card shows about the deadline.
+      price_note: laterStep
+        ? `Prices go up ${formatEarlyBirdDate(dayAfter(ebDeadline))}`
+        : `Early-bird pricing ends ${formatEarlyBirdDate(ebDeadline)}`,
+      is_later_step: laterStep,
       is_legacy: true,
       is_vip: false,
       standard_cents: standardPrice,
@@ -250,6 +269,7 @@ function unproratedBaseForItem(program, today, timeZone) {
     return {
       base_cents: LEGACY_PRICE_CENTS,
       label: `Early bird (through ${formatEarlyBirdDate(LEGACY_DEADLINE)})`,
+      price_note: `Early-bird pricing ends ${formatEarlyBirdDate(LEGACY_DEADLINE)}`,
       is_legacy: true,
       is_vip: false,
       standard_cents: standardPrice,
@@ -329,7 +349,7 @@ export function calculateCart(cart) {
   cart.children.forEach((child, childPos) => {
     const isSibling = firstRegisteringIndex !== -1 && childPos > firstRegisteringIndex;
     child.items.forEach((item) => {
-      const { base_cents, label, is_legacy, is_vip } = basePriceForItem({
+      const { base_cents, label, is_legacy, is_vip, is_later_step = false } = basePriceForItem({
         program: item.program,
         isVip: item.isVip,
         // Threaded onto the cart by Register once org-fee-config loads, exactly
@@ -408,6 +428,9 @@ export function calculateCart(cart) {
           subtotal_cents: subtotal,
           is_legacy,
           is_vip,
+          // A scheduled camp's later price step: the review screen must not
+          // badge it "Early-bird" (see unproratedBaseForItem).
+          is_later_step,
           discounts_allowed,
         });
 

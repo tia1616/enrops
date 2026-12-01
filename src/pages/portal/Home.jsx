@@ -1778,7 +1778,7 @@ export default function Home() {
                               {/* #8: Early-bird on both cards */}
                               {fallShowsEarlyBird && fallEarlyBirdLabel && (
                                 <p className="mt-2 text-xs font-semibold text-j2s-orange-dark">
-                                  Early-bird pricing ends {fallEarlyBirdLabel}
+                                  {fallPricing.price_note || `Early-bird pricing ends ${fallEarlyBirdLabel}`}
                                 </p>
                               )}
                               {/* #6: "Your child's full school year:" */}
@@ -1899,7 +1899,7 @@ export default function Home() {
                             {/* #8: Early-bird on both cards */}
                             {fallShowsEarlyBird && fallEarlyBirdLabel && (
                               <p className="mt-2 text-xs font-semibold text-j2s-orange-dark">
-                                Early-bird pricing ends {fallEarlyBirdLabel}
+                                {fallPricing.price_note || `Early-bird pricing ends ${fallEarlyBirdLabel}`}
                               </p>
                             )}
                             {/* #9: Fall = outline/secondary button, unless the class is

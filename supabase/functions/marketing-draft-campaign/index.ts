@@ -745,6 +745,8 @@ type ProgramFact = {
   price_cents: number;
   early_bird_price_cents: number | null;
   early_bird_deadline: string | null;
+  // 20261201a: 2+ = a camp's later price-schedule step (not an early bird).
+  price_schedule_step?: number | null;
   vip_price_cents: number | null;
   age_min: number | null;
   age_max: number | null;
@@ -786,7 +788,7 @@ async function loadGroundedFacts(
   if (structured.mode === "programs" && (structured.program_ids?.length ?? 0) > 0) {
     const { data, error } = await supabase
       .from("programs")
-      .select("id, term, curriculum, curriculum_id, day_of_week, first_session_date, session_count, price_cents, early_bird_price_cents, early_bird_deadline, vip_price_cents, age_min, age_max, short_description, program_locations(name)")
+      .select("id, term, curriculum, curriculum_id, day_of_week, first_session_date, session_count, price_cents, early_bird_price_cents, early_bird_deadline, vip_price_cents, price_schedule_full_cents, price_schedule_step, age_min, age_max, short_description, program_locations(name)")
       .eq("organization_id", orgId)
       .neq("status", "cancelled")
       .in("id", structured.program_ids ?? []);
@@ -808,9 +810,12 @@ async function loadGroundedFacts(
       day_of_week: r.day_of_week as string,
       first_session_date: (r.first_session_date as string | null) ?? null,
       session_count: (r.session_count as number | null) ?? null,
-      price_cents: r.price_cents as number,
+      // A camp on a price schedule (20261201a) keeps its NEXT step in
+      // price_cents; the regular price the drafter quotes is the FULL price.
+      price_cents: ((r.price_schedule_full_cents as number | null) ?? (r.price_cents as number)),
       early_bird_price_cents: (r.early_bird_price_cents as number | null) ?? null,
       early_bird_deadline: (r.early_bird_deadline as string | null) ?? null,
+      price_schedule_step: (r.price_schedule_step as number | null) ?? null,
       vip_price_cents: (r.vip_price_cents as number | null) ?? null,
       age_min: (r.age_min as number | null) ?? null,
       age_max: (r.age_max as number | null) ?? null,
@@ -934,7 +939,13 @@ function formatGroundedFactsForPrompt(facts: GroundedFacts, promo: PromoSettings
     parts.push(`- Regular price: $${(r0.price_cents / 100).toFixed(0)}`);
     if (r0.early_bird_price_cents && r0.early_bird_deadline) {
       const savings = (r0.price_cents - r0.early_bird_price_cents) / 100;
-      parts.push(`- Early bird price: $${(r0.early_bird_price_cents / 100).toFixed(0)} (save $${savings.toFixed(0)}) - ends ${r0.early_bird_deadline}`);
+      // A scheduled camp past its first step is not on an early bird: it is
+      // the price until prices go up (camp model doc wording).
+      if (Number(r0.price_schedule_step) >= 2) {
+        parts.push(`- Current price: $${(r0.early_bird_price_cents / 100).toFixed(0)} (save $${savings.toFixed(0)}) - this is NOT an early bird; prices go up after ${r0.early_bird_deadline}`);
+      } else {
+        parts.push(`- Early bird price: $${(r0.early_bird_price_cents / 100).toFixed(0)} (save $${savings.toFixed(0)}) - ends ${r0.early_bird_deadline}`);
+      }
     }
     if (r0.vip_price_cents) parts.push(`- VIP full-year price: $${(r0.vip_price_cents / 100).toFixed(0)}`);
     if (r0.short_description) parts.push(`- Short description (program row): ${r0.short_description}`);

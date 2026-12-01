@@ -2307,7 +2307,7 @@ async function resolveNotifyCampsAudience(
   // is only a pre-narrow - campKind (isCampProgram) decides, because '{}' is a class.
   const progRows = await paged(() => supabase
     .from("programs")
-    .select("id, curriculum, short_description, class_days, day_of_week, first_session_date, end_date, start_time, end_time, runs_own_registration, age_format, age_min, age_max, grade_min, grade_max, price_cents, early_bird_price_cents, early_bird_deadline, program_locations ( name )")
+    .select("id, curriculum, short_description, class_days, day_of_week, first_session_date, end_date, start_time, end_time, runs_own_registration, age_format, age_min, age_max, grade_min, grade_max, price_cents, early_bird_price_cents, early_bird_deadline, price_schedule_step, program_locations ( name )")
     .eq("organization_id", orgId)
     .eq("status", "open")
     .not("class_days", "is", null)
@@ -2481,7 +2481,13 @@ function notifyCampLine(p: any, catalogBase: string, now: Date, timeZone: string
     location: String(p?.program_locations?.name ?? "").trim(),
     when: programScheduleLabel(p),
     time: timeClause(p?.start_time, p?.end_time, true),
-    early_bird: earlyBirdLive ? `Early bird pricing ends ${formatDate(String(p.early_bird_deadline).slice(0, 10))}` : "",
+    // A camp past its price schedule's FIRST step (20261201a) is not on an
+    // early bird: $265 from Feb 22 is the price until it goes up. Same words
+    // as the catalog card (src/lib/pricing.js price_note).
+    early_bird: !earlyBirdLive ? ""
+      : Number(p?.price_schedule_step) >= 2
+        ? `Prices go up ${formatDate(dayAfterIso(String(p.early_bird_deadline).slice(0, 10)))}`
+        : `Early bird pricing ends ${formatDate(String(p.early_bird_deadline).slice(0, 10))}`,
     // The catalog deep link: the same URL ShareProgram.jsx hands out for a camp.
     url: `${catalogBase}?program=${encodeURIComponent(p.id)}`,
   };
@@ -5021,6 +5027,13 @@ function recurringDayLabel(day: string | null | undefined): string {
   const d = (day ?? "").trim();
   if (!d) return "";
   return d.endsWith("s") ? d : `${d}s`;
+}
+
+// 'YYYY-MM-DD' -> the next calendar day. A price's deadline is its LAST day, so
+// the price changes the day after. Twin of src/lib/pricing.js dayAfter.
+function dayAfterIso(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
 }
 
 function formatDate(iso: string): string {

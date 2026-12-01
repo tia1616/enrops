@@ -166,7 +166,9 @@ export default function StepReview({
                           {l.term_label ? `VIP · ${l.term_label}` : 'VIP'}
                         </span>
                       )}
-                      {l.is_legacy && (
+                      {/* Not on a scheduled camp's later price step: $265 from
+                          Feb 22 is the price until it goes up, not an early bird. */}
+                      {l.is_legacy && !l.is_later_step && (
                         <span className="rounded-full bg-j2s-purple/15 px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-j2s-purple">
                           Early-bird
                         </span>

@@ -345,6 +345,16 @@ type ProgramRow = {
   vip_price_cents: number | null;
 };
 
+// A camp on a price schedule (migration 20261201a) keeps its NEXT step in
+// price_cents ($265 in January), so "regular price" and "savings" read from it
+// quoted "regular $265, save $15" for a camp whose full price is $275. In an
+// email the regular price is the FULL price: swap it in here, once, for every
+// reader in this file. Unscheduled programs (no full price) are unchanged.
+function withRegularPrice(p: ProgramRow & { price_schedule_full_cents?: number | null }): ProgramRow {
+  const { price_schedule_full_cents, ...rest } = p;
+  return price_schedule_full_cents != null ? { ...rest, price_cents: price_schedule_full_cents } : rest;
+}
+
 // Camp row + per-recipient camp resolution added 2026-06-02 so camp
 // campaigns get per-area personalization (Hillsboro parents see Hillsboro
 // camps, etc.). Mirrors the afterschool program flow: pickedCamps is the
@@ -602,13 +612,14 @@ serve(async (req: Request) => {
   if (programIds.length > 0) {
     const { data: progs } = await supabase
       .from("programs")
-      .select("id, curriculum, term, program_location_id, day_of_week, class_days, end_date, first_session_date, session_count, price_cents, early_bird_price_cents, early_bird_deadline, vip_price_cents")
+      .select("id, curriculum, term, program_location_id, day_of_week, class_days, end_date, first_session_date, session_count, price_cents, early_bird_price_cents, early_bird_deadline, vip_price_cents, price_schedule_full_cents")
       .eq("organization_id", campaign.organization_id)
       // Exclude cancelled programs so a program cancelled after a draft was built
       // isn't advertised (parity with the camp render).
       .neq("status", "cancelled")
       .in("id", programIds);
-    pickedPrograms = (progs ?? []) as ProgramRow[];
+    pickedPrograms = ((progs ?? []) as Array<ProgramRow & { price_schedule_full_cents?: number | null }>)
+      .map(withRegularPrice);
   }
 
   // ---- Load camps the campaign picked (for per-area camp tokens) ----
@@ -2343,13 +2354,14 @@ async function renderPreview(
   if (programIds.length > 0) {
     const { data: progs } = await supabase
       .from("programs")
-      .select("id, curriculum, term, program_location_id, day_of_week, class_days, end_date, first_session_date, session_count, price_cents, early_bird_price_cents, early_bird_deadline, vip_price_cents")
+      .select("id, curriculum, term, program_location_id, day_of_week, class_days, end_date, first_session_date, session_count, price_cents, early_bird_price_cents, early_bird_deadline, vip_price_cents, price_schedule_full_cents")
       .eq("organization_id", campaign.organization_id)
       // Exclude cancelled programs so a program cancelled after a draft was built
       // isn't advertised (parity with the camp render).
       .neq("status", "cancelled")
       .in("id", programIds);
-    pickedPrograms = (progs ?? []) as ProgramRow[];
+    pickedPrograms = ((progs ?? []) as Array<ProgramRow & { price_schedule_full_cents?: number | null }>)
+      .map(withRegularPrice);
   }
 
   // Load picked camps too — for camps campaigns, per-recipient resolution
