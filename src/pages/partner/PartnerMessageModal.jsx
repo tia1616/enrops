@@ -21,6 +21,7 @@ import { sanitizeRichHtml, stripHtml } from "../admin/marketing-v2/bodyEditorUti
 import { sendPartnerMessage, listPartnerMessages, listMessageContacts } from "../../lib/partnerMessages.js";
 import { formatDate } from "../../lib/providerDocumentLogic.js";
 import { localDateOf } from "../../lib/partnerPortalLogic.js";
+import { useCoversScreen } from "../../lib/screenCover.js";
 
 // The button that opens it, the same on both sides (Jessica 2026-11-30: "a
 // different color with a messaging icon"): filled orange with a speech bubble,
@@ -51,6 +52,9 @@ export default function PartnerMessageModal({ partnerId, direction, orgName = ""
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const [sent, setSent] = useState(null);
+  // A full-screen panel: the "new version" notice and the page underneath step
+  // aside while it's open, so Update can't reload away a half-written message.
+  useCoversScreen(true);
 
   useEffect(() => {
     if (toProvider) return undefined;
