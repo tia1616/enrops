@@ -26,20 +26,24 @@ import { providerSummary, requiredKeys } from "../../lib/partnerPortalLogic.js";
 import { PartnerShell, PartnerSignIn, NoAccess, useMemberships, todayIso, useRequirementsControl, settingsHref } from "./partnerShared.jsx";
 import { DocumentsTable, InstructorGrid, RecordSummary, RegistrationLine, RequirementsList } from "./ProviderRecord.jsx";
 import PartnerDecision from "./PartnerDecision.jsx";
-import ClassesTable from "./ClassesTable.jsx";
 import EmailsSent from "./EmailsSent.jsx";
 import PartnerMessageModal, { MessageButton } from "./PartnerMessageModal.jsx";
 import { RecordTabRow, RecordTabPanel, RecordSection, SectionJumps, useRecordTab, alertFor } from "./RecordTabs.jsx";
 import { decisionTag, worstAlert } from "../../lib/recordTabs.js";
 
 // Three tabs (Jessica 2026-11-25: enrollment first, then "too many tabs").
-// Classes opens by default; the old tabs are sections of Safety record, and
-// their #names (in emails already sent) still open it at that section.
-const PARTNER_TABS = ["classes", "safety", "emails"];
+// Since the partner menu (2026-12-01) this page is ONE provider's record:
+// Safety record and Emails sent. Its classes are on Classes and its flyers on
+// Flyers ("one place to do a thing"); the old tabs' #names (in emails already
+// sent) still open the right place.
+const PARTNER_TABS = ["safety", "emails"];
 const PARTNER_TAB_ALIASES = { documents: "safety", instructors: "safety", decision: "safety" };
-// What the partner asks for and requires moved to Settings (the partner menu,
-// 2026-12-01); a link already sent with these #names goes there.
-const MOVED_TO_SETTINGS = new Set(["#marketing", "#requirements"]);
+// Old links whose content moved to a menu page.
+const MOVED = {
+  "#classes": (id) => `/partner/classes#classes-${id}`,
+  "#marketing": settingsHref,
+  "#requirements": settingsHref,
+};
 // The jump row at the top of Safety record.
 const SAFETY_SECTIONS = [
   { id: "documents", label: "Documents" }, { id: "instructors", label: "Instructors" }, { id: "decision", label: "Decision" },
@@ -49,9 +53,10 @@ export default function PartnerProviderDetail() {
   const { partnerId } = useParams();
   const navigate = useNavigate();
   const { user, authLoading, signOut, memberships, error } = useMemberships();
-  // An old #marketing / #requirements link: those now live in Settings.
+  // An old #classes / #marketing / #requirements link: that content moved.
   useEffect(() => {
-    if (partnerId && MOVED_TO_SETTINGS.has(window.location.hash)) navigate(settingsHref(partnerId), { replace: true });
+    const to = MOVED[window.location.hash];
+    if (partnerId && to) navigate(to(partnerId), { replace: true });
   }, [partnerId, navigate]);
   const m = useMemo(() => (memberships ?? []).find((x) => x.partner_id === partnerId) ?? null, [memberships, partnerId]);
 
@@ -66,7 +71,6 @@ export default function PartnerProviderDetail() {
   const opening = useRef(false);
   const [tab, setTab] = useRecordTab(PARTNER_TABS, PARTNER_TAB_ALIASES,
     !!m && docs !== null && instructors !== null && requirements !== undefined);
-  const [classCount, setClassCount] = useState(null);
   const [emailCount, setEmailCount] = useState(null);
   const [decision, setDecision] = useState(null);
   // What this login may change (20261119p); the changing itself is in Settings.
@@ -74,7 +78,7 @@ export default function PartnerProviderDetail() {
 
   useEffect(() => {
     setDocs(null); setInstructors(null); setRequirements(undefined); setLoadError("");
-    setClassCount(null); setEmailCount(null); setDecision(null);
+    setEmailCount(null); setDecision(null);
     if (!m) return;
     let cancelled = false;
     // The view log: this partner opened this provider's record.
@@ -141,6 +145,12 @@ export default function PartnerProviderDetail() {
           onClose={() => setMessaging(false)} />
       )}
       <RegistrationLine orgId={m.organization_id} />
+      {/* Their classes and flyers live in the menu; one tap from here. */}
+      <p className="mt-2 text-sm">
+        <Link to={`/partner/classes#classes-${m.partner_id}`} className="font-semibold text-j2s-purple hover:underline">Their classes →</Link>
+        <span aria-hidden="true" className="px-2 text-j2s-ink/30">·</span>
+        <Link to={`/partner/flyers#flyers-${m.partner_id}`} className="font-semibold text-j2s-purple hover:underline">Their flyers →</Link>
+      </p>
 
       {(error || loadError || openError) && <p className="error-text mt-4">{error || loadError || openError}</p>}
 
@@ -159,7 +169,6 @@ export default function PartnerProviderDetail() {
             sticky
             active={tab} onChange={setTab}
             tabs={[
-              { id: "classes", label: "Classes", count: classCount },
               {
                 // Documents, instructors, requirements, decision: one dot for the worst.
                 id: "safety", label: "Safety record", tag: decisionTag(decision)?.text,
@@ -172,17 +181,6 @@ export default function PartnerProviderDetail() {
               { id: "emails", label: "Emails sent", count: emailCount },
             ]}
           />
-
-          <RecordTabPanel id="classes" active={tab}>
-            {/* This provider's flyer board stays here (a "new flyer" email lands
-                on #classes); what the partner asks for is in Settings. */}
-            <ClassesTable key={`classes:${m.partner_id}`} partnerId={m.partner_id}
-              // Only logins that can change the asks are invited to.
-              onAskMarketing={reqControl?.can_edit ? () => navigate(settingsHref(m.partner_id)) : undefined}
-              orgId={m.organization_id} orgName={orgName} onCount={setClassCount}
-              // For "Share sign-up link" (Jessica 2026-11-25): the provider's public page, tagged with this partner.
-              orgSlug={m.organization_slug} sharerName={m.partner_name} />
-          </RecordTabPanel>
 
           {/* Safety record (2026-11-25 regroup): what were the Documents,
               Instructors, Requirements and Decision tabs, top to bottom. */}

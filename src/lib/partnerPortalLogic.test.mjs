@@ -310,5 +310,21 @@ import { decisionRecordedLine, decisionProblem, localDateOf, DECISIONS } from '.
   eq('no money words when not shared', off[1].when.includes('paid'), false);
 }
 
+// partnerReturnUrlFor (the partner menu 2026-12-01: sign in lands where the email pointed)
+{
+  const { partnerReturnUrlFor: r } = await import('./partnerPortalLogic.js');
+  const O = 'https://enrops.com';
+  ok('flyers page comes back', r('https://enrops.com/partner/flyers#flyers-p1', O) === 'https://enrops.com/partner/flyers');
+  ok('anchor dropped (sign-in tokens use the # part)', !r('https://enrops.com/partner/classes#classes-p1', O).includes('#'));
+  ok('query dropped', r('https://enrops.com/partner/flyers?x=1', O) === 'https://enrops.com/partner/flyers');
+  ok('partner home itself', r('https://enrops.com/partner', O) === 'https://enrops.com/partner');
+  ok('another site: home', r('https://evil.example/partner/flyers', O) === null);
+  ok('not a partner page: home', r('https://enrops.com/admin', O) === null);
+  ok('look-alike path: home', r('https://enrops.com/partnership', O) === null);
+  ok('provider-branded way in: home', r('https://enrops.com/j2s/partner', O) === null);
+  ok('nothing given: home', r(null, O) === null && r('', O) === null);
+  ok('protocol-relative trick: home', r('//evil.example/partner', O) === null);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

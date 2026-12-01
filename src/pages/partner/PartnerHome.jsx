@@ -111,9 +111,10 @@ function Home({ memberships }) {
                 <div className="min-w-0">
                   <Link to={`/partner/${m.partner_id}`} className="font-semibold text-j2s-purple hover:underline">{m.organization_name}</Link>
                   {sameOrgTwice(m) ? <span className="text-j2s-ink/60"> ({m.partner_name})</span> : null}
-                  <div className="text-sm text-j2s-ink/70">
+                  {/* The classes line opens Classes at this provider; the name opens its record. */}
+                  <Link to={`/partner/classes#classes-${m.partner_id}`} className="block text-sm text-j2s-ink/70 hover:underline">
                     {glances === null ? "Loading…" : g === null ? "Classes couldn't be loaded just now." : glanceText(g) || "No current or upcoming classes at your sites."}
-                  </div>
+                  </Link>
                 </div>
                 <MessageButton name={m.organization_name || "them"} onClick={() => setMessaging(m)} />
               </li>

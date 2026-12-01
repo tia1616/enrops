@@ -122,7 +122,8 @@ export function renderWrapup(brand: Brand, rows: WrapupRow[], siteUrl: string) {
   const intro = rows.length === 1
     ? `${provider} finished a class at your site. Here is how it went:`
     : `${provider} finished ${rows.length} classes at your sites. Here is how they went:`;
-  const link = `${siteUrl}/partner/${rows[0].partner_id}#classes`;
+  // The partner's Classes page, at this provider's classes (the partner menu, 2026-12-01).
+  const link = `${siteUrl}/partner/classes#classes-${rows[0].partner_id}`;
   return {
     subject,
     html: page(brand, subject, intro, rows, PARTNER_FOOT, "See the summary", link),

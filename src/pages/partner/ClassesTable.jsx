@@ -50,7 +50,8 @@ const keyOf = (c) => `${c.kind}:${c.class_id}`;
 // `onAskMarketing()`: the partner's page takes it to the Marketing asks.
 // `flyersHref`: the flyer board lives on its own page (the partner menu,
 // 2026-12-01); "See them" goes there and the board is not repeated here.
-export default function ClassesTable({ partnerId, orgId, orgName, viewer = "partner", partnerName = "", canEdit = false, onCount, onMediaGaps, onAskMarketing, orgSlug = "", sharerName = "", flyersHref = "" }) {
+// `hideHeading`: the page's own heading already says "Classes".
+export default function ClassesTable({ partnerId, orgId, orgName, viewer = "partner", partnerName = "", canEdit = false, onCount, onMediaGaps, onAskMarketing, orgSlug = "", sharerName = "", flyersHref = "", hideHeading = false }) {
   const [classes, setClasses] = useState(null);
   // Marketing (20261123r): what the partner asks for, and the files on classes.
   const [asks, setAsks] = useState([]);
@@ -261,7 +262,7 @@ export default function ClassesTable({ partnerId, orgId, orgName, viewer = "part
 
   return (
     <section className="mt-5 rounded-2xl bg-white shadow-card">
-      <h2 className="px-4 pt-4 text-base font-bold text-j2s-ink">{heading}</h2>
+      {hideHeading ? <div className="pt-3" /> : <h2 className="px-4 pt-4 text-base font-bold text-j2s-ink">{heading}</h2>}
       {/* Revenue-split partners only (Jessica 2026-11-25). Off by default. */}
       {viewer === "provider" && sharePaid !== null && (
         <div className="mx-4 mt-2 flex items-center justify-between gap-3 rounded-lg border border-j2s-ink/10 px-3 py-2">

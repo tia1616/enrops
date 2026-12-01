@@ -89,7 +89,7 @@ A menu with five places (across the top on a computer, along the bottom on a pho
 - **Safety:** your documents with the date each is good through, and your instructors' checks at their sites.
 - **Settings:** what they require from you, and the flyers they ask for, with their logo.
 
-Tapping your name opens your page with them: **Classes**, **Safety record** and **Emails sent** (every email enrops has sent them).
+Tapping your name opens your record with them: **Safety record** and **Emails sent** (every email enrops has sent them). The emails they get link straight to the right page: a new flyer opens **Flyers**, a class summary opens **Classes**.
 
 **Steps**
 1. **Partner portal** in the menu, then open the partner. If they aren't in the list, pick them under **Set up another partner**. Not there either? Add them in **Locations** first.
