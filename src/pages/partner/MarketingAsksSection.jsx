@@ -134,7 +134,7 @@ export default function MarketingAsksSection({ partner, viewer = "partner", orgN
 
   return (
     // id: Classes' "Ask ... for them" scrolls here.
-    <section id="marketing-asks" className="mt-5 scroll-mt-24 rounded-2xl bg-white p-4 shadow-card">
+    <section id={`marketing-asks-${partner.id}`} className="mt-5 scroll-mt-24 rounded-2xl bg-white p-4 shadow-card">
       <h2 className="text-base font-bold text-j2s-ink">
         {/* Says "flyers" (Jessica 2026-11-25: "i don't see flyer asks?"). */}
         {isPartner ? `Flyers, social graphics and images you ask ${orgName || "this provider"} for` : `Flyers, social graphics and images ${partner.partner_name} asks for`}
