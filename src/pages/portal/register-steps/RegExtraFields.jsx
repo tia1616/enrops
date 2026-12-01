@@ -68,14 +68,17 @@ function Req({ on }) {
 // flag names what it does to SAVED rows rather than naming a role, so a fourth
 // caller cannot get the rule by accident.
 //
-// `savedListsNote` — checkout only, for a child the signed-in family picked from
-// their saved children who already has people on file. The pickup and
-// do-not-release lists are then SHOWN, not edited: they are edited as a whole on
-// the family page (StudentCare), and create-registration leaves a child with a
-// saved list untouched, so inputs here would collect names that go nowhere. The
-// note (a sentence with a link to that page) is rendered under each list.
-export function PickupDismissalSection({ std, dismissalMethod, onDismissalChange, aftercareProvider, onAftercareProviderChange, pickup, onPickupChange, doNotRelease, onDoNotReleaseChange, instanceKey = 'single', lockSavedDoNotRelease = false, savedListsNote = null }) {
-  const listsOnFile = !!savedListsNote;
+// `savedListsNote` + `pickupOnFile` / `dnrOnFile` — checkout only, for a child the
+// signed-in family picked from their saved children. A list that already has
+// people on file is SHOWN, not edited: it is edited as a whole on the family page
+// (StudentCare), and create-registration leaves that role untouched, so inputs
+// would collect names that go nowhere. A list with nobody on file stays an
+// ordinary input. Decided per list, so a business that requires a pickup person
+// can still be answered for a child whose record only holds a guardian. The note
+// (a sentence linking to that page) is rendered under each list shown on file.
+export function PickupDismissalSection({ std, dismissalMethod, onDismissalChange, aftercareProvider, onAftercareProviderChange, pickup, onPickupChange, doNotRelease, onDoNotReleaseChange, instanceKey = 'single', lockSavedDoNotRelease = false, savedListsNote = null, pickupOnFile = false, dnrOnFile = false }) {
+  const pickupShownOnFile = !!savedListsNote && pickupOnFile;
+  const dnrShownOnFile = !!savedListsNote && dnrOnFile;
   const providerInputId = `aftercare-provider-${instanceKey}`;
   // From the shared module, not a hardcoded pair. Which answers this provider
   // offers comes from their own config. A provider who stored an explicit list
@@ -192,7 +195,7 @@ export function PickupDismissalSection({ std, dismissalMethod, onDismissalChange
           <label className="label-field">
             {std.authorized_pickup.label || 'Besides the parent(s) listed in registration, who else is allowed to pick up your child?'}<Req on={std.authorized_pickup.required} />
           </label>
-          {listsOnFile ? (
+          {pickupShownOnFile ? (
             <SavedPeople rows={list} emptyText="Nobody else is on file." note={savedListsNote} />
           ) : (<>
           <p className="help-text">You don't need to list yourself. Add up to {MAX_PICKUP} other people we're allowed to release your child to.</p>
@@ -226,7 +229,7 @@ export function PickupDismissalSection({ std, dismissalMethod, onDismissalChange
           <label className="label-field">
             {std.do_not_release.label || 'Anyone we should NOT release your child to?'}<Req on={std.do_not_release.required} />
           </label>
-          {listsOnFile ? (
+          {dnrShownOnFile ? (
             <SavedPeople rows={dnr} emptyText="Nobody is on file." note={savedListsNote} />
           ) : (<>
           <p className="help-text">{std.do_not_release.required ? 'Required.' : 'Optional.'} Shared with our staff and your child's instructors for safe dismissal, never with other families.</p>

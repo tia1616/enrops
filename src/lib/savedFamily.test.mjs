@@ -32,7 +32,8 @@ const pre = studentPrefill({
   emergency_contact_name: 'Gran', emergency_contact_phone: '555', dismissal_method: 'aftercare', aftercare_provider: 'Club K',
 });
 eq('grade starts empty', pre.grade, '');
-eq('homeroom starts empty', pre.homeroom_teacher, '');
+eq('homeroom is shown so a stale one can be seen and changed', pre.homeroom_teacher, 'Ms. Lee');
+eq('blank prefill (someone new) has an empty homeroom', studentPrefill({}).homeroom_teacher, '');
 eq('names trimmed', [pre.first_name, pre.last_name], ['Molly', 'Smith']);
 eq('birthdate date-only', pre.birthdate, '2018-04-02');
 eq('null becomes empty string', pre.allergies, '');
@@ -46,8 +47,16 @@ const contacts = savedContactsForCart([
 ]);
 eq('pickup in saved order', contacts.authorized_pickup.map((c) => c.first_name), ['Al', 'Jo']);
 eq('dnr carries no phone', contacts.do_not_release, [{ first_name: 'X', last_name: 'Y' }]);
-eq('a guardian alone still counts as on file', savedContactsForCart([{ role: 'guardian', first_name: 'G' }]).onFile, true);
-eq('nothing saved is not on file', savedContactsForCart([]).onFile, false);
+eq('lists are on file per role', [contacts.pickupOnFile, contacts.dnrOnFile], [true, true]);
+const guardianOnly = savedContactsForCart([{ role: 'guardian', first_name: 'G' }]);
+eq('a guardian alone leaves both lists open to fill in', [guardianOnly.pickupOnFile, guardianOnly.dnrOnFile], [false, false]);
+eq('nothing saved is not on file', savedContactsForCart([]).pickupOnFile, false);
+
+// The dismissal answer is carried only when the form asks it.
+const aft = { first_name: 'A', last_name: 'B', dismissal_method: 'aftercare', aftercare_provider: null };
+eq('asked: carried as saved', studentPrefill(aft).dismissal_method, 'aftercare');
+eq('not asked: not carried, so checkout cannot refuse an answer nobody can see',
+  [studentPrefill(aft, { askDismissal: false }).dismissal_method, studentPrefill(aft, { askDismissal: false }).aftercare_provider], ['', '']);
 
 const saved = pickSavedChildren(rows);
 eq('typed name matches a saved child', matchingSavedChild({ first_name: 'MOLLY', last_name: ' smith' }, saved)?.id, 'a');
