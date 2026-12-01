@@ -308,6 +308,49 @@ serve(async (req: Request) => {
       }
     }
 
+    // A LOGIN NOBODY HAS EVER CONFIRMED IS NOT THE FAMILY'S YET. Public sign-up is
+    // on (Google and operator signup rely on it) and email confirmation is
+    // required, so anyone can create an UNCONFIRMED login for someone else's
+    // address with a password of their choosing - and on_auth_user_created_link_parent
+    // links the family's record to it at creation. The code we send below
+    // confirms that login when the real owner types it, and from then on the
+    // stranger's password would open the family's account: their children,
+    // their pickup lists.
+    //
+    // So before sending anything to an unconfirmed login, wipe any password on
+    // it. The only way in is then the code, which only the inbox owner has.
+    // Every context, not just checkout: the family sign-in page has always
+    // confirmed logins the same way. A login someone legitimately made with a
+    // password (staff, AdminLogin) is confirmed already and never reaches this.
+    if (!user.email_confirmed_at) {
+      const { data: hardened, error: hardenErr } = await supabase.auth.admin.updateUserById(user.id, {
+        // 68 characters: under GoTrue's 72 maximum, with upper, lower, digit and
+        // symbol so no password-strength setting can refuse it.
+        password: `${crypto.randomUUID()}${crypto.randomUUID()}`.replaceAll('-', '') + 'Aa1!',
+      });
+      if (hardenErr) {
+        console.error('could not clear the password on an unconfirmed login', hardenErr.message);
+        throw new Error('Could not send a sign-in code');
+      }
+      user = hardened?.user ?? user;
+    }
+
+    // ONE CODE EMAIL PER ADDRESS PER 30 SECONDS. This endpoint is public, and the
+    // checkout context will email any address, so without this a script could
+    // flood someone's inbox in a business's name. The previous code stays valid,
+    // so a family who taps "Send a new code" twice is not stuck. Same
+    // { sent: true } either way.
+    //
+    // The stamp is OUR OWN, in app_metadata (server-only - a family cannot edit
+    // it). GoTrue's recovery_sent_at was the first choice and does not work: an
+    // admin generateLink does not set it, which a live test on staging showed
+    // (two requests a second apart both sent).
+    const lastCodeSentAt = Date.parse(String(user.app_metadata?.checkout_code_sent_at ?? ''));
+    if (isCheckout && Number.isFinite(lastCodeSentAt) && Date.now() - lastCodeSentAt < 30_000) {
+      console.log('checkout code throttled (sent within the last 30s)');
+      return json({ sent: true });
+    }
+
     // Generate the magic link server-side
     const redirectTo = redirect_to || `${SUPABASE_URL}`;
     let signInUrl = redirectTo;
@@ -503,6 +546,15 @@ serve(async (req: Request) => {
     }
 
     console.log(`Magic link email sent to ${email} (${context || 'parent'})`);
+
+    // Stamp the send for the 30-second throttle above. Best effort: the email has
+    // gone, and a failed stamp only means the next request is not throttled.
+    if (isCheckout) {
+      const { error: stampErr } = await supabase.auth.admin.updateUserById(user.id, {
+        app_metadata: { ...(user.app_metadata ?? {}), checkout_code_sent_at: new Date().toISOString() },
+      });
+      if (stampErr) console.warn('could not stamp checkout_code_sent_at', stampErr.message);
+    }
 
     // So the provider can see when THEY last sent a partner a link. Stamped
     // only for a send the provider's own admin asked for: anyone can request a

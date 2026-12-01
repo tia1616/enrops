@@ -23,12 +23,15 @@ const GRADE_OPTIONS = GRADE_OPTIONS_LONG;
 // family's own children (src/lib/savedFamily.js). Picking one fills the form from
 // their record and marks this cart child with its id, so create-registration
 // reuses the record instead of making a second one. Empty for a new family.
-export default function StepStudent({ student, onUpdate, childIndex, regFields = { std: {}, custom: [] }, child = {}, onUpdateChild = () => {}, lean = false, orgName = '', savedChildren = [], onPickSaved = () => {}, onStartNew = () => {}, savedListsNote = null }) {
+export default function StepStudent({ student, onUpdate, childIndex, regFields = { std: {}, custom: [] }, child = {}, onUpdateChild = () => {}, lean = false, orgName = '', savedChildren = [], savedChildrenTaken = [], onPickSaved = () => {}, onStartNew = () => {}, savedListsNote = null }) {
   const { std = {}, custom = [] } = regFields;
   const pickedId = child.existing_student_id || null;
   // Typed a name that is already on their account? Offer the saved record rather
   // than quietly making a duplicate - but ask, never link silently.
   const typedMatch = !pickedId ? matchingSavedChild(student, savedChildren) : null;
+  // ...or a child already picked for another child in this cart: say so, since
+  // carrying on would register a second record for the same child.
+  const takenMatch = !pickedId && !typedMatch ? matchingSavedChild(student, savedChildrenTaken) : null;
   const referrals = referralOptions(orgName);
   const dobProblem = birthdateProblem(student.birthdate);
   // EVERY class this child is actually buying, VIP bundle legs included.
@@ -110,6 +113,12 @@ export default function StepStudent({ student, onUpdate, childIndex, regFields =
           <button type="button" className="font-semibold text-j2s-purple hover:underline" onClick={() => onPickSaved(typedMatch)}>
             Use their saved details
           </button>
+        </div>
+      )}
+      {takenMatch && (
+        <div className="mt-4 rounded-lg border-2 border-j2s-orange-dark/30 bg-j2s-orange-dark/5 px-4 py-3 text-sm text-j2s-ink" role="status">
+          {`${takenMatch.first_name} ${takenMatch.last_name}`.trim()} is already in your cart as another child.
+          To add classes for them, go back to that child instead of entering them again.
         </div>
       )}
 
@@ -352,7 +361,9 @@ export default function StepStudent({ student, onUpdate, childIndex, regFields =
             onPickupChange={(v) => onUpdateChild({ authorized_pickup: v })}
             doNotRelease={child.do_not_release || []}
             onDoNotReleaseChange={(v) => onUpdateChild({ do_not_release: v })}
-            savedListsNote={pickedId && child.saved_contacts_on_file ? savedListsNote : null}
+            savedListsNote={pickedId ? savedListsNote : null}
+            pickupOnFile={!!(pickedId && child.saved_pickup_on_file)}
+            dnrOnFile={!!(pickedId && child.saved_dnr_on_file)}
           />
         </>
       )}
