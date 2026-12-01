@@ -54,7 +54,10 @@ function ProviderSettings({ m, memberships, onReady }) {
     <div id={`settings-${m.partner_id}`} className="scroll-mt-24">
       <ProviderHeading m={m} memberships={memberships} />
       {/* A view-only login sees the choices, locked; say why up front, not at the bottom. */}
-      {control !== undefined && !control?.can_edit && (
+      {control === null && (
+        <p className="mt-4 text-sm text-j2s-ink/60">Couldn't check who can change these just now. Try refreshing.</p>
+      )}
+      {control && !control.can_edit && (
         <p className="mt-4 flex items-center gap-2 rounded-lg bg-j2s-ink/[0.04] px-3 py-2 text-sm text-j2s-ink/75">
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
             strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
