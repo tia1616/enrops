@@ -1041,6 +1041,24 @@ function CampPriceSchedules({ org, programs, narrow, onSaved }) {
 
   const lastEarlyDay = draftSteps.length > 1 ? draftSteps[draftSteps.length - 2].ends_on : null;
 
+  // ONE SEASON AT A TIME. A summer schedule must not be one stray tick away
+  // from pricing a spring break week or a no-school day, so the list shows a
+  // single term: the one the schedule already prices, else the latest term.
+  const campTerms = Array.from(new Set(camps.map((p) => p.term || "")))
+    .sort((a, b) => termSortKey(a) - termSortKey(b));
+  const tickedTerm = editing
+    ? camps.find((p) => editing.campIds.has(p.id))?.term
+    : null;
+  // "Latest" means the latest NAMED season: a camp with no term (or an odd
+  // one) sorts last and must not become the default view.
+  const latestNamed = [...campTerms].reverse().find((t) => termSortKey(t) !== Number.MAX_SAFE_INTEGER);
+  const shownTerm = editing
+    ? (editing.term ?? tickedTerm ?? latestNamed ?? campTerms[campTerms.length - 1] ?? "")
+    : "";
+  const ticksElsewhere = editing
+    ? camps.filter((p) => editing.campIds.has(p.id) && (p.term || "") !== shownTerm).length
+    : 0;
+
   return (
     <div style={{ marginBottom: 24 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4, gap: 12 }}>
@@ -1097,15 +1115,27 @@ function CampPriceSchedules({ org, programs, narrow, onSaved }) {
           )}
 
           <div style={{ display: "grid", gap: 6 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: INK }}>Camps on this schedule ({editing.campIds.size})</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: INK }}>Camps on this schedule ({editing.campIds.size})</div>
+              {campTerms.length > 1 && (
+                <select aria-label="Season" value={shownTerm} style={{ ...input, width: "auto", padding: "6px 10px" }}
+                  onChange={(e) => setEditing({ ...editing, term: e.target.value })}>
+                  {campTerms.map((t) => <option key={t} value={t}>{prettyTerm(t)}</option>)}
+                </select>
+              )}
+            </div>
+            {ticksElsewhere > 0 && (
+              <div style={{ fontSize: 12, color: MUTED }}>
+                {ticksElsewhere} more ticked in {ticksElsewhere === 1 ? "another season" : "other seasons"}.
+              </div>
+            )}
             {camps.length === 0 ? (
               <div style={{ fontSize: 13, color: MUTED }}>No camps yet. Add camps under Programs, then come back.</div>
             ) : (
               <div style={{ maxHeight: 280, overflowY: "auto", border: `1px solid ${RULE}`, borderRadius: 8, padding: "6px 10px" }}>
-                {camps.map((p) => {
+                {camps.filter((p) => (p.term || "") === shownTerm).map((p) => {
                   const onOther = p.price_schedule_id && p.price_schedule_id !== editing.id;
                   const otherName = onOther ? schedules.find((s) => s.id === p.price_schedule_id)?.name : null;
-                  const startsBeforeFull = lastEarlyDay && p.first_session_date && p.first_session_date <= lastEarlyDay;
                   return (
                     <label key={p.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "5px 0", fontSize: 13, color: INK }}>
                       <input type="checkbox" checked={editing.campIds.has(p.id)} style={{ marginTop: 2 }}
@@ -1121,9 +1151,6 @@ function CampPriceSchedules({ org, programs, narrow, onSaved }) {
                           {p.status === "cancelled" ? " · cancelled" : ""}
                           {onOther ? ` · now on ${otherName ?? "another schedule"} (checking it moves it here)` : ""}
                         </span>
-                        {startsBeforeFull && editing.campIds.has(p.id) && (
-                          <span style={{ display: "block", color: "#92400e" }}>Starts before the full price, so it never reaches it.</span>
-                        )}
                       </span>
                     </label>
                   );
