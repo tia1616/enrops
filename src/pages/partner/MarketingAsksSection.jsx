@@ -141,7 +141,7 @@ export default function MarketingAsksSection({ partner, viewer = "partner", orgN
       </h2>
       <p className="mt-1 text-sm text-j2s-ink/70">
         {isPartner
-          ? `Optional. ${orgName || "The provider"} adds these on each class, and you download or share them from Classes. They never count toward your requirements.`
+          ? `Optional. ${orgName || "The provider"} adds these on each class, and you download or share them from Flyers. They never count toward your requirements.`
           : "Add these on each class under Classes. They never count toward requirements."}
       </p>
       {loadError && <p className="error-text mt-2">{loadError}</p>}
