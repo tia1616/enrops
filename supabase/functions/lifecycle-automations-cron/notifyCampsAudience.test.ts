@@ -31,6 +31,14 @@ Deno.test("weekly cap exception: a camp starting before the next weekly slot goe
   assertEquals(startsBeforeNextSlot([fridayNoSchool], null, 7), false); // never emailed: already due
 });
 
+Deno.test("weekly cap exception: the next slot is the provider's local day, not UTC", () => {
+  // Sent 4pm Pacific Sun Dec 6 = 00:00 UTC Mon Dec 7. Next slot = Sun Dec 13 Pacific.
+  const last = "2026-12-07T00:00:00Z";
+  const mondayCamp: ClassifiedCamp = { id: "m", kind: "winter-break", startsOn: "2026-12-14" };
+  assertEquals(startsBeforeNextSlot([mondayCamp], last, 7, "America/Los_Angeles"), false);
+  assertEquals(startsBeforeNextSlot([mondayCamp], last, 7, "UTC"), true);
+});
+
 Deno.test("laterIso picks the newer timestamp, tolerating gaps and garbage", () => {
   assertEquals(laterIso(null, "2026-12-01T15:00:00+00:00"), "2026-12-01T15:00:00+00:00");
   assertEquals(laterIso("2026-12-02T15:00:00+00:00", "2026-12-01T15:00:00.123+00:00"), "2026-12-02T15:00:00+00:00");

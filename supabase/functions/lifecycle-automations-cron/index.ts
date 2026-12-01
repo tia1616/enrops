@@ -2434,7 +2434,7 @@ async function resolveNotifyCampsAudience(
     // next email - UNLESS one starts before that next email would go, in which
     // case waiting would mean never announcing it (startsBeforeNextSlot).
     const last = lastSent.get(email);
-    if (!familyDue(last, now, minDays) && !startsBeforeNextSlot(picked, last, minDays)) continue;
+    if (!familyDue(last, now, minDays) && !startsBeforeNextSlot(picked, last, minDays, a.org.timezone)) continue;
     const ids = picked.map((c) => c.id);
     entries.push({
       context_key: await notifyContextKey(email, ids),

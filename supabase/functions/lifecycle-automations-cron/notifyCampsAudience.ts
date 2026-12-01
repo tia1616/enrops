@@ -29,6 +29,7 @@
 
 import { WEBSITE_NOTIFY_TAG } from "../website-lead-intake/lib.ts";
 import { isCampProgram } from "../_shared/campProgram.ts";
+import { orgToday } from "./welcomeWindow.ts";
 
 export { WEBSITE_NOTIFY_TAG };
 
@@ -230,11 +231,14 @@ export function startsBeforeNextSlot(
   camps: ClassifiedCamp[],
   lastSentIso: string | null | undefined,
   minDays: number,
+  timeZone: string | null = null,
 ): boolean {
   if (!lastSentIso) return false; // never emailed = already due; nothing to except
   const last = Date.parse(lastSentIso);
   if (Number.isNaN(last)) return false;
-  const nextSlotDay = new Date(last + minDays * 86400000).toISOString().slice(0, 10);
+  // The slot's calendar day in the PROVIDER's timezone, because camp dates are
+  // local dates: in UTC a 4pm-Pacific send already reads as the next day.
+  const nextSlotDay = orgToday(timeZone, new Date(last + minDays * 86400000));
   return camps.some((c) => c.startsOn <= nextSlotDay);
 }
 
