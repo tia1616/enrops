@@ -1142,7 +1142,9 @@ function CampPriceSchedules({ org, programs, narrow, onSaved }) {
                         onChange={(e) => {
                           const next = new Set(editing.campIds);
                           if (e.target.checked) next.add(p.id); else next.delete(p.id);
-                          setEditing({ ...editing, campIds: next });
+                          // Pin the season on screen, so unticking its last
+                          // camp doesn't re-derive the view to another season.
+                          setEditing({ ...editing, campIds: next, term: shownTerm });
                         }} />
                       <span>
                         {p.program_locations?.name ? `${p.program_locations.name} · ` : ""}{p.curriculum}
