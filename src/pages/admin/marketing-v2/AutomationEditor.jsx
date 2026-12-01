@@ -164,10 +164,19 @@ function sampleTokens(orgName, senderName, primaryColor, orgSlug) {
     charge_date: "Friday, November 6",
     installment_label: "second",
     camp_kinds: "spring break camps",
-    // Same card markup the cron's buildCampListBlock renders.
-    camp_list_block: ["Mini Robotics Camp", "Game Design Camp"].map((name, i) =>
-      `<div style="background:#f5f4ee;padding:14px 18px;margin:0 0 12px;border-radius:6px;border-left:3px solid ${color};"><p style="margin:0 0 4px;font-weight:700;color:#1A1530;font-size:15px;">${name}</p><p style="margin:0;color:#1A1530;font-size:14px;line-height:1.55;">Beaverton STEAM Hub &middot; Mon-Fri, March 22-26 &middot; ${i === 0 ? "9:00 AM – 12:00 PM" : "1:00 PM – 4:00 PM"}</p><p style="margin:8px 0 0;"><a href="${orgSlug ? `${PUBLIC_SITE}/${orgSlug}` : "#"}" style="color:${color};font-weight:600;text-decoration:none;">Sign up &rarr;</a></p></div>`
-    ).join(""),
+    // Same card markup the cron's buildCampListBlock renders (keep in step).
+    camp_list_block: `<div style="margin:18px 0;">${[
+      { name: "Mini Robotics Camp", ages: "Ages 6–10", time: "9:00 AM – 12:00 PM", desc: "Kids build and code their own robots, then show them off on the last day.", early: "Early bird pricing ends Sunday, February 21" },
+      { name: "Game Design Camp", ages: "Ages 7–12", time: "1:00 PM – 4:00 PM", desc: "Campers design and code a video game of their own. No experience needed.", early: "" },
+    ].map((c) =>
+      `<div style="background:#f5f4ee;padding:18px 20px;margin:0 0 14px;border-radius:8px;border-left:4px solid ${color};">`
+      + `<p style="margin:0 0 4px;font-weight:700;color:#1A1530;font-size:17px;line-height:1.3;">${c.name}</p>`
+      + `<p style="margin:0;color:#4a4560;font-size:14px;line-height:1.5;">${c.ages} &middot; Beaverton STEAM Hub</p>`
+      + `<p style="margin:0;color:#4a4560;font-size:14px;line-height:1.5;">Mon-Fri, March 22-26 &middot; ${c.time}</p>`
+      + `<p style="margin:10px 0 0;color:#1A1530;font-size:14px;line-height:1.6;">${c.desc}</p>`
+      + (c.early ? `<p style="margin:12px 0 0;font-size:13px;font-weight:700;color:${color};">★ ${c.early}</p>` : "")
+      + `<p style="margin:14px 0 0;"><a href="${orgSlug ? `${PUBLIC_SITE}/${orgSlug}` : "#"}" style="display:inline-block;padding:11px 22px;border-radius:8px;background:${color};color:#ffffff;font-weight:600;text-decoration:none;">Save my spot</a></p></div>`
+    ).join("")}</div>`,
     register_url: registerUrl,
     final_showcase_block:
       `<div style="background:#f5f4ee;border-left:3px solid ${color};padding:12px 16px;margin:16px 0;border-radius:0 6px 6px 0;"><strong>On the final day:</strong> Campers host a Playtest Arcade where every kid loads their finished platformer onto a Chromebook and the whole group rotates through playing each other's games.</div>`,

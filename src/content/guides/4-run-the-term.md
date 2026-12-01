@@ -23,7 +23,7 @@ Two weeks out, make sure families know what's coming and your school knows who's
 - **No-school day heads-up:** reminds families when class doesn't meet. Off until you turn it on.
 - **New class photos:** tells families when photos are posted. On.
 - **Payment coming up:** reminds families on a payment plan before a payment. On.
-- **Camps you asked about:** when you publish camps, tells families who signed up on your website's "Get notified" form and ticked that kind of camp (spring break, winter break, summer or no-school days). One email per family, and nobody hears about the same camp twice. Off until you turn it on.
+- **Camps you asked about:** when you publish camps, tells families who signed up on your website's "Get notified" form and ticked that kind of camp (spring break, winter break, summer or no-school days). At most one email a week per family, and nobody hears about the same camp twice. Off until you turn it on.
 
 **Ennie's advice**
 - The welcome email is off until you turn it on.

@@ -186,6 +186,89 @@ export function campKindsPhrase(kinds: CampKind[]): string {
 }
 
 /**
+ * AT MOST ONE EMAIL A WEEK PER FAMILY (Jessica, 2026-12-01: "we don't want to
+ * spam the families"). The cron LOOKS every morning so the first email goes out
+ * the day camps are published; after that a family is not emailed again until
+ * `minDays` have passed since their last one, and camps published in between
+ * wait and go out together in that next email. Stored per provider as
+ * automations.timing_override.min_days_between; default 7.
+ */
+export const DEFAULT_MIN_DAYS_BETWEEN = 7;
+
+export function minDaysBetweenFrom(timingOverride: unknown): number {
+  const v = (timingOverride && typeof timingOverride === "object")
+    ? (timingOverride as Record<string, unknown>).min_days_between
+    : null;
+  return Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 60 ? (v as number) : DEFAULT_MIN_DAYS_BETWEEN;
+}
+
+/**
+ * Is this family due an email? `lastSentIso` is the newest announced_at for their
+ * address, or null when they have never had one (then: due now). A value that
+ * does not parse counts as never sent, which is the direction that tells a family
+ * about camps rather than silently never doing so; the per-camp ledger still
+ * stops any camp from being repeated.
+ */
+export function familyDue(lastSentIso: string | null | undefined, now: Date, minDays: number): boolean {
+  if (!lastSentIso) return true;
+  const last = Date.parse(lastSentIso);
+  if (Number.isNaN(last)) return true;
+  // A few hours of slack so a weekly family is not pushed to day 8 because last
+  // week's run happened to finish a minute later than this week's started.
+  return now.getTime() - last >= minDays * 86400000 - 6 * 3600000;
+}
+
+/**
+ * "Ages 6–10" / "Grades K–5" for a camp card.
+ *
+ * DENO TWIN of audienceLabel() in src/lib/grades.js (Deno cannot import from
+ * src/, the same arrangement as _shared/campProgram.ts). Same precedence:
+ * age_format wins when the pair it names holds data, otherwise grades, then ages.
+ * notifyCampsAudience.test.ts pins the cases. Change one, change the other.
+ */
+export interface AudienceRow {
+  age_format?: string | null;
+  age_min?: number | null;
+  age_max?: number | null;
+  grade_min?: number | null;
+  grade_max?: number | null;
+}
+
+const unset = (v: unknown) => v === null || v === undefined || v === "" || Number.isNaN(Number(v));
+const gradeName = (n: unknown): string | null => {
+  if (unset(n)) return null;
+  const g = Number(n);
+  if (g === 0) return "K";
+  if (g < 0) return "Pre-K";
+  return String(g);
+};
+
+export function audienceLabelDeno(row: AudienceRow | null | undefined): string {
+  if (!row) return "";
+  const hasGrade = !unset(row.grade_min) || !unset(row.grade_max);
+  const hasAge = !unset(row.age_min) || !unset(row.age_max);
+  const mode = row.age_format === "grade" && hasGrade ? "grades"
+    : row.age_format === "age" && hasAge ? "ages"
+    : hasGrade ? "grades" : hasAge ? "ages" : null;
+  if (mode === "grades") {
+    const lo = gradeName(row.grade_min);
+    const hi = gradeName(row.grade_max);
+    if (lo != null && hi != null) return lo === hi ? `Grade ${lo}` : `Grades ${lo}–${hi}`;
+    if (lo != null) return `Grades ${lo}+`;
+    if (hi != null) return `Up to grade ${hi}`;
+    return "";
+  }
+  if (mode === "ages") {
+    const lo = unset(row.age_min) ? null : Number(row.age_min);
+    const hi = unset(row.age_max) ? null : Number(row.age_max);
+    if (lo != null && hi != null) return lo === hi ? `Age ${lo}` : `Ages ${lo}–${hi}`;
+    if (lo != null) return `Ages ${lo}+`;
+    if (hi != null) return `Up to age ${hi}`;
+  }
+  return "";
+}
+
+/**
  * The send-ledger key. ONE email per family per distinct SET of camps: the same
  * set on a later run is the same key, so a failed announcement stamp (see
  * index.ts sendOne) can never turn into a second email about the same camps.

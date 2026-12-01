@@ -4,9 +4,44 @@
 
 import { assert, assertEquals, assertNotEquals } from "https://deno.land/std@0.208.0/assert/mod.ts";
 import {
-  campKind, campKindsPhrase, DEFAULT_SEASON_MONTHS, isNotifySignup, notifyContextKey,
-  pickCamps, seasonMonthsFrom, wantFromTag, wantsFromTags, type ClassifiedCamp,
+  audienceLabelDeno, campKind, campKindsPhrase, DEFAULT_SEASON_MONTHS, familyDue, isNotifySignup,
+  minDaysBetweenFrom, notifyContextKey, pickCamps, seasonMonthsFrom, wantFromTag, wantsFromTags,
+  type ClassifiedCamp,
 } from "./notifyCampsAudience.ts";
+// The browser original the Deno twin must agree with.
+import { audienceLabel } from "../../../src/lib/grades.js";
+
+Deno.test("weekly cap: never emailed = due; 6 days ago = not due; 7 days ago = due", () => {
+  const now = new Date("2026-12-08T15:00:00Z");
+  assertEquals(familyDue(null, now, 7), true);
+  assertEquals(familyDue("2026-12-02T15:00:00Z", now, 7), false);
+  assertEquals(familyDue("2026-12-01T15:00:30Z", now, 7), true); // last week's run ended a bit later
+  assertEquals(familyDue("2026-12-07T15:00:00Z", now, 7), false);
+  assertEquals(familyDue("garbage", now, 7), true);
+});
+
+Deno.test("weekly cap: default 7, provider override honoured within 1-60", () => {
+  assertEquals(minDaysBetweenFrom(null), 7);
+  assertEquals(minDaysBetweenFrom({ min_days_between: 14 }), 14);
+  assertEquals(minDaysBetweenFrom({ min_days_between: 0 }), 7);
+  assertEquals(minDaysBetweenFrom({ min_days_between: "3" }), 7);
+});
+
+Deno.test("audienceLabelDeno agrees with src/lib/grades.js audienceLabel", () => {
+  const rows = [
+    { age_format: "age", age_min: 6, age_max: 10 },
+    { age_format: "age", age_min: 7, age_max: 7 },
+    { age_format: "age", age_min: 5, age_max: null },
+    { age_format: "age", age_min: null, age_max: 12 },
+    { age_format: "grade", grade_min: 0, grade_max: 5 },
+    { age_format: "grade", grade_min: -1, grade_max: 2 },
+    { age_format: "grade", grade_min: 3, grade_max: 3 },
+    { age_format: "age", age_min: null, age_max: null, grade_min: 1, grade_max: 4 },
+    { age_format: null, grade_min: 2, grade_max: null, age_min: 6, age_max: 9 },
+    { age_format: null },
+  ];
+  for (const r of rows) assertEquals(audienceLabelDeno(r), audienceLabel(r) ?? "", JSON.stringify(r));
+});
 
 const WEEK = ["monday", "tuesday", "wednesday", "thursday", "friday"];
 

@@ -93,9 +93,11 @@ import {
 import { addDaysUtc, formatRetryDate } from "../_shared/declineRetry.ts";
 import { programScheduleLabel } from "../_shared/campProgram.ts";
 import {
-  WEBSITE_NOTIFY_TAG, campKind, campKindsPhrase, isNotifySignup, notifyContextKey, pickCamps,
-  seasonMonthsFrom, wantsFromTags, type CampKind, type ClassifiedCamp,
+  WEBSITE_NOTIFY_TAG, audienceLabelDeno, campKind, campKindsPhrase, familyDue, isNotifySignup,
+  minDaysBetweenFrom, notifyContextKey, pickCamps, seasonMonthsFrom, wantsFromTags,
+  type CampKind, type ClassifiedCamp,
 } from "./notifyCampsAudience.ts";
+import { basePriceForProgram } from "../_shared/promoPricing.ts";
 
 // Templates that are ON unless a provider switches them off (see
 // ensure_default_on_automation, 20261012a). src/lib/entitlements.js
@@ -337,9 +339,14 @@ interface AudienceEntry {
 // when the block is built.
 interface NotifyCampLine {
   name: string;
+  description: string; // programs.short_description, the provider's own pitch
+  ages: string;        // "Ages 6–10" / "Grades K–5" or ""
   location: string;
   when: string;   // "Mon-Fri, March 22-26"
   time: string;   // "9:00 AM – 12:00 PM" or ""
+  // "Early bird pricing ends Sunday, February 21" - only when early-bird is the
+  // price checkout would charge TODAY (basePriceForProgram, the charge rule).
+  early_bird: string;
   url: string;    // the camp's catalog deep link
 }
 
@@ -1220,8 +1227,8 @@ async function renderLifecycleEmail(supabase: SupabaseClient, input: RenderInput
     // send's buttons land somewhere that works.
     camp_kinds: "spring break camps",
     camp_list: [
-      { name: "Mini Robotics Camp", location: "Beaverton STEAM Hub", when: "Mon-Fri, March 22-26", time: "9:00 AM – 12:00 PM", url: `${PUBLIC_SITE_URL}/${org.slug}` },
-      { name: "Game Design Camp", location: "Beaverton STEAM Hub", when: "Mon-Fri, March 22-26", time: "1:00 PM – 4:00 PM", url: `${PUBLIC_SITE_URL}/${org.slug}` },
+      { name: "Mini Robotics Camp", description: "Kids build and code their own robots, then show them off on the last day.", ages: "Ages 6–10", location: "Beaverton STEAM Hub", when: "Mon-Fri, March 22-26", time: "9:00 AM – 12:00 PM", early_bird: "Early bird pricing ends Sunday, February 21", url: `${PUBLIC_SITE_URL}/${org.slug}` },
+      { name: "Game Design Camp", description: "Campers design and code a video game of their own. No experience needed.", ages: "Ages 7–12", location: "Beaverton STEAM Hub", when: "Mon-Fri, March 22-26", time: "1:00 PM – 4:00 PM", early_bird: "", url: `${PUBLIC_SITE_URL}/${org.slug}` },
     ],
     // Review ask: a test/preview goes STRAIGHT to the org's Google review page
     // (no ask row exists to track, and a test click must not count as a family's).
@@ -2299,7 +2306,7 @@ async function resolveNotifyCampsAudience(
   // is only a pre-narrow - campKind (isCampProgram) decides, because '{}' is a class.
   const progRows = await paged(() => supabase
     .from("programs")
-    .select("id, curriculum, class_days, day_of_week, first_session_date, end_date, start_time, end_time, runs_own_registration, program_locations ( name )")
+    .select("id, curriculum, short_description, class_days, day_of_week, first_session_date, end_date, start_time, end_time, runs_own_registration, age_format, age_min, age_max, grade_min, grade_max, price_cents, early_bird_price_cents, early_bird_deadline, program_locations ( name )")
     .eq("organization_id", orgId)
     .eq("status", "open")
     .not("class_days", "is", null)
@@ -2352,14 +2359,19 @@ async function resolveNotifyCampsAudience(
       .map((s) => String(s.email ?? "").trim().toLowerCase()),
   );
   const told = new Map<string, Set<string>>();
+  const lastSent = new Map<string, string>(); // newest announced_at per address (weekly cap)
   for (const r of await paged(() => supabase
     .from("notify_program_announcements")
-    .select("id, email, program_id")
+    .select("id, email, program_id, announced_at")
     .eq("organization_id", orgId))) {
     const k = String(r.email);
     if (!told.has(k)) told.set(k, new Set());
     told.get(k)!.add(r.program_id);
+    const prev = lastSent.get(k);
+    if (r.announced_at && (!prev || r.announced_at > prev)) lastSent.set(k, r.announced_at);
   }
+  const minDays = minDaysBetweenFrom(a.timing_override);
+  const now = new Date();
   const booked = new Map<string, Set<string>>();
   const campIds = camps.map((c) => c.id);
   // Chunked at 50 like every other id-list read in this file: a long .in()
@@ -2393,6 +2405,10 @@ async function resolveNotifyCampsAudience(
 
   const entries: AudienceEntry[] = [];
   for (const [email, fam] of byEmail) {
+    // At most one email per family per week (familyDue). Camps published in
+    // between are not lost: they are not recorded as told, so they ride in the
+    // next email.
+    if (!familyDue(lastSent.get(email), now, minDays)) continue;
     const picked = pickCamps({
       wants: wantsFromTags(fam.tags),
       camps,
@@ -2422,7 +2438,7 @@ async function resolveNotifyCampsAudience(
       register_url: catalogBase,
       next_term_available: false,
       camp_kinds: campKindsPhrase(picked.map((c) => c.kind as CampKind)),
-      camp_list: picked.map((c) => notifyCampLine(campById.get(c.id), catalogBase)),
+      camp_list: picked.map((c) => notifyCampLine(campById.get(c.id), catalogBase, now, a.org.timezone)),
       notify_program_ids: ids,
     });
   }
@@ -2430,12 +2446,22 @@ async function resolveNotifyCampsAudience(
 }
 
 // deno-lint-ignore no-explicit-any
-function notifyCampLine(p: any, catalogBase: string): NotifyCampLine {
+function notifyCampLine(p: any, catalogBase: string, now: Date, timeZone: string | null): NotifyCampLine {
+  // Early bird is advertised ONLY when it is the price checkout would charge right
+  // now - the same function create-checkout uses (eb set, below standard, deadline
+  // not passed in the business's timezone). No amounts in the email: the charge
+  // also carries a fee share, so a number here could disagree with checkout.
+  const standard = Number(p?.price_cents ?? 0);
+  const earlyBirdLive = p?.early_bird_price_cents != null && p?.early_bird_deadline
+    && basePriceForProgram({ ...p, sessions_left: null, sessions_total: null }, now, timeZone || "UTC") < standard;
   return {
     name: String(p?.curriculum ?? "").trim() || "Camp",
+    description: String(p?.short_description ?? "").trim(),
+    ages: audienceLabelDeno(p),
     location: String(p?.program_locations?.name ?? "").trim(),
     when: programScheduleLabel(p),
     time: timeClause(p?.start_time, p?.end_time, true),
+    early_bird: earlyBirdLive ? `Early bird pricing ends ${formatDate(String(p.early_bird_deadline).slice(0, 10))}` : "",
     // The catalog deep link: the same URL ShareProgram.jsx hands out for a camp.
     url: `${catalogBase}?program=${encodeURIComponent(p.id)}`,
   };
@@ -4598,14 +4624,27 @@ function buildTokens(entry: AudienceEntry, brand: OrgBrand): Record<string, stri
 // camps (every other template), so the token can never leave an empty box.
 function buildCampListBlock(camps: NotifyCampLine[] | null | undefined, brand: OrgBrand): string {
   if (!camps || camps.length === 0) return "";
+  const join = (parts: (string | undefined)[]) =>
+    parts.filter((s): s is string => !!s && !!s.trim()).map((s) => escapeHtml(s.trim())).join(" &middot; ");
   const cards = camps.map((c) => {
-    const details = [c.location, c.when, c.time].filter((s) => s && s.trim()).map((s) => escapeHtml(s.trim())).join(" &middot; ");
-    const link = c.url
-      ? `<p style="margin:8px 0 0;"><a href="${escapeHtml(c.url)}" style="color:${brand.primary_color};font-weight:600;text-decoration:none;">Sign up &rarr;</a></p>`
+    const who = join([c.ages, c.location]);
+    const when = join([c.when, c.time]);
+    const desc = c.description?.trim()
+      ? `<p style="margin:10px 0 0;color:#1A1530;font-size:14px;line-height:1.6;">${escapeHtml(c.description.trim())}</p>`
       : "";
-    return `<div style="background:#f5f4ee;padding:14px 18px;margin:0 0 12px;border-radius:6px;border-left:3px solid ${brand.primary_color};"><p style="margin:0 0 4px;font-weight:700;color:#1A1530;font-size:15px;">${escapeHtml(c.name)}</p>${details ? `<p style="margin:0;color:#1A1530;font-size:14px;line-height:1.55;">${details}</p>` : ""}${link}</div>`;
+    const early = c.early_bird?.trim()
+      ? `<p style="margin:12px 0 0;font-size:13px;font-weight:700;color:${brand.primary_color};">★ ${escapeHtml(c.early_bird.trim())}</p>`
+      : "";
+    const button = c.url
+      ? `<p style="margin:14px 0 0;"><a href="${escapeHtml(c.url)}" style="display:inline-block;padding:11px 22px;border-radius:8px;background:${brand.primary_color};color:#ffffff;font-weight:600;text-decoration:none;">Save my spot</a></p>`
+      : "";
+    return `<div style="background:#f5f4ee;padding:18px 20px;margin:0 0 14px;border-radius:8px;border-left:4px solid ${brand.primary_color};">`
+      + `<p style="margin:0 0 4px;font-weight:700;color:#1A1530;font-size:17px;line-height:1.3;">${escapeHtml(c.name)}</p>`
+      + (who ? `<p style="margin:0;color:#4a4560;font-size:14px;line-height:1.5;">${who}</p>` : "")
+      + (when ? `<p style="margin:0;color:#4a4560;font-size:14px;line-height:1.5;">${when}</p>` : "")
+      + desc + early + button + `</div>`;
   }).join("");
-  return `<div style="margin:16px 0;">${cards}</div>`;
+  return `<div style="margin:18px 0;">${cards}</div>`;
 }
 
 // Build a "What they have been working on" / "What they covered" block from
