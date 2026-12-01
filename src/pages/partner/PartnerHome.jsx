@@ -1,213 +1,128 @@
-// /partner - the partner home (spec v3 H1). "Your providers' safety record":
-// one row per provider sharing with this partner, worst first, the way
-// established vendor-compliance tools (TrustLayer, Covera, Aclaimant) show it:
-// a table of status chips you scan, then open a provider for the detail.
-//
-// On Oct 30 a Happy Valley login has one row (Journey to STEAM); providers a
-// partner invites add rows from Nov 6. Built as the list now so they drop in.
+// /partner - the partner Home (the partner menu, Jessica 2026-12-01: "i can't
+// glance at it and know where to find things"). What a park coordinator opens
+// it for, in order: what's running at their sites, anything that needs them,
+// and a way to reach each provider. Everything else is one tap away in the
+// menu: Classes, Flyers, Safety (the record table that used to be this page),
+// Settings.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { listPartnerInstructors, listPartnerRequirements, logPartnerPortalEvent, listPartnerClasses } from "../../lib/partnerPortal.js";
+import { listPartnerClasses } from "../../lib/partnerPortal.js";
 import { classesAtAGlance, glanceText } from "../../lib/partnerClasses.js";
-import { listProviderDocuments } from "../../lib/providerDocuments.js";
-import { providerSummary, requiredKeys } from "../../lib/partnerPortalLogic.js";
-import { formatDate } from "../../lib/providerDocumentLogic.js";
-import { PartnerShell, PartnerSignIn, NoAccess, useMemberships, todayIso } from "./partnerShared.jsx";
-import { RequirementsCell, InstructorsCell } from "./ProviderRecord.jsx";
-import InvitePanel from "./InvitePanel.jsx";
-
-// Spec v3 H1 states. Accepted / Lapsed / Invited / Unknown arrive with
-// invitations and decisions (Nov 6); until then every provider sharing with a
-// partner is Pending by definition ("shared its record; no decision").
-const STATES = ["Unknown", "Invited", "Pending", "Accepted", "Lapsed"];
+import { totalGlance, attentionItems } from "../../lib/partnerHomeLogic.js";
+import { PartnerPage, partnerNamesOf, todayIso } from "./partnerShared.jsx";
+import { loadSafetyRows } from "./PartnerSafety.jsx";
+import { loadProviderMarketing, gapText } from "./PartnerFlyers.jsx";
+import { sortedByProvider } from "./PartnerClasses.jsx";
+import PartnerMessageModal, { MessageButton } from "./PartnerMessageModal.jsx";
 
 export default function PartnerHome() {
-  const { user, authLoading, signOut, memberships, error } = useMemberships();
-  const [rows, setRows] = useState(null); // [{ m, summary }] | null
-  const [loadError, setLoadError] = useState("");
-  const [site, setSite] = useState("");
-  // Unknown (saved) and Invited counts from the invitations list (20261105a);
-  // stays empty while invites are off.
-  const [inviteCounts, setInviteCounts] = useState({});
+  return <PartnerPage loadingText="Loading your providers…">{(memberships) => <Home memberships={memberships} />}</PartnerPage>;
+}
 
-  // The visit log + usage capture (20261022b). Signing in lands here, so a host
-  // who reads this table and leaves is still counted. Keyed on the partner ids,
-  // not the array, so a re-fetch of the same memberships does not log again;
-  // the database also folds repeats within 30 minutes into one visit.
-  const partnerIdsKey = (memberships ?? []).map((m) => m.partner_id).join(",");
-  useEffect(() => {
-    if (!partnerIdsKey) return;
-    for (const id of new Set(partnerIdsKey.split(","))) logPartnerPortalEvent(id, "portal_viewed");
-  }, [partnerIdsKey]);
+function Home({ memberships }) {
+  // Each part loads on its own, so a slow safety read never holds up the classes.
+  const [glances, setGlances] = useState(null);    // Map partner_id -> glance | null
+  const [safety, setSafety] = useState(null);      // { rows, failed }
+  const [marketing, setMarketing] = useState(null); // [{ m, gaps }]
+  const [messaging, setMessaging] = useState(null); // the membership being messaged
 
   useEffect(() => {
-    setRows(null);
-    setLoadError("");
-    if (!memberships || memberships.length === 0) return;
+    setGlances(null); setSafety(null); setMarketing(null);
     let cancelled = false;
     const today = todayIso();
-    // Documents are fetched once per provider; instructors once per partner row.
-    const docsByOrg = new Map();
-    for (const m of memberships) {
-      if (!docsByOrg.has(m.organization_id)) docsByOrg.set(m.organization_id, listProviderDocuments(m.organization_id));
-    }
-    // allSettled, not all: one provider's failed read must not hide the others.
-    // The providers that failed are named in the error line above the table.
-    Promise.allSettled(memberships.map(async (m) => {
-      const [docs, instructors, requirements, classes] = await Promise.all([
-        docsByOrg.get(m.organization_id),
-        listPartnerInstructors(m.partner_id),
-        // A list that fails to load counts everything (requiredKeys(null)):
-        // the row shows too much rather than hiding a gap.
-        listPartnerRequirements(m.partner_id).catch(() => null),
-        // Enrollment first (Jessica 2026-11-25). A failed read hides only this line.
-        listPartnerClasses(m.partner_id).catch(() => null),
-      ]);
-      return {
-        m,
-        glance: classes ? classesAtAGlance(classes, today) : null,
-        listUnknown: !Array.isArray(requirements) || requirements.length === 0,
-        summary: providerSummary({
-          docs, instructors, partnerId: m.partner_id, orgName: m.organization_name, today, required: requiredKeys(requirements),
-        }),
-      };
-    }))
-      .then((results) => {
+    const classReads = memberships.map((m) => listPartnerClasses(m.partner_id));
+    Promise.allSettled(classReads).then((rs) => {
+      if (cancelled) return;
+      setGlances(new Map(memberships.map((m, i) => [m.partner_id, rs[i].status === "fulfilled" ? classesAtAGlance(rs[i].value, today) : null])));
+    });
+    loadSafetyRows(memberships).then((r) => { if (!cancelled) setSafety(r); });
+    // A failed flyer read leaves that provider off the list; it never blocks the page.
+    Promise.allSettled(memberships.map((m, i) => classReads[i].then((rows) => loadProviderMarketing(m, today, rows))))
+      .then((rs) => {
         if (cancelled) return;
-        setRows(results.filter((r) => r.status === "fulfilled").map((r) => r.value));
-        const failed = results
-          .map((r, i) => (r.status === "rejected" ? memberships[i].organization_name : null))
-          .filter(Boolean);
-        if (failed.length) setLoadError(`Couldn't load ${failed.join(", ")} right now. Try refreshing.`);
+        setMarketing(rs.map((r, i) => (r.status === "fulfilled" ? { m: memberships[i], gaps: r.value.gaps } : null)).filter(Boolean));
       });
     return () => { cancelled = true; };
   }, [memberships]);
 
-  const sites = useMemo(() => [...new Set((rows ?? []).flatMap((r) => r.summary.sites))].sort(), [rows]);
-  const shown = useMemo(() => {
-    const list = (rows ?? []).filter((r) => !site || r.summary.sites.includes(site));
-    return list.sort((a, b) => a.summary.rank - b.summary.rank || a.m.organization_name.localeCompare(b.m.organization_name));
-  }, [rows, site]);
-
-  if (authLoading) return <PartnerShell><p className="py-24 text-center text-j2s-ink/60">Loading…</p></PartnerShell>;
-  if (!user) return <PartnerShell><PartnerSignIn /></PartnerShell>;
-  if (memberships === null) return <PartnerShell onSignOut={signOut}><p className="py-24 text-center text-j2s-ink/60">Loading your providers…</p></PartnerShell>;
-  if (memberships.length === 0) return <PartnerShell onSignOut={signOut}><NoAccess email={user.email} onSignOut={signOut} />{error && <p className="error-text mt-3">{error}</p>}</PartnerShell>;
-
-  const partnerNames = [...new Set(memberships.map((m) => m.partner_name))].join(", ");
-  const counts = { ...inviteCounts, Pending: (rows ?? []).length };
-  const feedbackOrg = { id: memberships[0].organization_id };
+  const total = glances ? totalGlance([...glances.values()]) : null;
+  const attention = safety && marketing ? attentionItems(safety.rows, marketing, gapText) : null;
+  const providers = sortedByProvider(memberships);
+  const sameOrgTwice = (m) => memberships.filter((x) => x.organization_id === m.organization_id).length > 1;
 
   return (
-    <PartnerShell onSignOut={signOut} feedbackOrg={feedbackOrg}>
-      <div className="text-sm font-semibold uppercase tracking-wide text-j2s-ink/50">{partnerNames}</div>
-      {/* Spec v3 header, word for word. Never "vendor compliance". */}
-      <h1 className="mt-1 text-3xl font-bold text-j2s-ink">Your providers' safety record</h1>
-      {/* The site's new language (Arielle 2026-10-29), word for word: the
-          headline, then "what it is". Replaces messaging house v2's "host-ready
-          record" line (Jessica's go, 2026-10-30). The Hosts line ("invite your
-          providers...") stays off: invites are off for partners until end of winter. */}
-      <p className="mt-1 text-base font-semibold text-j2s-ink/80">Every adult in the room, accounted for.</p>
-      <p className="mt-1 text-sm text-j2s-ink/60">
-        One current safety record for every outside youth provider who works in a host's buildings, free for the parks,
-        schools and programs that host them.
-      </p>
+    <>
+      <h1 className="text-3xl font-bold text-j2s-ink">{partnerNamesOf(memberships)}</h1>
+      <p className="mt-1 text-sm text-j2s-ink/60">Your classes, flyers and providers' safety record, in one place.</p>
 
-      {/* Your classes, first (Jessica 2026-11-25: "enrollment first"; portal rule 1). */}
-      {(rows ?? []).some((r) => glanceText(r.glance)) && (
-        <section className="mt-6 rounded-2xl bg-white p-4 shadow-card sm:max-w-3xl">
-          <h2 className="text-base font-bold text-j2s-ink">Your classes</h2>
-          <ul className="mt-2 space-y-1.5">
-            {/* Every provider, whatever the site filter below (its counts are whole-provider). */}
-            {(rows ?? []).filter((r) => glanceText(r.glance))
-              .sort((a, b) => a.m.organization_name.localeCompare(b.m.organization_name))
-              .map(({ m, glance }) => (
-              <li key={m.partner_id} className="text-sm text-j2s-ink/80">
-                <Link to={`/partner/${m.partner_id}#classes`} className="font-semibold text-j2s-purple hover:underline">{m.organization_name}</Link>
-                {memberships.filter((x) => x.organization_id === m.organization_id).length > 1 ? ` (${m.partner_name})` : ""}
-                {": "}{glanceText(glance)}
+      {/* What's running, first (portal rule 1: enrollment first). */}
+      <div className="mt-6 grid grid-cols-3 gap-3 sm:max-w-2xl">
+        <Tile label={total?.running === 1 ? "Class running" : "Classes running"} value={total?.running} />
+        <Tile label="Starting soon" value={total?.upcoming} />
+        <Tile label={total?.children === 1 ? "Child enrolled" : "Children enrolled"} value={total?.children} />
+      </div>
+      {total?.partial && <p className="mt-2 text-xs text-j2s-ink/50">Some classes couldn't be loaded just now; these counts leave them out.</p>}
+
+      <section className="mt-6 rounded-2xl bg-white p-4 shadow-card sm:max-w-3xl">
+        <h2 className="text-base font-bold text-j2s-ink">Needs your attention</h2>
+        {attention === null ? (
+          <p className="mt-2 text-sm text-j2s-ink/60">Checking…</p>
+        ) : attention.length === 0 ? (
+          <p className="mt-2 text-sm text-emerald-700">Nothing right now. Every provider's record is current and no flyers are late.</p>
+        ) : (
+          <ul className="mt-2 space-y-2">
+            {attention.map((a) => (
+              <li key={a.key} className="flex items-start gap-2 text-sm">
+                <span aria-hidden="true" className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${a.tone === "bad" ? "bg-red-500" : "bg-amber-400"}`} />
+                <Link to={a.to} className="hover:underline">
+                  <span className="font-semibold text-j2s-ink">{a.provider}:</span>{" "}
+                  <span className="text-j2s-ink/80">{a.text}</span>
+                  <span className="text-j2s-purple"> →</span>
+                </Link>
               </li>
             ))}
           </ul>
-        </section>
+        )}
+        {safety?.failed.length > 0 && (
+          <p className="mt-2 text-xs text-red-700">Couldn't check {safety.failed.join(", ")} right now. Try refreshing.</p>
+        )}
+      </section>
+
+      <section className="mt-6 sm:max-w-3xl">
+        <h2 className="text-base font-bold text-j2s-ink">Your providers</h2>
+        <ul className="mt-2 space-y-3">
+          {providers.map((m) => {
+            const g = glances?.get(m.partner_id);
+            return (
+              <li key={m.partner_id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-4 shadow-card">
+                <div className="min-w-0">
+                  <Link to={`/partner/${m.partner_id}`} className="font-semibold text-j2s-purple hover:underline">{m.organization_name}</Link>
+                  {sameOrgTwice(m) ? <span className="text-j2s-ink/60"> ({m.partner_name})</span> : null}
+                  <div className="text-sm text-j2s-ink/70">
+                    {glances === null ? "Loading…" : g === null ? "Classes couldn't be loaded just now." : glanceText(g) || "No current or upcoming classes at your sites."}
+                  </div>
+                </div>
+                <MessageButton name={m.organization_name || "them"} onClick={() => setMessaging(m)} />
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      {messaging && (
+        <PartnerMessageModal partnerId={messaging.partner_id} direction="to_provider" orgName={messaging.organization_name}
+          partnerName={messaging.partner_name} onClose={() => setMessaging(null)} />
       )}
+    </>
+  );
+}
 
-      <div className="mt-6 grid grid-cols-5 gap-2 sm:max-w-2xl">
-        {STATES.map((s) => (
-          <div key={s} className="rounded-xl bg-white px-3 py-2 text-center shadow-card">
-            <div className="text-xl font-bold text-j2s-ink">{counts[s] ?? 0}</div>
-            <div className="text-xs text-j2s-ink/60">{s}</div>
-          </div>
-        ))}
-      </div>
-
-      {/* Spec v3 H4. Renders nothing while invites are off. */}
-      <InvitePanel userId={user.id} onCounts={setInviteCounts} />
-
-      {sites.length > 1 && (
-        <label className="mt-6 flex items-center gap-2 text-sm text-j2s-ink/70">
-          Site
-          <select value={site} onChange={(e) => setSite(e.target.value)} className="input-field max-w-xs py-1.5">
-            <option value="">All sites</option>
-            {sites.map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-        </label>
-      )}
-
-      {(error || loadError) && <p className="error-text mt-4">{error || loadError}</p>}
-      {(rows ?? []).some((r) => r.listUnknown) && (
-        <p className="mt-3 text-xs text-j2s-ink/50">Showing every standard requirement: your list couldn't be loaded just now.</p>
-      )}
-
-      {rows === null && !loadError ? (
-        <p className="mt-8 text-j2s-ink/60">Loading your providers…</p>
-      ) : (
-        <>
-          {/* Desktop: the table. */}
-          <div className="mt-6 hidden overflow-x-auto rounded-2xl bg-white shadow-card md:block">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-j2s-ink/10 text-xs uppercase tracking-wide text-j2s-ink/50">
-                <tr>
-                  <th className="px-4 py-3 font-semibold">Provider</th>
-                  <th className="px-4 py-3 font-semibold">Requirements</th>
-                  <th className="px-4 py-3 font-semibold">Instructors</th>
-                  <th className="px-4 py-3 font-semibold">Last change</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-j2s-ink/10">
-                {shown.map(({ m, summary: s }) => (
-                  <tr key={m.partner_id} className="hover:bg-j2s-purple-soft/40">
-                    <td className="px-4 py-3">
-                      {/* Opens on Classes, like every way into a provider (Jessica 2026-11-25). */}
-                      <Link to={`/partner/${m.partner_id}`} className="font-semibold text-j2s-purple hover:underline">{m.organization_name}</Link>
-                      {s.sites.length > 0 && <div className="text-xs text-j2s-ink/50">{s.sites.join(", ")}</div>}
-                    </td>
-                    <td className="px-4 py-3"><RequirementsCell s={s} /></td>
-                    <td className="px-4 py-3"><InstructorsCell s={s} /></td>
-                    <td className="px-4 py-3 text-j2s-ink/60">{s.lastChange ? formatDate(s.lastChange) : "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Phone: the same rows as cards. */}
-          <div className="mt-6 space-y-3 md:hidden">
-            {shown.map(({ m, summary: s }) => (
-              <Link key={m.partner_id} to={`/partner/${m.partner_id}`} className="block rounded-2xl bg-white p-4 shadow-card">
-                <div className="font-semibold text-j2s-purple">{m.organization_name}</div>
-                {s.sites.length > 0 && <div className="text-xs text-j2s-ink/50">{s.sites.join(", ")}</div>}
-                <dl className="mt-3 grid grid-cols-[auto,1fr] gap-x-4 gap-y-2 text-sm">
-                  <dt className="text-j2s-ink/60">Requirements</dt><dd><RequirementsCell s={s} /></dd>
-                  <dt className="text-j2s-ink/60">Instructors</dt><dd><InstructorsCell s={s} /></dd>
-                  <dt className="text-j2s-ink/60">Last change</dt><dd className="text-j2s-ink/70">{s.lastChange ? formatDate(s.lastChange) : "—"}</dd>
-                </dl>
-              </Link>
-            ))}
-          </div>
-        </>
-      )}
-    </PartnerShell>
+function Tile({ label, value }) {
+  return (
+    <Link to="/partner/classes" className="rounded-xl bg-white px-3 py-3 text-center shadow-card hover:bg-j2s-purple-soft/40">
+      <div className="text-2xl font-bold text-j2s-ink tabular-nums">{value ?? "…"}</div>
+      <div className="text-xs text-j2s-ink/60">{label}</div>
+    </Link>
   );
 }

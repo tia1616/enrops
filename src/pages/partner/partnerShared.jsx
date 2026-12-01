@@ -9,10 +9,11 @@
 // person's grants, provider_documents RLS only the documents shown to their
 // partner, and partner_portal_instructors() only that partner's instructors.
 
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, NavLink } from "react-router-dom";
+import { useEnnieLift } from "../../lib/ennieLift.js";
 import { useAuth } from "../../context/AuthContext.jsx";
-import { myPartnerMemberships, sendPartnerSignInLink } from "../../lib/partnerPortal.js";
+import { myPartnerMemberships, sendPartnerSignInLink, getRequirementsControl, logPartnerPortalEvent } from "../../lib/partnerPortal.js";
 import { localDateOf } from "../../lib/partnerPortalLogic.js";
 import FeedbackWidget from "../../components/feedback/FeedbackWidget.jsx";
 
@@ -21,7 +22,53 @@ export function todayIso() {
   return localDateOf(new Date());
 }
 
-export function PartnerShell({ children, onSignOut, feedbackOrg }) {
+// The partner menu (Jessica 2026-12-01: "i can't glance at it and know where to
+// find things"). Five places, named for what a park looks for, the way
+// Peachjar, Bloomz and ParentSquare lay out a host's side: across the top on a
+// computer, a tab bar along the bottom on a phone. One place for each thing:
+// classes, flyers, the safety record, and the one-time choices (Settings).
+export const PARTNER_NAV = [
+  { to: "/partner", label: "Home", end: true },
+  { to: "/partner/classes", label: "Classes" },
+  { to: "/partner/flyers", label: "Flyers" },
+  { to: "/partner/safety", label: "Safety" },
+  { to: "/partner/settings", label: "Settings" },
+];
+
+function PartnerNavBar() {
+  const barRef = useRef(null);
+  // The "new version" notice sits above the phone bar, not under it.
+  useEnnieLift(barRef);
+  const top = ({ isActive }) =>
+    `-mb-px whitespace-nowrap border-b-2 px-3 py-3 text-sm font-semibold ${
+      isActive ? "border-j2s-purple text-j2s-purple" : "border-transparent text-j2s-ink/60 hover:text-j2s-ink"}`;
+  const bottom = ({ isActive }) =>
+    `flex flex-1 flex-col items-center justify-center py-2.5 text-xs font-semibold ${
+      isActive ? "text-j2s-purple" : "text-j2s-ink/55"}`;
+  return (
+    <>
+      <nav aria-label="Partner menu" className="mx-auto hidden max-w-6xl gap-1 px-2 sm:px-4 md:flex">
+        {PARTNER_NAV.map((n) => <NavLink key={n.to} to={n.to} end={n.end} className={top}>{n.label}</NavLink>)}
+      </nav>
+      <nav ref={barRef} aria-label="Partner menu"
+        className="fixed inset-x-0 bottom-0 z-40 flex border-t border-j2s-ink/10 bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
+        {PARTNER_NAV.map((n) => (
+          <NavLink key={n.to} to={n.to} end={n.end} className={bottom}>
+            {({ isActive }) => (
+              <>
+                <span aria-hidden="true" className={`mb-1 h-1 w-6 rounded-full ${isActive ? "bg-j2s-purple" : "bg-transparent"}`} />
+                {n.label}
+              </>
+            )}
+          </NavLink>
+        ))}
+      </nav>
+    </>
+  );
+}
+
+/** `nav`: show the partner menu (signed in, with at least one provider). */
+export function PartnerShell({ children, onSignOut, feedbackOrg, nav = false }) {
   return (
     <div className="brand-enrops-public min-h-screen bg-[#FBFBFB] font-poppins text-j2s-ink">
       <header className="border-b border-j2s-ink/10 bg-white">
@@ -33,14 +80,93 @@ export function PartnerShell({ children, onSignOut, feedbackOrg }) {
             </button>
           )}
         </div>
+        {nav && <PartnerNavBar />}
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      {/* Room under the content for the phone tab bar. */}
+      <main className={`mx-auto max-w-6xl px-4 py-8 sm:px-6 ${nav ? "pb-24 md:pb-8" : ""}`}>
         {children}
         <HostFooter />
         {feedbackOrg && <FeedbackWidget org={feedbackOrg} variant="inline" />}
       </main>
     </div>
   );
+}
+
+/**
+ * Every partner page's sign-in / loading / no-access states, then
+ * `children(memberships, user)` with the menu on. One place for them, so the
+ * five pages behave the same.
+ */
+export function PartnerPage({ children, loadingText = "Loading…" }) {
+  const { user, authLoading, signOut, memberships, error } = useMemberships();
+  // The visit log + usage capture (20261022b), on whichever page a partner
+  // lands (an email may open Flyers). Keyed on the partner ids, not the array,
+  // so a re-fetch does not log again; the database also folds repeats within
+  // 30 minutes into one visit.
+  const partnerIdsKey = (memberships ?? []).map((m) => m.partner_id).join(",");
+  useEffect(() => {
+    if (!partnerIdsKey) return;
+    for (const id of new Set(partnerIdsKey.split(","))) logPartnerPortalEvent(id, "portal_viewed");
+  }, [partnerIdsKey]);
+  if (authLoading) return <PartnerShell><p className="py-24 text-center text-j2s-ink/60">Loading…</p></PartnerShell>;
+  if (!user) return <PartnerShell><PartnerSignIn /></PartnerShell>;
+  if (memberships === null) return <PartnerShell onSignOut={signOut}><p className="py-24 text-center text-j2s-ink/60">{loadingText}</p></PartnerShell>;
+  if (memberships.length === 0) {
+    return <PartnerShell onSignOut={signOut}><NoAccess email={user.email} onSignOut={signOut} />{error && <p className="error-text mt-3">{error}</p>}</PartnerShell>;
+  }
+  return (
+    <PartnerShell nav onSignOut={signOut} feedbackOrg={{ id: memberships[0].organization_id }}>
+      {children(memberships, user)}
+    </PartnerShell>
+  );
+}
+
+/** The partner's name(s), above each page's heading. */
+export function partnerNamesOf(memberships) {
+  return [...new Set((memberships ?? []).map((m) => m.partner_name))].join(", ");
+}
+
+/** Several providers? Each gets a heading; one provider needs none. */
+export function ProviderHeading({ m, memberships }) {
+  if ((memberships ?? []).length < 2) return null;
+  return (
+    <h2 className="mt-8 text-xl font-bold text-j2s-ink">
+      {m.organization_name}
+      {memberships.filter((x) => x.organization_id === m.organization_id).length > 1 ? ` (${m.partner_name})` : ""}
+    </h2>
+  );
+}
+
+/**
+ * What this login may change for one partner row (20261119p): { can_edit, ... }.
+ * undefined while loading, null when it couldn't be read (nothing editable).
+ * `version` re-reads it (after a save).
+ */
+export function useRequirementsControl(partnerId, version = 0) {
+  const [control, setControl] = useState(undefined);
+  useEffect(() => {
+    setControl(undefined);
+    if (!partnerId) return undefined;
+    let cancelled = false;
+    getRequirementsControl(partnerId)
+      .then((c) => { if (!cancelled) setControl(c); })
+      .catch(() => { if (!cancelled) setControl(null); });
+    return () => { cancelled = true; };
+  }, [partnerId, version]);
+  return control;
+}
+
+/** Where a partner sets what it asks one provider for: Settings, at that provider. */
+export const settingsHref = (partnerId) => `/partner/settings#settings-${partnerId}`;
+
+/** After the page loads, bring the #anchor in the address into view. */
+export function useScrollToHash(ready) {
+  useEffect(() => {
+    if (!ready || typeof window === "undefined" || !window.location.hash) return;
+    const id = decodeURIComponent(window.location.hash.slice(1));
+    requestAnimationFrame(() => requestAnimationFrame(() =>
+      document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })));
+  }, [ready]);
 }
 
 // Spec v3: on every host page. Counsel to confirm the wording after Oct 23.

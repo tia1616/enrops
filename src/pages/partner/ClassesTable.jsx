@@ -15,6 +15,7 @@
 // database logs a partner's open in the same call.
 
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import DocumentStatusBadge from "../../components/DocumentStatusBadge.jsx";
 import { formatTermLabel } from "../../lib/terms.js";
 import {
@@ -47,7 +48,9 @@ const keyOf = (c) => `${c.kind}:${c.class_id}`;
 // `onMediaGaps(gaps)`: what the partner asked for that isn't on a class yet
 // ([{ item, count }], from mediaGaps), for the provider's To do list.
 // `onAskMarketing()`: the partner's page takes it to the Marketing asks.
-export default function ClassesTable({ partnerId, orgId, orgName, viewer = "partner", partnerName = "", canEdit = false, onCount, onMediaGaps, onAskMarketing, orgSlug = "", sharerName = "" }) {
+// `flyersHref`: the flyer board lives on its own page (the partner menu,
+// 2026-12-01); "See them" goes there and the board is not repeated here.
+export default function ClassesTable({ partnerId, orgId, orgName, viewer = "partner", partnerName = "", canEdit = false, onCount, onMediaGaps, onAskMarketing, orgSlug = "", sharerName = "", flyersHref = "" }) {
   const [classes, setClasses] = useState(null);
   // Marketing (20261123r): what the partner asks for, and the files on classes.
   const [asks, setAsks] = useState([]);
@@ -290,10 +293,14 @@ export default function ClassesTable({ partnerId, orgId, orgName, viewer = "part
           {gallery.length > 0 && (
             <>
               {" · "}
-              <button type="button" className="font-semibold text-j2s-purple hover:underline"
-                onClick={() => document.getElementById(`flyer-board-${partnerId}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
-                See them ↓
-              </button>
+              {flyersHref ? (
+                <Link to={flyersHref} className="font-semibold text-j2s-purple hover:underline">See them →</Link>
+              ) : (
+                <button type="button" className="font-semibold text-j2s-purple hover:underline"
+                  onClick={() => document.getElementById(`flyer-board-${partnerId}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+                  See them ↓
+                </button>
+              )}
             </>
           )}
         </p>
@@ -463,7 +470,7 @@ export default function ClassesTable({ partnerId, orgId, orgName, viewer = "part
       )}
       {/* The flyer board, below the classes so enrollment stays first on a
           phone (portal rule 1); "See them" at the top jumps here. */}
-      {gallery.length > 0 && (
+      {gallery.length > 0 && !flyersHref && (
         <div id={`flyer-board-${partnerId}`} className="scroll-mt-24 pb-4">
           <MarketingGallery groups={gallery} providerName={orgName} onAsk={viewer === "partner" ? onAskMarketing : undefined} />
         </div>

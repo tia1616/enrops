@@ -10,7 +10,8 @@
 // - The corner button rises above any bar pinned to the bottom of a page: such a
 //   bar calls useEnnieLift(ref) (marketing's question step and schedule review).
 // - Phone (<= PHONE_MAX wide): the chat fills the screen.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useEnnieLift, LIFT_VAR } from "../../lib/ennieLift.js";
 import ReactMarkdown from "react-markdown";
 import { supabase } from "../../lib/supabase";
 import Ennie from "../Ennie.jsx";
@@ -28,7 +29,6 @@ const RED = "#b42318";
 
 const PHONE_MAX = 560;
 const LAUNCHER_H = 48;
-const LIFT_VAR = "--ennie-lift";
 
 // Starters: each one is answered by a real guide section (connect-stripe,
 // refund, copy-to-term). Change them only alongside the guides.
@@ -38,23 +38,8 @@ const STARTERS = [
   "How do I copy my classes to next term?",
 ];
 
-// A page with a bar pinned to the bottom passes that bar's ref; the corner
-// button sits above it for as long as the bar is mounted.
-export function useEnnieLift(ref) {
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return undefined;
-    const root = document.documentElement;
-    const set = () => root.style.setProperty(LIFT_VAR, `${Math.ceil(el.getBoundingClientRect().height)}px`);
-    set();
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(set) : null;
-    ro?.observe(el);
-    return () => {
-      ro?.disconnect();
-      root.style.removeProperty(LIFT_VAR);
-    };
-  }, [ref]);
-}
+// A page with a bar pinned to the bottom passes that bar's ref (src/lib/ennieLift.js).
+export { useEnnieLift };
 
 function usePhone() {
   const query = `(max-width: ${PHONE_MAX}px)`;
