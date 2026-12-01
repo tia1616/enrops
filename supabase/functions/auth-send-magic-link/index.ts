@@ -140,7 +140,6 @@ serve(async (req: Request) => {
     let isOnboarding = context === 'onboarding';
     const isSignup = context === 'signup';
     const isPartner = context === 'partner';
-    const isCheckout = context === 'checkout';
 
     // PARTNER CONTEXT DECIDES EVERYTHING HERE, before any account is looked up
     // or created. It sends ONLY the partner email, ONLY to a partner contact
@@ -221,42 +220,6 @@ serve(async (req: Request) => {
         user = created.user;
         createdNewAccount = true;
         console.log(`Auto-created auth user for operator signup ${email}`);
-      } else if (isCheckout) {
-        // CHECKOUT CONFIRMS EVERY FAMILY'S EMAIL, new or returning (Jessica,
-        // 2026-12-01). Registration used to be anonymous, so a returning child
-        // got a fresh record every time (96 duplicates on prod) and nobody could
-        // safely "remember" a family: matching an anonymous form to a stored
-        // child would let anyone who knew a parent's email and child's name add
-        // a pickup person to that real child. Confirming the inbox first is what
-        // makes remembering safe - and doing it for EVERYONE is what keeps this
-        // reply from telling a stranger which addresses belong to families.
-        //
-        // So, like signup, this creates the login for a new address. Only the
-        // inbox owner can use the code that is sent, so an account made for a
-        // mistyped address is inert. on_auth_user_created_link_parent links an
-        // existing family record at creation, exactly as the family-on-file
-        // branch below relies on.
-        //
-        // Staging allowlist first: no login is created for a real family's
-        // address copied into staging.
-        if (!isEmailAllowed(email)) {
-          console.log('checkout code suppressed by staging email allowlist');
-          return json({ sent: true });
-        }
-        const { data: created, error: createErr } = await supabase.auth.admin.createUser({
-          email,
-          email_confirm: true,
-        });
-        if (created?.user) {
-          user = created.user;
-          console.log(`Auto-created auth user at checkout (org=${org_id ?? 'none'})`);
-        } else {
-          // A double-tap on "Send code" - the first request made the account.
-          user = await findUserByEmail(supabase, email);
-          if (!user) {
-            throw new Error(`Couldn't create auth user: ${createErr?.message ?? 'unknown error'}`);
-          }
-        }
       } else {
         // A FAMILY ON FILE WITH NO LOGIN YET. Same auto-create-on-first-sign-in
         // the instructor branch has, for the same reason: the address is on a
@@ -311,12 +274,6 @@ serve(async (req: Request) => {
     // Generate the magic link server-side
     const redirectTo = redirect_to || `${SUPABASE_URL}`;
     let signInUrl = redirectTo;
-    // The numeric code GoTrue mints alongside every magic link. Only the
-    // checkout email uses it: a link would open a NEW tab, and the cart lives
-    // in this tab's sessionStorage, so a family who tapped it would land
-    // signed in with an empty cart. The code is typed back into the page they
-    // are already on (supabase.auth.verifyOtp, type 'email').
-    let emailOtp = '';
 
     try {
       const { data: linkData, error: linkErr } = await supabase.auth.admin.generateLink({
@@ -326,7 +283,6 @@ serve(async (req: Request) => {
       });
       if (linkData?.properties?.action_link) {
         signInUrl = linkData.properties.action_link;
-        emailOtp = String(linkData.properties.email_otp ?? '');
         console.log(`Magic link generated for ${email}`);
       } else {
         console.warn('generateLink returned no action_link:', linkErr?.message);
@@ -354,18 +310,8 @@ serve(async (req: Request) => {
 
     // Contractor still mid-onboarding keeps the gentler onboarding copy so we
     // never say "view your schedule" before they have one.
-    let template: 'admin' | 'onboarding' | 'instructor' | 'parent' | 'signup' | 'partner' | 'checkout';
-    if (isCheckout) {
-      // Whatever else this person is (instructor, admin), at checkout they are
-      // a family mid-registration and need the CODE, not a dashboard link.
-      // The length is a per-project auth setting (staging issues 8 digits), so
-      // accept any all-digit code GoTrue hands back rather than assuming 6.
-      if (!/^\d{6,10}$/.test(emailOtp)) {
-        // Fail loudly rather than send an email with no usable code in it.
-        throw new Error('Could not create a sign-in code');
-      }
-      template = 'checkout';
-    } else if (isSignup) {
+    let template: 'admin' | 'onboarding' | 'instructor' | 'parent' | 'signup' | 'partner';
+    if (isSignup) {
       template = 'signup';
     } else if (isOnboarding) {
       template = 'onboarding';
@@ -421,7 +367,7 @@ serve(async (req: Request) => {
     const partnerBrandOrg = template === 'partner' && !org_id
       ? (partnerGrant?.provider_count === 1 ? partnerGrant.organization_id : null)
       : null;
-    const tenantBrand = (template === 'parent' || template === 'checkout' || template === 'instructor' || template === 'onboarding' || template === 'partner')
+    const tenantBrand = (template === 'parent' || template === 'instructor' || template === 'onboarding' || template === 'partner')
       ? await loadOrgBrand(supabase, org_id ?? partnerBrandOrg ?? instructorRow?.organization_id ?? null)
       : null;
     const partnerSeveralProviders = template === 'partner' && !org_id && (partnerGrant?.provider_count ?? 0) > 1;
@@ -434,8 +380,7 @@ serve(async (req: Request) => {
     const partnerNote = cleanPartnerNote(rawNote, partnerInvite);
 
     const subject =
-      template === 'checkout' ? `${emailOtp} is your ${tenantBrand?.org_name ?? 'enrops'} code`
-      : template === 'signup' ? 'Finish setting up your enrops page'
+      template === 'signup' ? 'Finish setting up your enrops page'
       : template === 'admin' ? 'Sign in to Enrops Admin'
       : template === 'onboarding' ? `Continue your ${tenantBrand?.org_name ?? 'enrops'} onboarding`
       : template === 'instructor' ? 'Sign in to view your schedule'
@@ -450,8 +395,7 @@ serve(async (req: Request) => {
       : `Sign in to ${tenantBrand?.org_name ?? 'enrops'}`;
 
     const html =
-      template === 'checkout' ? buildCheckoutCodeEmail(emailOtp, tenantBrand)
-      : template === 'signup' ? buildSignupEmail(signInUrl)
+      template === 'signup' ? buildSignupEmail(signInUrl)
       : template === 'admin' ? buildAdminEmail(firstName, signInUrl)
       : template === 'onboarding' ? buildOnboardingEmail(firstName, signInUrl, tenantBrand)
       : template === 'instructor' ? buildInstructorEmail(firstName, signInUrl, tenantBrand)
@@ -660,38 +604,6 @@ function buildInstructorEmail(firstName: string, signInUrl: string, brand: any):
 // Parent (family) sign-in email, tenant-branded. `brand` comes from loadOrgBrand
 // (the family's own org, or the enrops fallback — never J2S). Shows the org's
 // logo (or its name when no logo), its primary color, and its support/reply-to.
-// The code a family types back into the registration page. No link on purpose:
-// see emailOtp above. No first name either - at checkout we may not have one,
-// and "Hi there" adds nothing to a message whose whole job is the number.
-function buildCheckoutCodeEmail(code: string, brand: any): string {
-  const orgName = brand?.org_name || 'enrops';
-  const support = brand?.reply_to || 'jessica@enrops.com';
-  const accent = brand?.primary_color || '#5847C9';
-  const logoBlock = brand?.logo_url
-    ? `<img src="${escapeAttr(brand.logo_url)}" alt="${escapeHtml(orgName)}" style="max-height:44px;width:auto;display:inline-block;" />`
-    : `<div style="color:#fff;font-size:14px;font-weight:700;letter-spacing:1px;text-transform:uppercase;">${escapeHtml(orgName)}</div>`;
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"></head>
-<body style="margin:0;padding:0;background:#f5f3ff;font-family:'Poppins',Arial,sans-serif;">
-<div style="max-width:500px;margin:40px auto;background:#fff;border-radius:8px;overflow:hidden;">
-  <div style="background:${escapeAttr(accent)};padding:28px;text-align:center;">
-    ${logoBlock}
-  </div>
-  <div style="padding:28px;">
-    <p style="margin:0 0 16px;font-size:15px;color:#1A1530;line-height:1.6;">
-      Here's your code to keep registering with ${escapeHtml(orgName)}:
-    </p>
-    <div style="text-align:center;margin:24px 0;font-size:34px;font-weight:700;letter-spacing:8px;color:#1A1530;">
-      ${escapeHtml(code)}
-    </div>
-    <p style="margin:0 0 16px;font-size:15px;color:#1A1530;line-height:1.6;">
-      Type it into the registration page you have open. If you've registered with us before, your children's details will be ready for you.
-    </p>
-    <p style="margin:0;font-size:13px;color:#6b6880;">Didn't ask for this? You can ignore it. Questions? Reach us at <a href="mailto:${escapeAttr(support)}" style="color:${escapeAttr(accent)};">${escapeHtml(support)}</a></p>
-  </div>
-</div>
-</body></html>`;
-}
-
 function buildParentEmail(firstName: string, signInUrl: string, brand: any): string {
   const orgName = brand?.org_name || 'enrops';
   const support = brand?.reply_to || 'jessica@enrops.com';

@@ -1,11 +1,7 @@
 import React from 'react';
 import { GuardianSecondarySection } from './RegExtraFields.jsx';
 
-// signedInEmail: the email the family confirmed with a code on the first step.
-// It IS their email for this registration - create-registration uses the
-// session's email, never a typed one - so it is shown, not editable. Registering
-// with a different address means signing out and confirming that one.
-export default function StepParent({ parent, onUpdate, guardianConfig, signedInEmail = '', onSignOut = () => {} }) {
+export default function StepParent({ parent, onUpdate, guardianConfig }) {
   return (
     <div>
       <h1 className="font-titan text-3xl text-j2s-ink sm:text-4xl">
@@ -37,15 +33,16 @@ export default function StepParent({ parent, onUpdate, guardianConfig, signedInE
           />
         </div>
         <div data-reg-field="parent_email">
-          <label className="label-field">Email</label>
-          <p className="input-field bg-j2s-purple-soft/20 text-j2s-ink" aria-label="Your confirmed email">
-            {signedInEmail || parent.email}
-          </p>
+          <label className="label-field">Email *</label>
+          <input
+            type="email"
+            className="input-field"
+            value={parent.email}
+            onChange={(e) => onUpdate({ email: e.target.value.trim() })}
+            autoComplete="email"
+          />
           <p className="help-text">
-            Confirmed. We'll send your receipt and updates here.{' '}
-            <button type="button" className="font-semibold text-j2s-purple hover:underline" onClick={onSignOut}>
-              Use a different email
-            </button>
+            We'll send your receipt and updates here.
           </p>
         </div>
         <div data-reg-field="parent_phone">

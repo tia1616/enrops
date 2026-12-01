@@ -48,7 +48,7 @@ const goodStudent = {
   emergency_contact_name: 'Annabella Byron', emergency_contact_phone: '555-0100',
 };
 const step0 = (over = {}) => ({
-  step: 0, isLean: true, regFields: { std: {}, custom: [] }, conflicts: [], signedInEmail: 'anne@example.com',
+  step: 0, isLean: true, regFields: { std: {}, custom: [] }, conflicts: [],
   activeChild: { student: { ...goodStudent }, ...over.activeChild },
   ...over,
 });
@@ -255,15 +255,8 @@ blocked('a name on both lists blocks', step0({ conflicts: ['Pat Byron'] }), 'bot
 
 const goodParent = { first_name: 'Anne', last_name: 'Byron', email: 'anne@example.com', phone: '555-0111' };
 const step1 = (over = {}) => ({
-  step: 1, regFields: { std: {}, custom: [] }, activeChild: {}, parent: { ...goodParent }, signedInEmail: 'anne@example.com', ...over,
+  step: 1, regFields: { std: {}, custom: [] }, activeChild: {}, parent: { ...goodParent }, ...over,
 });
-
-// --- the confirmed email (2026-12-01): every registration starts with it ----
-blocked('step 0 blocks until the email is confirmed', step0({ signedInEmail: '' }), 'Confirm your email');
-focusOf('the unconfirmed email points at the code card', step0({ signedInEmail: null }), 'checkout_email');
-blocked('step 1 blocks without a confirmed email', step1({ signedInEmail: undefined }), 'Confirm your email');
-blocked('step 1 blocks an email other than the confirmed one', step1({ signedInEmail: 'other@example.com' }), 'Use the email you confirmed');
-clear('the confirmed email matches whatever its case', step1({ signedInEmail: 'Anne@Example.com ' }));
 
 clear('a complete parent advances', step1());
 blocked('missing parent first name', step1({ parent: { ...goodParent, first_name: '' } }), 'first name');

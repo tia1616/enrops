@@ -521,10 +521,7 @@ export default function StepPay({
           <span className="text-j2s-purple">✨</span>
           {/* "re-enrollment next term" assumes a school-year term. Wrong for a
               one-off workshop, and provider vocabulary either way. */}
-          {/* The family confirmed their email on the first step, so the account
-              already exists; the old "after payment we'll set up your account"
-              described a flow that is gone (2026-12-01). */}
-          Next time, sign in with your email and your children&rsquo;s details will be ready.
+          After payment, we&rsquo;ll set up your account so signing up again is one click.
         </p>
       </div>
 
