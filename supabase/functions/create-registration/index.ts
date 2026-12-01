@@ -22,7 +22,7 @@
 // @deno-types="https://esm.sh/v135/@supabase/supabase-js@2.39.0/dist/module/index.d.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.0';
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
-import { priceCart, validatePromo } from '../_shared/promoPricing.ts';
+import { priceCart, validatePromo, discountsAllowedFor } from '../_shared/promoPricing.ts';
 import { renderWaiverText } from '../_shared/waiverText.ts';
 import { isCampProgram } from '../_shared/campProgram.ts';
 import { sanitizeAttribution } from '../_shared/emailAttribution.ts';
@@ -667,11 +667,14 @@ serve(async (req) => {
     // Real prices for non-VIP programs, scoped to this org (reject a program that
     // isn't in this org so a client can't inject a foreign/fake price).
     const nonVipIds = [...new Set(flat.filter((f) => !f.is_vip).map((f) => f.program_id))];
-    const priceById = new Map<string, { id: string; price_cents: number; early_bird_price_cents: number | null; early_bird_deadline: string | null; sessions_total?: number; sessions_left?: number }>();
+    const priceById = new Map<string, { id: string; price_cents: number; early_bird_price_cents: number | null; early_bird_deadline: string | null; discounts_wait_through?: string | null; sessions_total?: number; sessions_left?: number }>();
     if (nonVipIds.length) {
       const { data: progRows, error: progErr } = await admin
         .from('programs')
-        .select('id, organization_id, price_cents, early_bird_price_cents, early_bird_deadline')
+        // discounts_wait_through (20261201a): a scheduled camp takes no sibling
+        // discount or code through that day. The column must exist on an
+        // environment before this function is deployed there.
+        .select('id, organization_id, price_cents, early_bird_price_cents, early_bird_deadline, discounts_wait_through')
         .in('id', nonVipIds);
       if (progErr) throw new Error(`price lookup: ${progErr.message}`);
       for (const pr of progRows || []) {
@@ -727,10 +730,20 @@ serve(async (req) => {
         admin.from('promo_redemptions').select('*', { count: 'exact', head: true }).eq('promo_code_id', codeId).eq('parent_id', parentId),
       ]);
       const preview = priceCart(toLineInputs(), { siblingPct, validatedPromo: null, timeZone: orgTimeZone });
+      // Only lines allowed a code count toward it (a scheduled camp on an early
+      // step is not). If none are, say so rather than accept a code worth $0.
+      const lineInputs = toLineInputs();
+      const allowedIdx = lineInputs
+        .map((li, i) => (li.is_vip || discountsAllowedFor(li.program, new Date(), orgTimeZone) ? i : -1))
+        .filter((i) => i >= 0);
+      if (codeRow && allowedIdx.length === 0) {
+        return json({ error: 'Codes start when early-bird pricing ends. Your early-bird price is already your discount.', promo_error: true }, 400);
+      }
       const v = validatePromo(codeRow, {
         orgId,
-        lineProgramIds: flat.map((f) => f.program_id),
-        afterSiblingSubtotalCents: preview.subtotal_cents - preview.sibling_total_cents,
+        lineProgramIds: allowedIdx.map((i) => flat[i].program_id),
+        afterSiblingSubtotalCents: allowedIdx.reduce(
+          (s, i) => s + preview.lines[i].base_cents - preview.lines[i].sibling_discount_cents, 0),
         totalRedemptions: totalRedemptions ?? 0,
         familyRedemptions: familyRedemptions ?? 0,
       });

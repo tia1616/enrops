@@ -18,6 +18,11 @@ export interface ProgramPricing {
   price_cents: number;
   early_bird_price_cents: number | null;
   early_bird_deadline: string | null; // 'YYYY-MM-DD'
+  // Set by a camp price schedule (migration 20261201a): "one discount per camp
+  // week". Through this day (the last day of the schedule's last earlier step,
+  // in the business's timezone) that step IS the discount, so no sibling
+  // discount and no code on this line. NULL = no such rule.
+  discounts_wait_through?: string | null; // 'YYYY-MM-DD'
   // A weekly class that has already started: its derived session count and how
   // many are on or after today (business timezone). Absent for camps, year
   // bundle legs and anything not yet started - those are never prorated.
@@ -145,6 +150,20 @@ export function basePriceForProgram(
   return proratedBaseCents(base, p.sessions_left, p.sessions_total);
 }
 
+// May this line take a sibling discount or a code? Only a camp on a price
+// schedule that says "discounts wait for full price" ever says no, and only
+// through the last day of its earlier steps - the same end-of-day rule as an
+// early-bird deadline. A date, not "is an early bird running", so it is exact at
+// midnight even before the nightly roll moves the camp onto its next step.
+// TWIN: src/lib/pricing.js discountsAllowedFor - the screen and the charge agree.
+export function discountsAllowedFor(
+  p: ProgramPricing,
+  now: Date = new Date(),
+  timeZone = 'UTC',
+): boolean {
+  return !isEarlyBirdActive(p.discounts_wait_through ?? null, now, timeZone);
+}
+
 export interface PromoValidation {
   valid: boolean;
   reason?: string;        // machine-ish reason for logs
@@ -215,24 +234,31 @@ export function priceCart(
   // Pass 1: base + sibling per line.
   const work = lines.map((l) => {
     const base = l.is_vip ? (l.vip_price_cents ?? 0) : basePriceForProgram(l.program, now, tz);
+    // A camp still on an earlier schedule step takes no sibling discount and no
+    // code (discountsAllowedFor). Year-bundle legs are never scheduled.
+    const allowed = l.is_vip ? true : discountsAllowedFor(l.program, now, tz);
     // Sibling applies to every additional child (child_index > 0), VIP included —
     // matches src/lib/pricing.js so the server total equals the review screen.
-    const sibling = l.child_index > 0 ? Math.round(base * (sibPct / 100)) : 0;
-    return { l, base, sibling, afterSibling: base - sibling, promo: 0 };
+    const sibling = allowed && l.child_index > 0 ? Math.round(base * (sibPct / 100)) : 0;
+    return { l, base, sibling, afterSibling: base - sibling, promo: 0, allowed };
   });
 
   const subtotal = work.reduce((s, w) => s + w.base, 0);
   const siblingTotal = work.reduce((s, w) => s + w.sibling, 0);
-  const afterSiblingSubtotal = subtotal - siblingTotal;
+  // A code is worked out on, and spread across, only the lines allowed one.
+  // With no scheduled camps in the cart this is the whole after-sibling
+  // subtotal, exactly as before.
+  const promoBase = work.reduce((s, w) => s + (w.allowed ? w.afterSibling : 0), 0);
 
   // Pass 2: allocate promo proportionally across after-sibling amounts.
   let promoTotal = 0;
-  if (opts.validatedPromo && afterSiblingSubtotal > 0) {
-    promoTotal = promoDiscountCents(opts.validatedPromo, afterSiblingSubtotal);
+  if (opts.validatedPromo && promoBase > 0) {
+    promoTotal = promoDiscountCents(opts.validatedPromo, promoBase);
     let allocated = 0;
-    let largestIdx = 0;
+    let largestIdx = work.findIndex((w) => w.allowed);
     work.forEach((w, i) => {
-      const share = Math.round(promoTotal * (w.afterSibling / afterSiblingSubtotal));
+      if (!w.allowed) return;
+      const share = Math.round(promoTotal * (w.afterSibling / promoBase));
       w.promo = share;
       allocated += share;
       if (w.afterSibling > work[largestIdx].afterSibling) largestIdx = i;

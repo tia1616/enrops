@@ -22,6 +22,8 @@ import { usePermissions } from "../../lib/permissions.js";
 import { useAdminNarrow } from "../../lib/adminViewport.js";
 import EnnieTip from "../../components/EnnieTip.jsx";
 import { skipReasonLabel } from "../../lib/earlyBird.js";
+import { isCampProgram } from "../../lib/programSchedule.js";
+import { scheduleStepsProblem, describeScheduleSteps } from "../../lib/priceSchedule.js";
 
 const PURPLE = "#1C004F";
 const BRIGHT = "#5847C9";
@@ -164,7 +166,11 @@ export default function Discounts() {
         // dry run answers -- otherwise the fallback rows and the real rows label
         // the same class two different ways half a second apart. The relation is
         // already read this way on the Programs calendar; no new grant.
-        supabase.from("programs").select("id, curriculum, term, price_cents, early_bird_price_cents, early_bird_deadline, program_locations(name)").eq("organization_id", org.id).order("term"),
+        // class_days/status/first_session_date/price_schedule_id: the camp price
+        // schedules section (which programs are camps, and which schedule each
+        // follows). A scheduled camp is left out of the term early-bird cards,
+        // the same way apply_term_early_bird leaves it out (20261201a).
+        supabase.from("programs").select("id, curriculum, term, price_cents, early_bird_price_cents, early_bird_deadline, class_days, status, first_session_date, price_schedule_id, program_locations(name)").eq("organization_id", org.id).order("term"),
         supabase.from("organizations").select("sibling_discount_pct").eq("id", org.id).single(),
       ]);
       if (cancelled) return;
@@ -428,7 +434,24 @@ export default function Discounts() {
           discounts and promo codes; term-wide early-bird pricing is gated out
           rather than shown as something they can set. Hidden, not disabled — a
           greyed-out control still reads as a feature you have. */}
-      {!isLean && <EarlyBirdSection programs={programs} offers={offers} onRun={runTermEarlyBird} />}
+      {!isLean && <EarlyBirdSection programs={programs.filter((p) => !p.price_schedule_id)} offers={offers} onRun={runTermEarlyBird} />}
+
+      {/* Camp price schedules: dated price steps for camps (Summer 2027 Camp
+          Model). Same later-tier gate as early bird, which it extends. */}
+      {!isLean && (
+        <CampPriceSchedules
+          org={org}
+          programs={programs}
+          narrow={narrow}
+          onSaved={async (message) => {
+            const { data } = await supabase.from("programs")
+              .select("id, curriculum, term, price_cents, early_bird_price_cents, early_bird_deadline, class_days, status, first_session_date, price_schedule_id, program_locations(name)")
+              .eq("organization_id", org.id).order("term");
+            if (data) setPrograms(data);
+            flash(message);
+          }}
+        />
+      )}
 
       {/* Promo codes */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
@@ -895,6 +918,250 @@ function Field({ label, children }) {
     <div style={{ marginBottom: 14 }}>
       <div style={{ fontSize: 12, fontWeight: 700, color: PURPLE, marginBottom: 5 }}>{label}</div>
       {children}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Camp price schedules (migration 20261201a; Summer 2027 Camp Model "Prices").
+// A named list of dated price steps - $250 through Feb 21, $265 through Apr 15,
+// then $275 - assigned to the camps it prices. The database moves each camp onto
+// the right step (programs_follow_price_schedule + the nightly roll), so checkout,
+// the catalog and emails read the price exactly as they always have. This screen
+// only writes the schedule and which camps follow it.
+// ---------------------------------------------------------------------------
+const blankStep = () => ({ dollars: "", ends_on: "" });
+const toCents = (d) => {
+  const n = Number(String(d).trim());
+  return String(d).trim() === "" || !Number.isFinite(n) ? NaN : Math.round(n * 100);
+};
+
+function CampPriceSchedules({ org, programs, narrow, onSaved }) {
+  const [schedules, setSchedules] = useState([]);
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [editing, setEditing] = useState(null); // null = closed; { id?, name, steps, full, wait, campIds:Set }
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+
+  async function load() {
+    const { data, error } = await supabase.from("price_schedules")
+      .select("id, name, steps, discounts_wait_for_full_price")
+      .eq("organization_id", org.id).order("name");
+    if (error) { setLoadError("Couldn't load your camp price schedules."); setLoaded(true); return; }
+    setSchedules(data ?? []);
+    setLoadError("");
+    setLoaded(true);
+  }
+  useEffect(() => { if (org?.id) load(); }, [org?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Camps a schedule can be given: not cancelled, plus any already on one (so a
+  // cancelled camp still on a schedule can be taken off it).
+  const camps = useMemo(
+    () => programs
+      .filter((p) => isCampProgram(p) && (p.status !== "cancelled" || p.price_schedule_id))
+      .sort((a, b) => String(a.first_session_date ?? "").localeCompare(String(b.first_session_date ?? ""))),
+    [programs],
+  );
+  const campsOn = (id) => programs.filter((p) => p.price_schedule_id === id);
+
+  function openNew() {
+    setFormError("");
+    setEditing({ id: null, name: "", steps: [blankStep(), blankStep()], full: "", wait: true, campIds: new Set() });
+  }
+  function openEdit(s) {
+    setFormError("");
+    const early = s.steps.slice(0, -1).map((st) => ({ dollars: centsToDollars(st.price_cents), ends_on: st.ends_on }));
+    setEditing({
+      id: s.id, name: s.name, steps: early,
+      full: centsToDollars(s.steps[s.steps.length - 1].price_cents),
+      wait: s.discounts_wait_for_full_price,
+      campIds: new Set(campsOn(s.id).map((p) => p.id)),
+    });
+  }
+
+  const draftSteps = editing
+    ? [
+        ...editing.steps.map((st) => ({ price_cents: toCents(st.dollars), ends_on: st.ends_on })),
+        { price_cents: toCents(editing.full), ends_on: null },
+      ]
+    : [];
+  const draftProblem = editing ? (editing.name.trim() ? scheduleStepsProblem(draftSteps) : "Give the schedule a name.") : null;
+
+  async function save() {
+    if (draftProblem) { setFormError(draftProblem); return; }
+    setSaving(true);
+    setFormError("");
+    const row = { name: editing.name.trim(), steps: draftSteps, discounts_wait_for_full_price: editing.wait };
+    let id = editing.id;
+    if (id) {
+      const { error } = await supabase.from("price_schedules").update(row).eq("id", id).eq("organization_id", org.id);
+      if (error) { setSaving(false); setFormError(error.code === "23505" ? "You already have a schedule with that name." : "Couldn't save the schedule."); return; }
+    } else {
+      const { data, error } = await supabase.from("price_schedules")
+        .insert({ ...row, organization_id: org.id }).select("id").single();
+      if (error) { setSaving(false); setFormError(error.code === "23505" ? "You already have a schedule with that name." : "Couldn't save the schedule."); return; }
+      id = data.id;
+    }
+    // Which camps follow it. Only rows whose answer changes are written; the
+    // database sets each one's price from the schedule as it is written.
+    const before = new Set(campsOn(id).map((p) => p.id));
+    const add = [...editing.campIds].filter((pid) => !before.has(pid));
+    const remove = [...before].filter((pid) => !editing.campIds.has(pid));
+    const results = await Promise.all([
+      add.length ? supabase.from("programs").update({ price_schedule_id: id }).in("id", add).eq("organization_id", org.id) : { error: null },
+      remove.length ? supabase.from("programs").update({ price_schedule_id: null }).in("id", remove).eq("organization_id", org.id).eq("price_schedule_id", id) : { error: null },
+    ]);
+    setSaving(false);
+    await load();
+    if (results.some((r) => r.error)) {
+      setFormError("The schedule saved, but some camps couldn't be changed. Check the list and save again.");
+      await onSaved("Schedule saved. Some camps didn't change.");
+      return;
+    }
+    setEditing(null);
+    await onSaved(editing.campIds.size === 1
+      ? "Schedule saved. 1 camp follows it."
+      : `Schedule saved. ${editing.campIds.size} camps follow it.`);
+  }
+
+  async function remove(s) {
+    if (campsOn(s.id).length) return;
+    if (!window.confirm(`Delete "${s.name}"? No camps use it.`)) return;
+    const { error } = await supabase.from("price_schedules").delete().eq("id", s.id).eq("organization_id", org.id);
+    if (error) { setLoadError("Couldn't delete that schedule. Take its camps off it first."); return; }
+    await load();
+    await onSaved("Schedule deleted.");
+  }
+
+  const lastEarlyDay = draftSteps.length > 1 ? draftSteps[draftSteps.length - 2].ends_on : null;
+
+  return (
+    <div style={{ marginBottom: 24 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4, gap: 12 }}>
+        <div style={{ fontSize: 18, fontWeight: 700, color: PURPLE }}>Camp price schedules</div>
+        {!editing && <button type="button" onClick={openNew} style={primaryBtn(false)}>+ New schedule</button>}
+      </div>
+      <p style={{ fontSize: 13, color: MUTED, margin: "0 0 12px" }}>
+        Prices that go up on dates you choose, for the camps you pick. Families pay
+        the price of the day they check out, and see when it goes up next.
+      </p>
+      {loadError && <div style={{ marginBottom: 12, color: "#991b1b", fontSize: 13 }}>{loadError}</div>}
+
+      {editing ? (
+        <div style={{ ...card, display: "grid", gap: 14 }}>
+          <div>
+            <label style={{ fontSize: 13, fontWeight: 600, color: INK }} htmlFor="ps-name">Name</label>
+            <input id="ps-name" style={input} value={editing.name} placeholder="Half-day summer 2027"
+              onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+          </div>
+
+          <div style={{ display: "grid", gap: 8 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: INK }}>Prices</div>
+            {editing.steps.map((st, i) => (
+              <div key={i} style={{ display: "grid", gridTemplateColumns: narrow ? "1fr 1fr auto" : "140px 200px auto", gap: 8, alignItems: "center" }}>
+                <input style={input} inputMode="decimal" aria-label={`Step ${i + 1} price in dollars`} placeholder="$ price"
+                  value={st.dollars}
+                  onChange={(e) => { const steps = editing.steps.slice(); steps[i] = { ...st, dollars: e.target.value.replace(/[^0-9.]/g, "") }; setEditing({ ...editing, steps }); }} />
+                <input style={input} type="date" aria-label={`Step ${i + 1} last day`} value={st.ends_on}
+                  onChange={(e) => { const steps = editing.steps.slice(); steps[i] = { ...st, ends_on: e.target.value }; setEditing({ ...editing, steps }); }} />
+                <button type="button" style={{ ...ghostBtn, padding: "8px 12px" }} aria-label={`Remove step ${i + 1}`}
+                  onClick={() => setEditing({ ...editing, steps: editing.steps.filter((_, j) => j !== i) })}>Remove</button>
+              </div>
+            ))}
+            <div style={{ display: "grid", gridTemplateColumns: narrow ? "1fr 1fr auto" : "140px 200px auto", gap: 8, alignItems: "center" }}>
+              <input style={input} inputMode="decimal" aria-label="Full price in dollars" placeholder="$ full price"
+                value={editing.full} onChange={(e) => setEditing({ ...editing, full: e.target.value.replace(/[^0-9.]/g, "") })} />
+              <span style={{ fontSize: 13, color: MUTED }}>{editing.steps.length ? "Full price, after that" : "One price, all season"}</span>
+            </div>
+            {editing.steps.length < 5 && (
+              <button type="button" style={{ ...ghostBtn, justifySelf: "start" }}
+                onClick={() => setEditing({ ...editing, steps: [...editing.steps, blankStep()] })}>+ Add an earlier price</button>
+            )}
+            {!draftProblem && <div style={{ fontSize: 13, color: INK }}>{describeScheduleSteps(draftSteps)}</div>}
+          </div>
+
+          {editing.steps.length > 0 && (
+            <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, color: INK }}>
+              <input type="checkbox" checked={editing.wait} onChange={(e) => setEditing({ ...editing, wait: e.target.checked })} style={{ marginTop: 2 }} />
+              <span>
+                One discount per camp week: the sibling discount and promo codes start at full price
+                {lastEarlyDay && /^\d{4}-\d{2}-\d{2}$/.test(lastEarlyDay) ? ` (after ${fmtDate(lastEarlyDay)})` : ""}.
+              </span>
+            </label>
+          )}
+
+          <div style={{ display: "grid", gap: 6 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: INK }}>Camps on this schedule ({editing.campIds.size})</div>
+            {camps.length === 0 ? (
+              <div style={{ fontSize: 13, color: MUTED }}>No camps yet. Add camps under Programs, then come back.</div>
+            ) : (
+              <div style={{ maxHeight: 280, overflowY: "auto", border: `1px solid ${RULE}`, borderRadius: 8, padding: "6px 10px" }}>
+                {camps.map((p) => {
+                  const onOther = p.price_schedule_id && p.price_schedule_id !== editing.id;
+                  const otherName = onOther ? schedules.find((s) => s.id === p.price_schedule_id)?.name : null;
+                  const startsBeforeFull = lastEarlyDay && p.first_session_date && p.first_session_date <= lastEarlyDay;
+                  return (
+                    <label key={p.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "5px 0", fontSize: 13, color: INK }}>
+                      <input type="checkbox" checked={editing.campIds.has(p.id)} style={{ marginTop: 2 }}
+                        onChange={(e) => {
+                          const next = new Set(editing.campIds);
+                          if (e.target.checked) next.add(p.id); else next.delete(p.id);
+                          setEditing({ ...editing, campIds: next });
+                        }} />
+                      <span>
+                        {p.program_locations?.name ? `${p.program_locations.name} · ` : ""}{p.curriculum}
+                        <span style={{ color: MUTED }}>
+                          {p.first_session_date ? ` · starts ${fmtDate(p.first_session_date)}` : ""}
+                          {p.status === "cancelled" ? " · cancelled" : ""}
+                          {onOther ? ` · now on ${otherName ?? "another schedule"} (checking it moves it here)` : ""}
+                        </span>
+                        {startsBeforeFull && editing.campIds.has(p.id) && (
+                          <span style={{ display: "block", color: "#92400e" }}>Starts before the full price, so it never reaches it.</span>
+                        )}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {formError && <div style={{ color: "#991b1b", fontSize: 13 }}>{formError}</div>}
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" onClick={save} disabled={saving} style={primaryBtn(saving)}>{saving ? "Saving…" : "Save schedule"}</button>
+            <button type="button" onClick={() => setEditing(null)} disabled={saving} style={ghostBtn}>Cancel</button>
+          </div>
+        </div>
+      ) : !loaded ? (
+        <div style={{ fontSize: 13, color: MUTED }}>Loading…</div>
+      ) : schedules.length === 0 ? (
+        <div style={{ padding: 20, background: PANEL, border: `1px dashed ${RULE}`, borderRadius: 12, color: MUTED, fontSize: 14 }}>
+          No camp price schedules yet. Make one, like $250 through Feb 21, $265 through Apr 15, then $275, and pick the camps it prices.
+        </div>
+      ) : (
+        <div style={{ background: PANEL, border: `1px solid ${RULE}`, borderRadius: 12, overflow: "hidden" }}>
+          {schedules.map((s, i) => {
+            const n = campsOn(s.id).length;
+            return (
+              <div key={s.id} style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "1fr auto", gap: 8, alignItems: "center", padding: "12px 16px", borderTop: i ? `1px solid ${RULE}` : "none" }}>
+                <div>
+                  <div style={{ fontSize: 15, fontWeight: 700, color: INK }}>{s.name}</div>
+                  <div style={{ fontSize: 13, color: INK }}>{describeScheduleSteps(s.steps)}</div>
+                  <div style={{ fontSize: 12, color: MUTED }}>
+                    {n === 0 ? "No camps yet" : `${n} camp${n === 1 ? "" : "s"}`}
+                    {s.steps.length > 1 && s.discounts_wait_for_full_price ? " · sibling discount and codes at full price only" : ""}
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button type="button" style={ghostBtn} onClick={() => openEdit(s)}>Edit</button>
+                  {n === 0 && <button type="button" style={ghostBtn} onClick={() => remove(s)}>Delete</button>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

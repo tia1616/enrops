@@ -811,6 +811,7 @@ export default function ProgramsCalendar() {
             early_release_start_time, early_release_end_time,
             max_capacity, status, term, instructor_name, price_cents,
             price_tier, early_bird_price_cents, early_bird_deadline, early_bird_opt_out,
+            price_schedule_id,
             short_description,
             grade_min, grade_max, age_min, age_max, age_format,
             runs_own_registration, external_registration_url, list_in_public_catalog,
@@ -2620,7 +2621,13 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
             ageMin: draft.age_min, ageMax: draft.age_max,
           })
           : {}),
-        price_cents: draft.price_cents === "" || draft.price_cents === null ? null : Number(draft.price_cents),
+        // A camp on a price schedule (20261201a): the schedule owns its price and
+        // early bird, so this panel writes neither. The database would replace
+        // them anyway (programs_follow_price_schedule); not sending them keeps
+        // the save honest about what it changed.
+        ...(program.price_schedule_id ? {} : {
+          price_cents: draft.price_cents === "" || draft.price_cents === null ? null : Number(draft.price_cents),
+        }),
         ...(isLean ? {} : { price_tier: draft.price_tier || "standard" }),
         // Spread, not assigned, and only when the operator moved the switch.
         // earlyBirdPatch ALSO returns null for "leave the stored early bird
@@ -2628,7 +2635,7 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
         // carry different discounts so there is no single price to write. Writing
         // nulls in any of those would strip a discount families may already be
         // registering under.
-        ...(isLean || !earlyBirdTouched
+        ...(isLean || !earlyBirdTouched || program.price_schedule_id
           ? {}
           : earlyBirdPatch(earlyBirdPreview, earlyBirdOn, new Date(), panelOrg?.timezone || "UTC") ?? {}),
         program_location_id: draft.program_location_id || null,
@@ -3135,6 +3142,18 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
             />
           </ExpandField>
         )}
+        {program.price_schedule_id ? (
+          <ExpandField label="Price">
+            <div style={{ fontSize: 13, color: "#1a1a1a", lineHeight: 1.45, textTransform: "none", letterSpacing: "normal", fontWeight: 500 }}>
+              {program.early_bird_price_cents != null && program.early_bird_deadline
+                ? `$${(program.early_bird_price_cents / 100).toFixed(0)} through ${formatFirstSessionDate(program.early_bird_deadline)}, then $${(program.price_cents / 100).toFixed(0)}`
+                : `$${((program.price_cents ?? 0) / 100).toFixed(0)}`}
+              <div style={{ fontSize: 12, color: "#6b6b6b" }}>
+                Set by a camp price schedule. Change it in Money, Discounts.
+              </div>
+            </div>
+          </ExpandField>
+        ) : (
         <ExpandField label="Price ($)">
           <input
             type="number" min="0" step="1"
@@ -3152,6 +3171,7 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
             style={{ fontSize: 12.5 }}
           />
         </ExpandField>
+        )}
         {/* Which pricing-sheet row this class sits on. Next to the price because
             that is what it decides, and asked only of organisations that run
             term-wide early-bird pricing -- the tier names are after-school
@@ -3317,7 +3337,7 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
           lines. Also deliberately NOT inside an ExpandField -- its switch is a
           real checkbox, and a bare <label> wrapper would forward every click on
           the caption to it, flipping a price the operator was only reading. */}
-      {!isLean && (
+      {!isLean && !program.price_schedule_id && (
         <div style={{ marginTop: 12 }}>
           <EarlyBirdRow
             preview={earlyBirdPreview}

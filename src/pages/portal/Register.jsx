@@ -2,7 +2,7 @@ import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams, useOutletContext } from 'react-router-dom';
 import { supabase, API_BASE } from '../../lib/supabase.js';
 import { advanceProblem } from '../../lib/registerAdvance.js';
-import { VIP_PRICE_PER_TERM_CENTS, INSTALLMENT_MIN_CENTS } from '../../lib/pricing.js';
+import { VIP_PRICE_PER_TERM_CENTS, INSTALLMENT_MIN_CENTS, discountsAllowedFor } from '../../lib/pricing.js';
 import { schoolYearTermsForFall } from '../../lib/terms.js';
 import { spreadCreditAcrossLines } from '../../lib/creditSpread.js';
 import { isCampProgram } from '../../lib/programSchedule.js';
@@ -1103,7 +1103,15 @@ export default function Register() {
                   .eq('code', code.trim().toUpperCase())
                   .eq('active', true)
                   .maybeSingle();
-                if (data) {
+                // Same rule and words as create-registration: a camp still on an
+                // early schedule step takes no code, so a cart of only those
+                // would accept a code worth $0. Say why instead.
+                const anyAllowed = cart.children.some((c) => c.items.some((it) =>
+                  it.isVip || discountsAllowedFor(it.program, new Date(), cart.timezone || 'UTC')));
+                if (data && !anyAllowed) {
+                  setPromo(null);
+                  setPromoError('Codes start when early-bird pricing ends. Your early-bird price is already your discount.');
+                } else if (data) {
                   setPromo({
                     code: data.code,
                     discount_type: data.discount_type,

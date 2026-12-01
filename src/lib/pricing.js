@@ -267,6 +267,15 @@ function unproratedBaseForItem(program, today, timeZone) {
   };
 }
 
+// May this line take a sibling discount or a code? Only a camp on a price
+// schedule that says "discounts wait for full price" (migration 20261201a) ever
+// says no: through programs.discounts_wait_through, the last day of its earlier
+// steps, its step price IS the discount ("one discount per camp week"). TWIN of
+// discountsAllowedFor in supabase/functions/_shared/promoPricing.ts (the charge).
+export function discountsAllowedFor(program, today = new Date(), timeZone = 'UTC') {
+  return !isEarlyBirdActive(program?.discounts_wait_through ?? null, today, timeZone);
+}
+
 export function calculateCart(cart) {
   const lines = [];
   let subtotal_cents = 0;
@@ -301,8 +310,11 @@ export function calculateCart(cart) {
         // UTC — the behaviour this had before — rather than guessing a zone.
         timeZone: cart.timezone || 'UTC',
       });
+      const discounts_allowed = item.isVip
+        ? true
+        : discountsAllowedFor(item.program, new Date(), cart.timezone || 'UTC');
       const sibling_cents =
-        isSibling
+        isSibling && discounts_allowed
           ? Math.round(base_cents * (sibPct / 100))
           : 0;
       const subtotal = base_cents - sibling_cents;
@@ -369,6 +381,7 @@ export function calculateCart(cart) {
           subtotal_cents: subtotal,
           is_legacy,
           is_vip,
+          discounts_allowed,
         });
 
         subtotal_cents += base_cents;
@@ -378,16 +391,20 @@ export function calculateCart(cart) {
   });
 
   const after_sibling = subtotal_cents - sibling_total_cents;
+  // A code is worked out on, and spread across, only the lines allowed one
+  // (discountsAllowedFor). With no scheduled camp in the cart this is
+  // after_sibling, exactly as before. Same as priceCart's promoBase.
+  const promo_base = lines.reduce((s, l) => s + (l.discounts_allowed ? l.subtotal_cents : 0), 0);
   let promo_discount_cents = 0;
   if (cart.promo) {
     if (cart.promo.discount_type === 'percent') {
       promo_discount_cents = Math.round(
-        after_sibling * (Number(cart.promo.discount_value) / 100),
+        promo_base * (Number(cart.promo.discount_value) / 100),
       );
     } else if (cart.promo.discount_type === 'fixed') {
       promo_discount_cents = Math.round(Number(cart.promo.discount_value) * 100);
     }
-    promo_discount_cents = Math.min(promo_discount_cents, after_sibling);
+    promo_discount_cents = Math.min(promo_discount_cents, promo_base);
   }
 
   const total_cents = Math.max(0, after_sibling - promo_discount_cents);
@@ -396,11 +413,12 @@ export function calculateCart(cart) {
   // amount, remainder on the largest) so per-line NET amounts sum EXACTLY to
   // total_cents. Mirrors the server engine (promoPricing.ts) so the installment
   // breakdown on the review screen matches the discounted total and the charge.
-  if (promo_discount_cents > 0 && after_sibling > 0) {
+  if (promo_discount_cents > 0 && promo_base > 0) {
     let allocated = 0;
-    let largestIdx = 0;
+    let largestIdx = lines.findIndex((l) => l.discounts_allowed);
     lines.forEach((l, i) => {
-      const share = Math.round(promo_discount_cents * (l.subtotal_cents / after_sibling));
+      if (!l.discounts_allowed) return;
+      const share = Math.round(promo_discount_cents * (l.subtotal_cents / promo_base));
       l.promo_discount_cents = share;
       allocated += share;
       if (l.subtotal_cents > lines[largestIdx].subtotal_cents) largestIdx = i;
