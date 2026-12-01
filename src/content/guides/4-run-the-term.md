@@ -82,12 +82,14 @@ Two weeks out, make sure families know what's coming and your school knows who's
 **Goal:** your school or park looks things up themselves (enrollment, rosters, your insurance, flyers) instead of emailing you for each one.
 
 **What they see when they sign in**
-- **Classes:** each class at their sites with enrollment as it happens, the roster with how each child goes home, and the session dates.
-- **Flyers, social graphics and images:** everything you've added, ready to view, share or download.
-- **A Message button** at the top of your page, so they can write to you from enrops (see **Message a school partner**).
-- **A share button on each open class**, so they can send families straight to sign-up. Those sign-ups show as coming from that partner.
-- **Safety record:** your documents with the date each is good through, and your instructors' checks at their sites.
-- **Emails sent:** every email enrops has sent them.
+A menu with five places (across the top on a computer, along the bottom on a phone):
+- **Home:** classes running, upcoming and children enrolled, anything that needs their attention (a document missing or expired, a flyer that's late), and a **Message** button for each provider (see **Message a school partner**).
+- **Classes:** each class at their sites with enrollment as it happens, the roster with how each child goes home, and the session dates. Each open class has a share button, so they can send families straight to sign-up. Those sign-ups show as coming from that partner.
+- **Flyers:** every flyer, social graphic and image you've added, ready to view, share or download, and what's still to come.
+- **Safety:** your documents with the date each is good through, and your instructors' checks at their sites.
+- **Settings:** what they require from you, and the flyers they ask for, with their logo.
+
+Tapping your name opens your page with them: **Classes**, **Safety record** and **Emails sent** (every email enrops has sent them).
 
 **Steps**
 1. **Partner portal** in the menu, then open the partner. If they aren't in the list, pick them under **Set up another partner**. Not there either? Add them in **Locations** first.
@@ -135,7 +137,7 @@ Two weeks out, make sure families know what's coming and your school knows who's
 **How it works**
 1. The partner ticks what they want for each class: a flyer, a social graphic, or an **Image (no text)**. For each one they pick the file types, whether it must include their logo, **When you need it** (for example **4 weeks before each class starts**) and a note in their own words. You get an email, and it shows in the box at the top of their page.
 2. On their page, **Classes** shows what they ask for under **Flyers they ask for**. On each class, tap **Upload** next to the item. To use one file on several classes, tick them and tap **Add to N classes**.
-3. The partner gets an email that it's ready, and it shows on their **Flyers & graphics** board.
+3. The partner gets an email that it's ready, and it shows on their **Flyers** page.
 
 **Due dates**
 - Each class gets its own due date: its start date minus the weeks the partner picked. It shows on the class as **Not added yet, due** and the date, or **needed now** once that date has come.
