@@ -18,6 +18,10 @@
 //                                   before a district closure, to the affected
 //                                   afterschool families AND assigned instructor)
 //
+//   - notify_camps_open            (interest_camps_open — website "Get Notified"
+//                                   signups told about open camps matching the
+//                                   interests they ticked; see notifyCampsAudience.ts)
+//
 //   - partner_roster            (partner_roster — SPECIAL: invokes
 //                                   email-program-roster via system-auth for
 //                                   each qualifying afterschool program, 7 days
@@ -87,6 +91,14 @@ import {
   installmentReminderRecipients, installmentLabel, REMINDER_DAYS_AHEAD, type ReminderRow,
 } from "./installmentReminderAudience.ts";
 import { addDaysUtc, formatRetryDate } from "../_shared/declineRetry.ts";
+import { programScheduleLabel } from "../_shared/campProgram.ts";
+import {
+  WEBSITE_NOTIFY_TAG, audienceLabelDeno, campKind, campKindsPhrase, familyDue, isNotifySignup,
+  laterIso, minDaysBetweenFrom, notifyContextKey, pickCamps, seasonMonthsFrom, startsBeforeNextSlot,
+  wantsFromTags,
+  type CampKind, type ClassifiedCamp,
+} from "./notifyCampsAudience.ts";
+import { basePriceForProgram } from "../_shared/promoPricing.ts";
 
 // Templates that are ON unless a provider switches them off (see
 // ensure_default_on_automation, 20261012a). src/lib/entitlements.js
@@ -313,6 +325,30 @@ interface AudienceEntry {
   // installmentReminderAudience.ts.
   charge_date?: string;
   installment_label?: string;
+  // ── interest_camps_open only ──
+  // drives {{camp_kinds}} ("spring break camps") and {{camp_list_block}}.
+  camp_kinds?: string;
+  camp_list?: NotifyCampLine[];
+  // The camps this email announces. sendOne records them in
+  // notify_program_announcements after a successful send, so a later run never
+  // repeats them. The context_key is a hash of this same set, which is what stops
+  // a failed record from becoming a second email (see the stamp in sendOne).
+  notify_program_ids?: string[];
+}
+
+// One camp line in the "Camps you asked about" email. Plain strings, escaped
+// when the block is built.
+interface NotifyCampLine {
+  name: string;
+  description: string; // programs.short_description, the provider's own pitch
+  ages: string;        // "Ages 6–10" / "Grades K–5" or ""
+  location: string;
+  when: string;   // "Mon-Fri, March 22-26"
+  time: string;   // "9:00 AM – 12:00 PM" or ""
+  // "Early bird pricing ends Sunday, February 21" - only when early-bird is the
+  // price checkout would charge TODAY (basePriceForProgram, the charge rule).
+  early_bird: string;
+  url: string;    // the camp's catalog deep link
 }
 
 // Tailored instructor copy for no_school_day. Parents get the operator-editable
@@ -619,6 +655,9 @@ async function runAutomation(
       break;
     case "installment_reminder":
       audience = await resolveInstallmentReminderAudience(supabase, a);
+      break;
+    case "notify_camps_open":
+      audience = await resolveNotifyCampsAudience(supabase, a);
       break;
     case "event_registration_confirmed":
       // Handled by stripe-webhook (registration table → confirmation email).
@@ -983,6 +1022,33 @@ async function sendOne(
       console.error(`[lifecycle-automations-cron] review_asks ${col} stamp failed for ${entry.review_ask_ids.join(",")}:`, askErr);
     }
   }
+  // "Camps you asked about": record which camps this family has now been told
+  // about, so the next run leaves them out. Same shape as the review-ask stamp
+  // above: the SEND LEDGER is what stops a duplicate (this email's context_key
+  // is a hash of exactly this set of camps, so an identical set next run is
+  // already 'sent'), and this record is what lets a LATER, different set leave
+  // these camps out. A failure here is logged loudly; its worst case is that a
+  // later email repeats these camps alongside new ones, never a second copy of
+  // this one. DO NOTHING on conflict: INSERT is the only verb granted.
+  if (send.ok && entry.notify_program_ids?.length) {
+    const email = entry.parent_email.trim().toLowerCase();
+    const { error: annErr } = await supabase
+      .from("notify_program_announcements")
+      .upsert(
+        entry.notify_program_ids.map((programId) => ({
+          organization_id: a.organization_id,
+          email,
+          program_id: programId,
+          automation_id: a.id,
+          context_key: entry.context_key,
+          announced_at: nowIso,
+        })),
+        { onConflict: "organization_id,email,program_id", ignoreDuplicates: true },
+      );
+    if (annErr) {
+      console.error(`[lifecycle-automations-cron] notify_program_announcements stamp failed for ${entry.context_key}:`, annErr);
+    }
+  }
   return status;
 }
 
@@ -1158,6 +1224,13 @@ async function renderLifecycleEmail(supabase: SupabaseClient, input: RenderInput
     // installment_reminder sample, so a test send reads like the real thing.
     charge_date: "Friday, November 6",
     installment_label: "second",
+    // interest_camps_open sample. The links are the org's REAL catalog, so a test
+    // send's buttons land somewhere that works.
+    camp_kinds: "spring break camps",
+    camp_list: [
+      { name: "Mini Robotics Camp", description: "Kids build and code their own robots, then show them off on the last day.", ages: "Ages 6–10", location: "Beaverton STEAM Hub", when: "Mon-Fri, March 22-26", time: "9:00 AM – 12:00 PM", early_bird: "Early bird pricing ends Sunday, February 21", url: `${PUBLIC_SITE_URL}/${org.slug}` },
+      { name: "Game Design Camp", description: "Campers design and code a video game of their own. No experience needed.", ages: "Ages 7–12", location: "Beaverton STEAM Hub", when: "Mon-Fri, March 22-26", time: "1:00 PM – 4:00 PM", early_bird: "", url: `${PUBLIC_SITE_URL}/${org.slug}` },
+    ],
     // Review ask: a test/preview goes STRAIGHT to the org's Google review page
     // (no ask row exists to track, and a test click must not count as a family's).
     review_link_url: org.google_review_url ?? "",
@@ -2183,6 +2256,235 @@ async function resolveInstallmentReminderAudience(
     charge_date: formatRetryDate(rec.charge_date),
     installment_label: installmentLabel(rec.installment_number),
   }));
+}
+
+// ─── Camps you asked about (interest_camps_open) ────────────────────────────
+// Contact-based like welcome_contact: the audience is marketing_recipients
+// tagged 'website-notify' (website-lead-intake), because these families asked
+// to hear from us and have usually bought nothing. Each family gets ONE email
+// per run listing every open, upcoming camp that matches an interest they
+// ticked, minus camps they were already told about (notify_program_announcements),
+// camps they are already registered for, and camps that are full (told about
+// later if a seat frees up). The matching rule is
+// notifyCampsAudience.ts.
+//
+// NOT forward-only, on purpose, and unlike welcome_contact/review_request: a
+// family who signs up today for spring break wants to hear about the spring
+// break camps published LAST week. The bound on that is the interest itself
+// (only camps they asked about), the open + upcoming filter, and one email per
+// family per set of camps.
+//
+// PROMOTIONAL: filters marketing_suppressions (fail-closed) and carries the
+// unsubscribe link. Partner-run camps are never offered (isPartnerRun): the
+// partner owns that registration. Every read FAILS CLOSED (throws, nothing sent),
+// because each one that came back empty would widen what we send: no
+// announcements = repeat every camp, no registrations = offer a family the camp
+// they already booked, no suppressions = mail someone who unsubscribed.
+async function resolveNotifyCampsAudience(
+  supabase: SupabaseClient,
+  a: AutomationRow,
+): Promise<AudienceEntry[]> {
+  const orgId = a.organization_id;
+  const today = orgToday(a.org.timezone, new Date());
+  const months = seasonMonthsFrom(a.timing_override);
+
+  // deno-lint-ignore no-explicit-any
+  async function paged(build: () => any): Promise<any[]> {
+    // deno-lint-ignore no-explicit-any
+    const rows: any[] = [];
+    for (let from = 0; ; from += PAGE_SIZE) {
+      const { data, error } = await build().order("id", { ascending: true }).range(from, from + PAGE_SIZE - 1);
+      if (error) throw error;
+      rows.push(...(data ?? []));
+      if (!data || data.length < PAGE_SIZE) break;
+    }
+    return rows;
+  }
+
+  // 1. Open camps that have not started yet. Status 'open' is what the public
+  // catalog shows (a draft is invisible there); a camp's link works the moment
+  // it is open, whatever term is on sale (ShareProgram.jsx). class_days NOT NULL
+  // is only a pre-narrow - campKind (isCampProgram) decides, because '{}' is a class.
+  const progRows = await paged(() => supabase
+    .from("programs")
+    .select("id, curriculum, short_description, class_days, day_of_week, first_session_date, end_date, start_time, end_time, runs_own_registration, age_format, age_min, age_max, grade_min, grade_max, price_cents, early_bird_price_cents, early_bird_deadline, program_locations ( name )")
+    .eq("organization_id", orgId)
+    .eq("status", "open")
+    .not("class_days", "is", null)
+    .gt("first_session_date", today));
+  const camps: ClassifiedCamp[] = [];
+  // deno-lint-ignore no-explicit-any
+  const campById = new Map<string, any>();
+  for (const p of progRows) {
+    if (isPartnerRun(p)) continue;
+    const kind = campKind(p, months);
+    if (!kind) continue;
+    camps.push({ id: p.id, kind, startsOn: p.first_session_date });
+    campById.set(p.id, p);
+  }
+  if (camps.length === 0) return [];
+
+  // A FULL camp is not "open now", and "sign up soon" would land the family on a
+  // waitlist. program_seat_counts is the canonical seat rule (the one checkout
+  // enforces; service_role only). FAILS CLOSED: an unread count would announce
+  // full camps, so it throws and nothing is sent this run. A full camp is NOT
+  // recorded as told, so if a seat frees up it is announced on a later run.
+  const fullIds = new Set<string>();
+  {
+    const ids = camps.map((c) => c.id);
+    for (let i = 0; i < ids.length; i += 50) {
+      const { data: seats, error: seatErr } = await supabase.rpc("program_seat_counts", { p_program_ids: ids.slice(i, i + 50) });
+      if (seatErr) throw seatErr;
+      for (const s of (seats ?? []) as Array<{ program_id: string; is_full: boolean | null }>) {
+        if (s.is_full === true) fullIds.add(s.program_id);
+      }
+    }
+  }
+  for (let i = camps.length - 1; i >= 0; i--) {
+    if (fullIds.has(camps[i].id)) camps.splice(i, 1);
+  }
+  if (camps.length === 0) return [];
+
+  // 2. Website "Get Notified" signups with at least one camp interest.
+  const contacts = (await paged(() => supabase
+    .from("marketing_recipients")
+    .select("id, email, parent_name, tags")
+    .eq("organization_id", orgId)
+    .contains("tags", [WEBSITE_NOTIFY_TAG])))
+    .filter((r) => r.email && isNotifySignup(r.tags) && wantsFromTags(r.tags).length > 0);
+  if (contacts.length === 0) return [];
+
+  // 3. Suppressions, what each family was already told, what they booked.
+  const suppressed = new Set(
+    (await paged(() => supabase.from("marketing_suppressions").select("id, email").eq("organization_id", orgId)))
+      .map((s) => String(s.email ?? "").trim().toLowerCase()),
+  );
+  const told = new Map<string, Set<string>>();
+  const lastSent = new Map<string, string>(); // newest announced_at per address (weekly cap)
+  for (const r of await paged(() => supabase
+    .from("notify_program_announcements")
+    .select("id, email, program_id, announced_at")
+    .eq("organization_id", orgId))) {
+    const k = String(r.email);
+    if (!told.has(k)) told.set(k, new Set());
+    told.get(k)!.add(r.program_id);
+    const prev = lastSent.get(k);
+    const newer = laterIso(prev, r.announced_at);
+    if (newer) lastSent.set(k, newer);
+  }
+  // The SEND LEDGER is the second source for "last emailed": the announcements
+  // stamp above is written after the send and is allowed to fail, and a cap that
+  // trusted it alone would let a failed stamp turn into a second email inside the
+  // week. Only this automation's sent rows count.
+  for (const r of await paged(() => supabase
+    .from("automation_run_recipients")
+    .select("id, email, sent_at")
+    .eq("organization_id", orgId)
+    .eq("automation_id", a.id)
+    .eq("status", "sent"))) {
+    const k = String(r.email ?? "").trim().toLowerCase();
+    if (!k) continue;
+    const newer = laterIso(lastSent.get(k), r.sent_at);
+    if (newer) lastSent.set(k, newer);
+  }
+  const minDays = minDaysBetweenFrom(a.timing_override);
+  const now = new Date();
+  const booked = new Map<string, Set<string>>();
+  const campIds = camps.map((c) => c.id);
+  // Chunked at 50 like every other id-list read in this file: a long .in()
+  // overflows the request line and dies before PostgREST.
+  for (let i = 0; i < campIds.length; i += 50) {
+    const chunk = campIds.slice(i, i + 50);
+    for (const r of await paged(() => supabase
+      .from("registrations")
+      .select("id, program_id, parents!inner ( email )")
+      .eq("organization_id", orgId)
+      .eq("status", "confirmed")
+      .in("program_id", chunk))) {
+      const email = String(r.parents?.email ?? "").trim().toLowerCase();
+      if (!email) continue;
+      if (!booked.has(email)) booked.set(email, new Set());
+      booked.get(email)!.add(r.program_id);
+    }
+  }
+
+  // 4. One entry per family (one address, however many contact rows it has).
+  const catalogBase = `${PUBLIC_SITE_URL}/${a.org.slug}`;
+  const byEmail = new Map<string, { names: (string | null)[]; tags: string[] }>();
+  for (const c of contacts) {
+    const email = String(c.email).trim().toLowerCase();
+    if (suppressed.has(email)) continue;
+    const prev = byEmail.get(email) ?? { names: [], tags: [] };
+    prev.names.push(firstNameFromFull(c.parent_name));
+    prev.tags.push(...(c.tags as string[]));
+    byEmail.set(email, prev);
+  }
+
+  const entries: AudienceEntry[] = [];
+  for (const [email, fam] of byEmail) {
+    const picked = pickCamps({
+      wants: wantsFromTags(fam.tags),
+      camps,
+      alreadyTold: told.get(email) ?? new Set(),
+      alreadyBooked: booked.get(email) ?? new Set(),
+    });
+    if (picked.length === 0) continue;
+    // At most one email per family per week (familyDue). Camps published in
+    // between are not lost: they are not recorded as told, so they ride in the
+    // next email - UNLESS one starts before that next email would go, in which
+    // case waiting would mean never announcing it (startsBeforeNextSlot).
+    const last = lastSent.get(email);
+    if (!familyDue(last, now, minDays) && !startsBeforeNextSlot(picked, last, minDays, a.org.timezone)) continue;
+    const ids = picked.map((c) => c.id);
+    entries.push({
+      context_key: await notifyContextKey(email, ids),
+      parent_id: null,
+      parent_email: email,
+      parent_first_name: fam.names.find((n) => n) ?? null,
+      child_first_name: null,
+      program_name: "",
+      program_start_date: "",
+      program_end_date: "",
+      location_name: "",
+      abandoned_resume_url: "",
+      age_turning: "",
+      final_showcase_raw: "",
+      mid_term_skills_raw: [],
+      final_recap_skills_raw: [],
+      arrival_instructions_raw: "",
+      dismissal_instructions_raw: "",
+      session_dates_raw: [],
+      register_url: catalogBase,
+      next_term_available: false,
+      camp_kinds: campKindsPhrase(picked.map((c) => c.kind as CampKind)),
+      camp_list: picked.map((c) => notifyCampLine(campById.get(c.id), catalogBase, now, a.org.timezone)),
+      notify_program_ids: ids,
+    });
+  }
+  return entries;
+}
+
+// deno-lint-ignore no-explicit-any
+function notifyCampLine(p: any, catalogBase: string, now: Date, timeZone: string | null): NotifyCampLine {
+  // Early bird is advertised ONLY when it is the price checkout would charge right
+  // now - the same function the charge uses (create-registration priceCart ->
+  // promoPricing basePriceForProgram: eb set, below standard, deadline
+  // not passed in the business's timezone). No amounts in the email: the charge
+  // also carries a fee share, so a number here could disagree with checkout.
+  const standard = Number(p?.price_cents ?? 0);
+  const earlyBirdLive = p?.early_bird_price_cents != null && p?.early_bird_deadline
+    && basePriceForProgram({ ...p, sessions_left: null, sessions_total: null }, now, timeZone || "UTC") < standard;
+  return {
+    name: String(p?.curriculum ?? "").trim() || "Camp",
+    description: String(p?.short_description ?? "").trim(),
+    ages: audienceLabelDeno(p),
+    location: String(p?.program_locations?.name ?? "").trim(),
+    when: programScheduleLabel(p),
+    time: timeClause(p?.start_time, p?.end_time, true),
+    early_bird: earlyBirdLive ? `Early bird pricing ends ${formatDate(String(p.early_bird_deadline).slice(0, 10))}` : "",
+    // The catalog deep link: the same URL ShareProgram.jsx hands out for a camp.
+    url: `${catalogBase}?program=${encodeURIComponent(p.id)}`,
+  };
 }
 
 // ─── Final class photo (instructor reminder, classes only) ──────────────────
@@ -4331,7 +4633,38 @@ function buildTokens(entry: AudienceEntry, brand: OrgBrand): Record<string, stri
     // installment_reminder - "" for every other template.
     charge_date: entry.charge_date ?? "",
     installment_label: entry.installment_label ?? "",
+    // interest_camps_open - "" for every other template.
+    camp_kinds: entry.camp_kinds ?? "",
+    camp_list_block: buildCampListBlock(entry.camp_list, brand),
   };
+}
+
+// The camps in a "Camps you asked about" email: one card per camp with its name,
+// where, which days, what time, and its own sign-up link. "" when there are no
+// camps (every other template), so the token can never leave an empty box.
+function buildCampListBlock(camps: NotifyCampLine[] | null | undefined, brand: OrgBrand): string {
+  if (!camps || camps.length === 0) return "";
+  const join = (parts: (string | undefined)[]) =>
+    parts.filter((s): s is string => !!s && !!s.trim()).map((s) => escapeHtml(s.trim())).join(" &middot; ");
+  const cards = camps.map((c) => {
+    const who = join([c.ages, c.location]);
+    const when = join([c.when, c.time]);
+    const desc = c.description?.trim()
+      ? `<p style="margin:10px 0 0;color:#1A1530;font-size:14px;line-height:1.6;">${escapeHtml(c.description.trim())}</p>`
+      : "";
+    const early = c.early_bird?.trim()
+      ? `<p style="margin:12px 0 0;font-size:13px;font-weight:700;color:${brand.primary_color};">★ ${escapeHtml(c.early_bird.trim())}</p>`
+      : "";
+    const button = c.url
+      ? `<p style="margin:14px 0 0;"><a href="${escapeHtml(c.url)}" style="display:inline-block;padding:11px 22px;border-radius:8px;background:${brand.primary_color};color:#ffffff;font-weight:600;text-decoration:none;">Save my spot</a></p>`
+      : "";
+    return `<div style="background:#f5f4ee;padding:18px 20px;margin:0 0 14px;border-radius:8px;border-left:4px solid ${brand.primary_color};">`
+      + `<p style="margin:0 0 4px;font-weight:700;color:#1A1530;font-size:17px;line-height:1.3;">${escapeHtml(c.name)}</p>`
+      + (who ? `<p style="margin:0;color:#4a4560;font-size:14px;line-height:1.5;">${who}</p>` : "")
+      + (when ? `<p style="margin:0;color:#4a4560;font-size:14px;line-height:1.5;">${when}</p>` : "")
+      + desc + early + button + `</div>`;
+  }).join("");
+  return `<div style="margin:18px 0;">${cards}</div>`;
 }
 
 // Build a "What they have been working on" / "What they covered" block from
@@ -4366,7 +4699,7 @@ function senderNameForBody(senderName: string): string {
 // Tokens whose values are already valid HTML — must NOT be re-escaped during
 // substitution (otherwise <p> renders as &lt;p&gt; in the parent's email).
 // Mirrors the pattern in marketing-touchpoint-send/index.ts.
-const PRE_RENDERED_HTML_TOKENS = new Set(["final_showcase_block", "mid_term_skills_block", "final_recap_skills_block", "arrival_dismissal_block", "session_dates_block", "next_term_link_block", "registration_summary_block"]);
+const PRE_RENDERED_HTML_TOKENS = new Set(["final_showcase_block", "mid_term_skills_block", "final_recap_skills_block", "arrival_dismissal_block", "session_dates_block", "next_term_link_block", "registration_summary_block", "camp_list_block"]);
 
 // Build the upcoming-session-dates block from derive_program_session_dates
 // output. Renders the program's session count + first/last dates as a tight
@@ -4658,6 +4991,7 @@ function htmlToPlainText(html: string): string {
     .replace(/&hellip;/g, "…")
     .replace(/&nbsp;/g, " ")
     .replace(/&apos;/g, "'")
+    .replace(/&#39;/g, "'")
     .replace(/&quot;/g, "\"")
     .replace(/&amp;/g, "&")
     // Collapse 3+ newlines to 2 (paragraph breaks)

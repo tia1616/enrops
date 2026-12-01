@@ -98,6 +98,11 @@ const TOKENS_BY_TEMPLATE_KEY = {
   // November 6"); {{installment_label}} = "first"/"second"/"third". No amount token
   // on purpose: the charge includes a fee share only the charger can work out.
   installment_reminder:   ["first_name", "child_first_name", "program_name", "charge_date", "installment_label", "org_name", "sender_name"],
+  // interest_camps_open: a website "Get Notified" signup, usually with no
+  // registration, so no child or program tokens. {{camp_kinds}} = "spring break
+  // camps" (what they asked about); {{camp_list_block}} = one card per camp with
+  // its own sign-up link.
+  interest_camps_open:    ["first_name", "camp_kinds", "camp_list_block", "org_name", "sender_name"],
   // Board sends (operator_initiated): the operator edits the INTRO paragraph
   // ONLY, and the edge fn renders that intro as ESCAPED PLAIN TEXT with no token
   // substitution — the greeting ("Hi <name>,"), assignment details, response
@@ -109,7 +114,7 @@ const TOKENS_BY_TEMPLATE_KEY = {
 };
 
 // HTML-pre-rendered tokens — preview passes their sample HTML through verbatim.
-const PRE_RENDERED_HTML_TOKENS = new Set(["final_showcase_block", "mid_term_skills_block", "final_recap_skills_block", "arrival_dismissal_block", "session_dates_block", "registration_summary_block", "next_term_link_block"]);
+const PRE_RENDERED_HTML_TOKENS = new Set(["final_showcase_block", "mid_term_skills_block", "final_recap_skills_block", "arrival_dismissal_block", "session_dates_block", "registration_summary_block", "next_term_link_block", "camp_list_block"]);
 
 // Which templates support a real-data test send, and which source(s) to offer
 // in the picker. These pull real curriculum/dates/location/skills so the test
@@ -158,6 +163,20 @@ function sampleTokens(orgName, senderName, primaryColor, orgSlug) {
     photo_count: "6",
     charge_date: "Friday, November 6",
     installment_label: "second",
+    camp_kinds: "spring break camps",
+    // Same card markup the cron's buildCampListBlock renders (keep in step).
+    camp_list_block: `<div style="margin:18px 0;">${[
+      { name: "Mini Robotics Camp", ages: "Ages 6–10", time: "9:00 AM – 12:00 PM", desc: "Kids build and code their own robots, then show them off on the last day.", early: "Early bird pricing ends Sunday, February 21" },
+      { name: "Game Design Camp", ages: "Ages 7–12", time: "1:00 PM – 4:00 PM", desc: "Campers design and code a video game of their own. No experience needed.", early: "" },
+    ].map((c) =>
+      `<div style="background:#f5f4ee;padding:18px 20px;margin:0 0 14px;border-radius:8px;border-left:4px solid ${color};">`
+      + `<p style="margin:0 0 4px;font-weight:700;color:#1A1530;font-size:17px;line-height:1.3;">${c.name}</p>`
+      + `<p style="margin:0;color:#4a4560;font-size:14px;line-height:1.5;">${c.ages} &middot; Beaverton STEAM Hub</p>`
+      + `<p style="margin:0;color:#4a4560;font-size:14px;line-height:1.5;">Mon-Fri, March 22-26 &middot; ${c.time}</p>`
+      + `<p style="margin:10px 0 0;color:#1A1530;font-size:14px;line-height:1.6;">${c.desc}</p>`
+      + (c.early ? `<p style="margin:12px 0 0;font-size:13px;font-weight:700;color:${color};">★ ${c.early}</p>` : "")
+      + `<p style="margin:14px 0 0;"><a href="${orgSlug ? `${PUBLIC_SITE}/${orgSlug}` : "#"}" style="display:inline-block;padding:11px 22px;border-radius:8px;background:${color};color:#ffffff;font-weight:600;text-decoration:none;">Save my spot</a></p></div>`
+    ).join("")}</div>`,
     register_url: registerUrl,
     final_showcase_block:
       `<div style="background:#f5f4ee;border-left:3px solid ${color};padding:12px 16px;margin:16px 0;border-radius:0 6px 6px 0;"><strong>On the final day:</strong> Campers host a Playtest Arcade where every kid loads their finished platformer onto a Chromebook and the whole group rotates through playing each other's games.</div>`,
