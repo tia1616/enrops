@@ -40,6 +40,35 @@ goal: Families who already know you hear about the class.
 - The count is families, not children. Two siblings in one class get one email.
 - Send yourself a test first. It's the fastest way to catch a typo or a broken link.
 
+## Tell families when your camps open {#camps-you-asked-about}
+
+**Goal:** families who asked to hear about your camps get an email when you publish them, without you sending it.
+
+**When you need it:** you have a "Get notified" form on your website, and you're about to publish a season of camps.
+
+**What to have ready:** your website's form connected to enrops. Not something you can do yourself yet: email hello@enrops.com and we'll set it up. Each camp's short description filled in, because the email shows it.
+
+**Steps**
+1. **Comms → Automations.** Under **Anytime**, find **Camps you asked about**.
+2. Tap **Edit message**. Read the subject and the message, and change anything you want in your own words.
+3. Tap **Send test** to send it to yourself, then tap **Save**.
+4. Tap **Turn on**.
+
+**What families get**
+- One email listing your open camps that match what they ticked on your form: spring break, winter break, summer, or no-school days.
+- Each camp shows its ages, where and when, your description, an early bird date if early bird pricing is on, and a **Save my spot** button.
+- The first email goes out the morning after you publish. After that, at most one a week per family. Camps you add in between go out together in their next email. A camp that starts before their next email goes out right away, so nobody misses it.
+- Nobody hears about the same camp twice. Camps that are full, camps your partner runs sign-up for, and camps a family already registered for with the same email are left out.
+
+**Ennie's advice**
+- A family who asked to hear from you is your warmest lead. Turn this on before you publish your next season, so they hear about it first.
+- Write each camp's short description like a pitch. It's the first thing a parent reads about the camp in this email.
+- It's a marketing email, so every one has an unsubscribe link, and families who unsubscribed never get it.
+
+**If it goes wrong**
+- Nobody got an email: check the automation says it's on, the camps are published, and they haven't started yet.
+- A camp is missing: a one-day camp counts as a no-school day. Other camps are sorted by the month they start: December to February is winter break, March and April are spring break, June to August is summer. A camp starting in another month isn't sent. Tell us if your breaks fall in different months.
+
 ## Sibling discounts and promo codes {#discounts}
 
 **Steps (sibling discount)**
