@@ -9,7 +9,7 @@
 // person's grants, provider_documents RLS only the documents shown to their
 // partner, and partner_portal_instructors() only that partner's instructors.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { useEnnieLift } from "../../lib/ennieLift.js";
 import { useAuth } from "../../context/AuthContext.jsx";
@@ -166,6 +166,19 @@ export function useRequirementsControl(partnerId, version = 0) {
 /** Where a partner sets what it asks one provider for: Settings, at that provider. */
 export const settingsHref = (partnerId) => `/partner/settings#settings-${partnerId}`;
 
+/**
+ * A page with one block per provider, each loading on its own (Classes,
+ * Flyers, Settings). Returns markReady(partnerId); once EVERY block has
+ * called it, the #anchor in the address (#classes-<id> from an email) scrolls
+ * into view, so blocks still loading above it can't push it off screen.
+ */
+export function useScrollWhenAllReady(memberships) {
+  const [ready, setReady] = useState(() => new Set());
+  const markReady = useCallback((id) => setReady((s) => (s.has(id) ? s : new Set(s).add(id))), []);
+  useScrollToHash((memberships ?? []).every((m) => ready.has(m.partner_id)));
+  return markReady;
+}
+
 /** After the page loads, bring the #anchor in the address into view. */
 export function useScrollToHash(ready) {
   useEffect(() => {
@@ -227,7 +240,8 @@ export function PartnerSignIn({ org = null }) {
     if (!email || loading) return;
     setLoading(true); setError(""); setMsg("");
     try {
-      await sendPartnerSignInLink(org, email.trim());
+      // Back to the page they were opening (an email's "See them" link), not Home.
+      await sendPartnerSignInLink(org, email.trim(), "", window.location.href);
       setMsg(`If ${email.trim()} has partner access${org ? ` from ${org.name}` : ""}, the sign-in link is on its way.`);
     } catch (err) {
       setError(err?.message || "Couldn't send a sign-in link. Please try again.");

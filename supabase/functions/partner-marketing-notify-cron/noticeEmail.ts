@@ -126,7 +126,8 @@ export function renderMedia(brand: Brand, rows: NoticeRow[], siteUrl: string) {
     ? `${provider} added ${what} you can share or download:`
     : `${provider} added these for classes at your sites, ready to share or download:`;
   const lines = rows.map(mediaLine).sort((a, b) => a.localeCompare(b));
-  const link = `${siteUrl}/partner/${rows[0].partner_id}#classes`;
+  // The partner's Flyers page, at this provider's board (the partner menu, 2026-12-01).
+  const link = `${siteUrl}/partner/flyers#flyers-${rows[0].partner_id}`;
   const button = "See them";
   const html = page(brand, subject, intro, lines, null, button, link);
   const text = [subject, "", intro, ...lines.map((l) => `- ${l}`), "", `${button}: ${link}`, ""].join("\n");

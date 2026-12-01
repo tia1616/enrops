@@ -564,3 +564,21 @@ export function emailsTheyGet({ contacts = [], siteEmails = [], logins = [], ros
     },
   ];
 }
+
+/**
+ * Where a partner's sign-in link should land: the partner page they were
+ * opening (an email's "See them" link), on THIS site and under /partner, or
+ * null for "the partner home". Path only, never the #anchor: the sign-in link
+ * puts its own tokens in the # part, and two would break signing in.
+ */
+export function partnerReturnUrlFor(returnTo, origin) {
+  if (!returnTo || !origin) return null;
+  try {
+    const u = new URL(returnTo, origin);
+    if (u.origin !== origin) return null;
+    if (u.pathname !== "/partner" && !u.pathname.startsWith("/partner/")) return null;
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return null;
+  }
+}

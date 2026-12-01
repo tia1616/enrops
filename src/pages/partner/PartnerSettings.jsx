@@ -4,10 +4,10 @@
 // the everyday pages; set once, they now live here. Each provider is its own
 // block, #settings-<partner id>, which every "change what you ask for" link opens.
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { listPartnerRequirements } from "../../lib/partnerPortal.js";
 import PartnerRequirementsSection from "../admin/PartnerRequirementsSection.jsx";
-import { PartnerPage, ProviderHeading, partnerNamesOf, useRequirementsControl, useScrollToHash } from "./partnerShared.jsx";
+import { PartnerPage, ProviderHeading, partnerNamesOf, useRequirementsControl, useScrollWhenAllReady } from "./partnerShared.jsx";
 import MarketingAsksSection from "./MarketingAsksSection.jsx";
 import { sortedByProvider } from "./PartnerClasses.jsx";
 
@@ -16,17 +16,14 @@ export default function PartnerSettings() {
 }
 
 function Settings({ memberships }) {
-  // Partner ids whose block has loaded. The #settings-<id> link scrolls once,
-  // after EVERY block is in, so blocks above it can't push it out of view.
-  const [ready, setReady] = useState(() => new Set());
-  const markReady = useCallback((id) => setReady((s) => (s.has(id) ? s : new Set(s).add(id))), []);
-  useScrollToHash(memberships.every((m) => ready.has(m.partner_id)));
+  // The #settings-<id> link scrolls once every provider's block is in.
+  const markReady = useScrollWhenAllReady(memberships);
   return (
     <>
       <div className="text-sm font-semibold uppercase tracking-wide text-j2s-ink/50">{partnerNamesOf(memberships)}</div>
       <h1 className="mt-1 text-3xl font-bold text-j2s-ink">Settings</h1>
       <p className="mt-1 text-sm text-j2s-ink/60">
-        Set these once: what you require from each provider's staff, and the flyers and graphics you'd like for every class.
+        What you require from each provider's staff, and the flyers and graphics you'd like for every class.
       </p>
       {sortedByProvider(memberships).map((m) => (
         <ProviderSettings key={m.partner_id} m={m} memberships={memberships} onReady={markReady} />
@@ -56,6 +53,14 @@ function ProviderSettings({ m, memberships, onReady }) {
   return (
     <div id={`settings-${m.partner_id}`} className="scroll-mt-24">
       <ProviderHeading m={m} memberships={memberships} />
+      {/* A view-only login sees the choices, locked; say why up front, not at the bottom. */}
+      {control !== undefined && !control?.can_edit && (
+        <p className="mt-4 flex items-center gap-2 rounded-lg bg-j2s-ink/[0.04] px-3 py-2 text-sm text-j2s-ink/75">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+            strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+          Your admin sets these. You can see them here.
+        </p>
+      )}
       {requirements === undefined ? (
         <p className="mt-5 text-sm text-j2s-ink/60">Loading…</p>
       ) : (

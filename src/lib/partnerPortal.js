@@ -5,7 +5,7 @@
 // email). Nothing here decides access; it calls the paths that do.
 
 import { supabase } from "./supabase";
-import { withClearances } from "./partnerPortalLogic.js";
+import { withClearances, partnerReturnUrlFor } from "./partnerPortalLogic.js";
 
 /** Every grant this provider has made, with the contact and partner it belongs to. */
 export async function listPortalAccess(orgId) {
@@ -79,6 +79,9 @@ export function partnerPortalUrl() {
   return `${window.location.origin}/partner`;
 }
 
+const partnerReturnUrl = (returnTo) =>
+  partnerReturnUrlFor(returnTo, typeof window === "undefined" ? "" : window.location.origin) ?? partnerPortalUrl();
+
 /**
  * Email a sign-in link. Used by the provider's admin ("Send sign-in link") and by
  * the partner on the portal's sign-in form. The function sends only the partner
@@ -92,8 +95,11 @@ export function partnerPortalUrl() {
 //
 // `org` null = the neutral partner home's sign-in: any provider's grant counts,
 // and the email speaks as that provider (or as enrops when several share).
-export async function sendPartnerSignInLink(org, email, note = "") {
-  const body = { email, redirect_to: partnerPortalUrl(), context: "partner" };
+// `returnTo`: the partner page they were opening (a link in an email), so the
+// sign-in link lands them there, not on Home. Same site and under /partner
+// only; anything else falls back to the partner home.
+export async function sendPartnerSignInLink(org, email, note = "", returnTo = null) {
+  const body = { email, redirect_to: partnerReturnUrl(returnTo), context: "partner" };
   if (org?.id) body.org_id = org.id;
   // A personal note goes in the email only when the provider's own owner/admin
   // sends it (the function ignores it for anyone else).

@@ -10,7 +10,7 @@ import { listMarketingAsks, listClassMedia } from "../../lib/partnerMarketing.js
 import { galleryGroups, indexMedia, mediaGaps, dayLabel } from "../../lib/partnerMarketingLogic.js";
 import { groupClassesByTerm, sortClasses } from "../../lib/partnerClasses.js";
 import { formatTermLabel } from "../../lib/terms.js";
-import { PartnerPage, ProviderHeading, partnerNamesOf, todayIso, useRequirementsControl, settingsHref } from "./partnerShared.jsx";
+import { PartnerPage, ProviderHeading, partnerNamesOf, todayIso, useRequirementsControl, settingsHref, useScrollWhenAllReady } from "./partnerShared.jsx";
 import MarketingGallery from "./MarketingGallery.jsx";
 import { sortedByProvider } from "./PartnerClasses.jsx";
 
@@ -43,23 +43,27 @@ export function gapText(g) {
 }
 
 export default function PartnerFlyers() {
+  return <PartnerPage>{(memberships) => <Flyers memberships={memberships} />}</PartnerPage>;
+}
+
+function Flyers({ memberships }) {
+  // A "flyer ready" email opens #flyers-<partner id>.
+  const markReady = useScrollWhenAllReady(memberships);
   return (
-    <PartnerPage>
-      {(memberships) => (
-        <>
-          <div className="text-sm font-semibold uppercase tracking-wide text-j2s-ink/50">{partnerNamesOf(memberships)}</div>
-          <h1 className="mt-1 text-3xl font-bold text-j2s-ink">Flyers &amp; graphics</h1>
-          <p className="mt-1 text-sm text-j2s-ink/60">
-            Everything your providers have made for your classes. Tap one to view it, Share to send it to your marketing team, or download a whole term at once.
-          </p>
-          {sortedByProvider(memberships).map((m) => <ProviderFlyers key={m.partner_id} m={m} memberships={memberships} />)}
-        </>
-      )}
-    </PartnerPage>
+    <>
+      <div className="text-sm font-semibold uppercase tracking-wide text-j2s-ink/50">{partnerNamesOf(memberships)}</div>
+      <h1 className="mt-1 text-3xl font-bold text-j2s-ink">Flyers &amp; graphics</h1>
+      <p className="mt-1 text-sm text-j2s-ink/60">
+        Everything your providers have made for your classes. Tap one to view it, Share to send it to your marketing team, or download a whole term at once.
+      </p>
+      {sortedByProvider(memberships).map((m) => (
+        <ProviderFlyers key={m.partner_id} m={m} memberships={memberships} onReady={markReady} />
+      ))}
+    </>
   );
 }
 
-function ProviderFlyers({ m, memberships }) {
+function ProviderFlyers({ m, memberships, onReady }) {
   const navigate = useNavigate();
   const control = useRequirementsControl(m.partner_id);
   const [data, setData] = useState(null);
@@ -70,9 +74,11 @@ function ProviderFlyers({ m, memberships }) {
     let cancelled = false;
     loadProviderMarketing(m)
       .then((d) => { if (!cancelled) setData(d); })
-      .catch((err) => { if (!cancelled) setError(`Couldn't load flyers from ${m.organization_name}: ${err?.message ?? "unknown error"}`); });
+      .catch((err) => { if (!cancelled) setError(`Couldn't load flyers from ${m.organization_name}: ${err?.message ?? "unknown error"}`); })
+      // Loaded or failed, its height is settled.
+      .finally(() => { if (!cancelled) onReady(m.partner_id); });
     return () => { cancelled = true; };
-  }, [m]);
+  }, [m, onReady]);
 
   const canEdit = !!control?.can_edit;
   const onAsk = canEdit ? () => navigate(settingsHref(m.partner_id)) : undefined;
@@ -90,7 +96,7 @@ function ProviderFlyers({ m, memberships }) {
             {data.gaps.map(gapText).join(" · ")}
           </div>
         )}
-        {data && !nothingIn && <MarketingGallery groups={data.gallery} providerName={m.organization_name} onAsk={onAsk} />}
+        {data && !nothingIn && <MarketingGallery groups={data.gallery} providerName={m.organization_name} onAsk={onAsk} hideTitle />}
         {nothingIn && (
           <p className="px-4 pt-4 text-sm text-j2s-ink/70">
             {data.asked

@@ -33,7 +33,7 @@ Deno.test("partner email", () => {
   // A title with its own colon never makes a double-colon subject.
   assertEquals(renderWrapup(brand, [{ ...row, title: "Super Mario Game Makers: Coding & Design" }], "x").subject,
     "Class summary ready: Super Mario Game Makers: Coding & Design");
-  assert(one.text.includes("https://enrops.com/partner/p#classes"));
+  assert(one.text.includes("https://enrops.com/partner/classes#classes-p"));
   const two = renderWrapup(brand, [row, { ...row, class_id: "c2", title: "LEGO" }], "https://enrops.com");
   assertEquals(two.subject, "Class summaries ready: 2 classes finished");
   assert(!one.text.includes("Sent to"), "a partner never sees who else was told");

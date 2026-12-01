@@ -55,7 +55,7 @@ Deno.test("media email to the partner", () => {
   const one = renderMedia(brand, [base], "https://enrops.com");
   assertEquals(one.subject, "Journey to STEAM added a flyer for your class");
   assertEquals(mediaLine(base), "Super Mario Game Makers (Happy Valley Library): flyer");
-  assert(one.text.includes("https://enrops.com/partner/p#classes"));
+  assert(one.text.includes("https://enrops.com/partner/flyers#flyers-p"));
   const three = renderMedia(brand, [base, { ...base, media_id: "m2", class_title: "LEGO" }, { ...base, media_id: "m3", item_key: "social_graphic" }], "https://enrops.com");
   assertEquals(three.subject, "Journey to STEAM added 3 flyers and social graphics for your classes");
   assert(!/[—–]/.test(three.subject + three.text + three.html), "no em or en dashes");

@@ -13,13 +13,14 @@ import { isPicture, zipName, uniqueNames, itemOf } from "../../lib/partnerMarket
 
 // `onAsk()` (partner logins that can edit the asks): "Change what you ask ... for"
 // beside the heading, where a partner looks (Jessica 2026-11-25).
-export default function MarketingGallery({ groups, providerName, onAsk }) {
+// `hideTitle`: the Flyers page's own heading already says it.
+export default function MarketingGallery({ groups, providerName, onAsk, hideTitle = false }) {
   const total = groups.reduce((n, g) => n + g.cards.length, 0);
   if (!total) return null;
   return (
     <div className="px-4 pt-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="text-sm font-bold text-j2s-ink">Flyers &amp; graphics</h3>
+        {hideTitle ? <span /> : <h3 className="text-sm font-bold text-j2s-ink">Flyers &amp; graphics</h3>}
         {onAsk && (
           <button type="button" onClick={onAsk} className="text-sm font-semibold text-j2s-purple hover:underline">
             Change what you ask {providerName || "the provider"} for →
