@@ -75,6 +75,7 @@ export default function StepParent({ parent, onUpdate, guardianConfig, signedInE
         config={guardianConfig}
         value={parent.guardian2}
         onChange={(v) => onUpdate({ guardian2: v })}
+        checkoutNote="If a child already has a second guardian on file, change it on your family page."
       />
     </div>
   );

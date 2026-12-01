@@ -304,7 +304,7 @@ function SavedPeople({ rows, emptyText, note }) {
 }
 
 // ── Second guardian ─────────────────────────────────────────────────────────
-export function GuardianSecondarySection({ config, value, onChange }) {
+export function GuardianSecondarySection({ config, value, onChange, checkoutNote = null }) {
   if (!config) return null;
   const g = value || {};
   const set = (patch) => onChange({ ...g, ...patch });
@@ -315,6 +315,11 @@ export function GuardianSecondarySection({ config, value, onChange }) {
         {!config.required && <span className="ml-2 text-sm font-normal text-j2s-ink/50">(optional)</span>}
       </h2>
       <p className="mt-1 text-sm text-j2s-ink/60">Another adult who can receive updates about your child.</p>
+      {/* Checkout only (the family page uses this section too, where the
+          sentence would point at itself): create-registration adds this person
+          only to a child with no second guardian on file yet, so a returning
+          family must not believe a new one replaced the old one. */}
+      {checkoutNote && <p className="mt-1 text-sm text-j2s-ink/60">{checkoutNote}</p>}
       <div className="mt-4 grid gap-5 sm:grid-cols-2">
         <div>
           <label className="label-field">First name<Req on={config.required} /></label>
