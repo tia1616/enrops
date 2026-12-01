@@ -742,8 +742,18 @@ serve(async (req) => {
         (s, i) => s + preview.lines[i].base_cents - preview.lines[i].sibling_discount_cents, 0);
       // Only when an early-step camp is what is in the way: a cart of a free
       // class alone keeps exactly the behaviour it had before.
+      const EARLY_STEP_MSG = 'Codes start when early-bird pricing ends. Your early-bird price is already your discount.';
       if (codeRow && allowedIdx.length < lineInputs.length && allowedCents <= 0) {
-        return json({ error: 'Codes start when early-bird pricing ends. Your early-bird price is already your discount.', promo_error: true }, 400);
+        return json({ error: EARLY_STEP_MSG, promo_error: true }, 400);
+      }
+      // A code scoped only to programs that are in the cart but on an early
+      // step: same sentence the review screen gives (pricing.js promoProblemFor),
+      // not "doesn't apply to anything in your cart".
+      const scope = codeRow?.scope_program_ids ?? [];
+      if (codeRow && scope.length
+          && !allowedIdx.some((i) => scope.includes(flat[i].program_id))
+          && flat.some((f) => scope.includes(f.program_id))) {
+        return json({ error: EARLY_STEP_MSG, promo_error: true }, 400);
       }
       const v = validatePromo(codeRow, {
         orgId,

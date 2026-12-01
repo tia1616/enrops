@@ -995,7 +995,8 @@ function CampPriceSchedules({ org, programs, narrow, onSaved }) {
     const row = { name: editing.name.trim(), steps: draftSteps, discounts_wait_for_full_price: editing.wait };
     let id = editing.id;
     if (id) {
-      const { error } = await supabase.from("price_schedules").update(row).eq("id", id).eq("organization_id", org.id);
+      const { error } = await supabase.from("price_schedules")
+        .update({ ...row, updated_at: new Date().toISOString() }).eq("id", id).eq("organization_id", org.id);
       if (error) { setSaving(false); setFormError(error.code === "23505" ? "You already have a schedule with that name." : "Couldn't save the schedule."); return; }
     } else {
       const { data, error } = await supabase.from("price_schedules")
