@@ -19,16 +19,14 @@
 // also refused by the database for anyone else.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { listPartnerInstructors, listPartnerRequirements, logPartnerPortalEvent, getRequirementsControl } from "../../lib/partnerPortal.js";
-import PartnerRequirementsSection from "../admin/PartnerRequirementsSection.jsx";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { listPartnerInstructors, listPartnerRequirements, logPartnerPortalEvent } from "../../lib/partnerPortal.js";
 import { listProviderDocuments, openDocumentInNewTab } from "../../lib/providerDocuments.js";
 import { providerSummary, requiredKeys } from "../../lib/partnerPortalLogic.js";
-import { PartnerShell, PartnerSignIn, NoAccess, useMemberships, todayIso } from "./partnerShared.jsx";
+import { PartnerShell, PartnerSignIn, NoAccess, useMemberships, todayIso, useRequirementsControl, settingsHref } from "./partnerShared.jsx";
 import { DocumentsTable, InstructorGrid, RecordSummary, RegistrationLine, RequirementsList } from "./ProviderRecord.jsx";
 import PartnerDecision from "./PartnerDecision.jsx";
 import ClassesTable from "./ClassesTable.jsx";
-import MarketingAsksSection from "./MarketingAsksSection.jsx";
 import EmailsSent from "./EmailsSent.jsx";
 import PartnerMessageModal, { MessageButton } from "./PartnerMessageModal.jsx";
 import { RecordTabRow, RecordTabPanel, RecordSection, SectionJumps, useRecordTab, alertFor } from "./RecordTabs.jsx";
@@ -38,17 +36,23 @@ import { decisionTag, worstAlert } from "../../lib/recordTabs.js";
 // Classes opens by default; the old tabs are sections of Safety record, and
 // their #names (in emails already sent) still open it at that section.
 const PARTNER_TABS = ["classes", "safety", "emails"];
-const PARTNER_TAB_ALIASES = { documents: "safety", instructors: "safety", requirements: "safety", decision: "safety", marketing: "classes" };
-// The jump row at the top of Safety record (Jessica 2026-11-25: "and requirements?").
-const CLASSES_SECTIONS = [{ id: "marketing", label: "Flyers you ask for" }];
+const PARTNER_TAB_ALIASES = { documents: "safety", instructors: "safety", decision: "safety" };
+// What the partner asks for and requires moved to Settings (the partner menu,
+// 2026-12-01); a link already sent with these #names goes there.
+const MOVED_TO_SETTINGS = new Set(["#marketing", "#requirements"]);
+// The jump row at the top of Safety record.
 const SAFETY_SECTIONS = [
-  { id: "documents", label: "Documents" }, { id: "instructors", label: "Instructors" },
-  { id: "requirements", label: "Requirements" }, { id: "decision", label: "Decision" },
+  { id: "documents", label: "Documents" }, { id: "instructors", label: "Instructors" }, { id: "decision", label: "Decision" },
 ];
 
 export default function PartnerProviderDetail() {
   const { partnerId } = useParams();
+  const navigate = useNavigate();
   const { user, authLoading, signOut, memberships, error } = useMemberships();
+  // An old #marketing / #requirements link: those now live in Settings.
+  useEffect(() => {
+    if (partnerId && MOVED_TO_SETTINGS.has(window.location.hash)) navigate(settingsHref(partnerId), { replace: true });
+  }, [partnerId, navigate]);
   const m = useMemo(() => (memberships ?? []).find((x) => x.partner_id === partnerId) ?? null, [memberships, partnerId]);
 
   const [docs, setDocs] = useState(null);
@@ -62,24 +66,15 @@ export default function PartnerProviderDetail() {
   const opening = useRef(false);
   const [tab, setTab] = useRecordTab(PARTNER_TABS, PARTNER_TAB_ALIASES,
     !!m && docs !== null && instructors !== null && requirements !== undefined);
-  // Bumped when the partner saves a marketing ask, so Classes re-reads it.
-  const [marketingVersion, setMarketingVersion] = useState(0);
   const [classCount, setClassCount] = useState(null);
   const [emailCount, setEmailCount] = useState(null);
   const [decision, setDecision] = useState(null);
-  // undefined = loading, null = couldn't load (20261119p).
-  const [reqControl, setReqControl] = useState(undefined);
-  const reqControlFor = useRef(null);
-  function loadReqControl(partnerId) {
-    reqControlFor.current = partnerId;
-    getRequirementsControl(partnerId)
-      .then((c) => { if (reqControlFor.current === partnerId) setReqControl(c); })
-      .catch(() => { if (reqControlFor.current === partnerId) setReqControl(null); });
-  }
+  // What this login may change (20261119p); the changing itself is in Settings.
+  const reqControl = useRequirementsControl(m?.partner_id ?? null);
 
   useEffect(() => {
     setDocs(null); setInstructors(null); setRequirements(undefined); setLoadError("");
-    setClassCount(null); setEmailCount(null); setDecision(null); setReqControl(undefined);
+    setClassCount(null); setEmailCount(null); setDecision(null);
     if (!m) return;
     let cancelled = false;
     // The view log: this partner opened this provider's record.
@@ -90,7 +85,6 @@ export default function PartnerProviderDetail() {
     listPartnerInstructors(m.partner_id)
       .then((r) => { if (!cancelled) setInstructors(r); })
       .catch((err) => { if (!cancelled) { setInstructors([]); setLoadError(`Couldn't load instructors: ${err?.message ?? "unknown error"}`); } });
-    loadReqControl(m.partner_id);
     listPartnerRequirements(m.partner_id)
       .then((r) => { if (!cancelled) setRequirements(r); })
       .catch(() => { if (!cancelled) setRequirements(null); });
@@ -134,8 +128,8 @@ export default function PartnerProviderDetail() {
   }
 
   return (
-    <PartnerShell onSignOut={signOut} feedbackOrg={{ id: m.organization_id }}>
-      <Link to="/partner" className="text-sm text-j2s-ink/60 hover:underline">← All providers</Link>
+    <PartnerShell nav onSignOut={signOut} feedbackOrg={{ id: m.organization_id }}>
+      <Link to="/partner" className="text-sm text-j2s-ink/60 hover:underline">← Home</Link>
       <div className="mt-2 text-sm font-semibold uppercase tracking-wide text-j2s-ink/50">{m.partner_name}</div>
       {/* Message button beside the name (20261130a): where a vendor profile puts "Send message". */}
       <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
@@ -180,27 +174,14 @@ export default function PartnerProviderDetail() {
           />
 
           <RecordTabPanel id="classes" active={tab}>
-            {/* The asks sit below a long class list; this makes them findable. */}
-            <SectionJumps sections={CLASSES_SECTIONS} onJump={setTab} />
-            <ClassesTable key={`classes:${m.partner_id}:${marketingVersion}`} partnerId={m.partner_id}
+            {/* This provider's flyer board stays here (a "new flyer" email lands
+                on #classes); what the partner asks for is in Settings. */}
+            <ClassesTable key={`classes:${m.partner_id}`} partnerId={m.partner_id}
               // Only logins that can change the asks are invited to.
-              onAskMarketing={reqControl?.can_edit ? () => {
-                // The asks are on this tab now, below the classes.
-                document.getElementById("marketing-asks")?.scrollIntoView({ behavior: "smooth", block: "start" });
-              } : undefined} orgId={m.organization_id} orgName={orgName} onCount={setClassCount}
+              onAskMarketing={reqControl?.can_edit ? () => navigate(settingsHref(m.partner_id)) : undefined}
+              orgId={m.organization_id} orgName={orgName} onCount={setClassCount}
               // For "Share sign-up link" (Jessica 2026-11-25): the provider's public page, tagged with this partner.
               orgSlug={m.organization_slug} sharerName={m.partner_name} />
-            {/* Flyers and graphics they want, and their logo, with the classes
-                and flyer board (Jessica 2026-11-25: "how do they know where
-                flyers are?"); was under Requirements. Same every-site admin edits. */}
-            <RecordSection id="marketing">
-              <MarketingAsksSection
-                key={`marketing:${m.partner_id}`}
-                partner={{ id: m.partner_id, partner_name: m.partner_name }}
-                viewer="partner" orgName={orgName} canEdit={!!reqControl?.can_edit}
-                onSaved={() => setMarketingVersion((v) => v + 1)}
-              />
-            </RecordSection>
           </RecordTabPanel>
 
           {/* Safety record (2026-11-25 regroup): what were the Documents,
@@ -209,23 +190,18 @@ export default function PartnerProviderDetail() {
             <SectionJumps sections={SAFETY_SECTIONS} onJump={setTab} />
             <RecordSection id="documents">
               <RequirementsList requirements={requirements} />
+              {/* Changing the list is a Settings job (the partner menu, 2026-12-01). */}
+              {reqControl?.can_edit && (
+                <Link to={settingsHref(m.partner_id)} className="mt-2 inline-block text-sm font-semibold text-j2s-purple hover:underline">
+                  Change what you require →
+                </Link>
+              )}
               <DocumentsTable s={s} orgName={orgName} today={today} onOpen={open} />
             </RecordSection>
             <RecordSection id="instructors">
               {/* Keyed on the partner: a picked cell must never carry over to
                   another provider's record. */}
               <InstructorGrid key={m.partner_id} s={s} instructors={instructors} orgName={orgName} today={today} />
-            </RecordSection>
-            <RecordSection id="requirements">
-              {/* The same checklist the provider sees, worded for the partner;
-                  its admin logins can change it (20261119p). */}
-              <PartnerRequirementsSection
-                key={`requirements:${m.partner_id}`}
-                partner={{ id: m.partner_id, partner_name: m.partner_name }}
-                rows={requirements} canManage onChange={setRequirements}
-                viewer="partner" orgName={orgName} control={reqControl}
-                onSaved={() => loadReqControl(m.partner_id)}
-              />
             </RecordSection>
             <RecordSection id="decision">
               <PartnerDecision key={`decision:${m.partner_id}`} partnerId={m.partner_id} onLatest={setDecision} />
