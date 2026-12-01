@@ -610,7 +610,7 @@ serve(async (req: Request) => {
   const programIds = Array.isArray(what?.program_ids) ? (what!.program_ids as string[]) : [];
   let pickedPrograms: ProgramRow[] = [];
   if (programIds.length > 0) {
-    const { data: progs } = await supabase
+    const { data: progs, error: progsErr } = await supabase
       .from("programs")
       .select("id, curriculum, term, program_location_id, day_of_week, class_days, end_date, first_session_date, session_count, price_cents, early_bird_price_cents, early_bird_deadline, vip_price_cents, price_schedule_full_cents")
       .eq("organization_id", campaign.organization_id)
@@ -618,6 +618,9 @@ serve(async (req: Request) => {
       // isn't advertised (parity with the camp render).
       .neq("status", "cancelled")
       .in("id", programIds);
+    // A failed read is NOT "no programs": sending on would mail every family a
+    // campaign with blank prices and program details. Stop instead.
+    if (progsErr) throw new Error(`program lookup: ${progsErr.message}`);
     pickedPrograms = ((progs ?? []) as Array<ProgramRow & { price_schedule_full_cents?: number | null }>)
       .map(withRegularPrice);
   }
@@ -2352,7 +2355,7 @@ async function renderPreview(
 
   let pickedPrograms: ProgramRow[] = [];
   if (programIds.length > 0) {
-    const { data: progs } = await supabase
+    const { data: progs, error: progsErr } = await supabase
       .from("programs")
       .select("id, curriculum, term, program_location_id, day_of_week, class_days, end_date, first_session_date, session_count, price_cents, early_bird_price_cents, early_bird_deadline, vip_price_cents, price_schedule_full_cents")
       .eq("organization_id", campaign.organization_id)
@@ -2360,6 +2363,9 @@ async function renderPreview(
       // isn't advertised (parity with the camp render).
       .neq("status", "cancelled")
       .in("id", programIds);
+    // A failed read is NOT "no programs": sending on would mail every family a
+    // campaign with blank prices and program details. Stop instead.
+    if (progsErr) throw new Error(`program lookup: ${progsErr.message}`);
     pickedPrograms = ((progs ?? []) as Array<ProgramRow & { price_schedule_full_cents?: number | null }>)
       .map(withRegularPrice);
   }
