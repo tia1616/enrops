@@ -110,7 +110,6 @@ export function isEarlyBirdActive(dateStr, today = new Date(), timeZone = 'UTC')
   return today.getTime() < end;
 }
 
-// 'YYYY-MM-DD' -> 'June 5'. Fixed to UTC to avoid TZ wobble shifting the day.
 // 'YYYY-MM-DD' -> the next calendar day, same format. A deadline is the LAST
 // day of a price, so the price changes the day after.
 export function dayAfter(dateStr) {
@@ -118,6 +117,7 @@ export function dayAfter(dateStr) {
   return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
 }
 
+// 'YYYY-MM-DD' -> 'June 5'. Fixed to UTC to avoid TZ wobble shifting the day.
 export function formatEarlyBirdDate(dateStr) {
   if (!dateStr) return '';
   const [y, m, d] = dateStr.split('-').map(Number);
@@ -252,7 +252,10 @@ function unproratedBaseForItem(program, today, timeZone) {
       is_later_step: laterStep,
       is_legacy: true,
       is_vip: false,
-      standard_cents: standardPrice,
+      // The price shown crossed out next to this one. On a scheduled camp that
+      // is the schedule's FULL price ($275), the same "regular price" its
+      // emails quote - not price_cents, which holds the next step ($265).
+      standard_cents: program?.price_schedule_full_cents ?? standardPrice,
       early_bird_deadline: ebDeadline,
     };
   }

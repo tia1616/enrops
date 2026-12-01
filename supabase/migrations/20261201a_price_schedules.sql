@@ -311,6 +311,10 @@ begin
      where p.price_cents is distinct from f.price_cents
         or p.early_bird_price_cents is distinct from f.early_bird_price_cents
         or p.early_bird_deadline is distinct from f.early_bird_deadline
+        -- Self-healing: a camp whose prices are right but whose step or full
+        -- price is missing (written before those columns existed) is redone.
+        or p.price_schedule_full_cents is null
+        or (f.early_bird_deadline is not null and p.price_schedule_step is null)
   loop
     begin
       update programs p set price_schedule_id = p.price_schedule_id where p.id = r.id;

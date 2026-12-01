@@ -2482,8 +2482,9 @@ function notifyCampLine(p: any, catalogBase: string, now: Date, timeZone: string
     when: programScheduleLabel(p),
     time: timeClause(p?.start_time, p?.end_time, true),
     // A camp past its price schedule's FIRST step (20261201a) is not on an
-    // early bird: $265 from Feb 22 is the price until it goes up. Same words
-    // as the catalog card (src/lib/pricing.js price_note).
+    // early bird: $265 from Feb 22 is the price until it goes up. Same sentence
+    // as the catalog card (src/lib/pricing.js price_note); this email's dates
+    // carry the weekday ("Friday, April 16"), as every date in it does.
     early_bird: !earlyBirdLive ? ""
       : Number(p?.price_schedule_step) >= 2
         ? `Prices go up ${formatDate(dayAfterIso(String(p.early_bird_deadline).slice(0, 10)))}`

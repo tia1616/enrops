@@ -981,10 +981,16 @@ function formatGroundedFactsForPrompt(facts: GroundedFacts, promo: PromoSettings
 
   // Auto-detect active early-bird across picked programs even if promo wasn't
   // explicitly set — every FA26-style campaign benefits from leading with it.
-  const hasActiveEarlyBird = facts.programs.some((p) => p.early_bird_price_cents && p.early_bird_deadline);
+  // A camp on a later price-schedule step (20261201a) carries early_bird_* too,
+  // but it is not an early bird: lead with "prices go up" for those instead.
+  const isLaterStep = (p: ProgramFact) => Number(p.price_schedule_step) >= 2;
+  const hasActiveEarlyBird = facts.programs.some((p) => p.early_bird_price_cents && p.early_bird_deadline && !isLaterStep(p));
+  const hasPriceRise = facts.programs.some((p) => p.early_bird_price_cents && p.early_bird_deadline && isLaterStep(p));
   const promoLines: string[] = [];
   if (promo?.early_bird || (hasActiveEarlyBird && promo?.early_bird !== false)) {
     promoLines.push(`- Lead with early-bird savings. Reference the deadline ({{early_bird_deadline}}) and savings amount ({{savings}}). Include 48h-before AND 24h-before reminder touchpoints.`);
+  } else if (hasPriceRise && promo?.early_bird !== false) {
+    promoLines.push(`- Prices go up the day after {{early_bird_deadline}}. Say it that way ("prices go up"), never "early bird". Include 48h-before AND 24h-before reminder touchpoints.`);
   }
   if (promo?.vip_option) {
     // Tells Ennie to surface the VIP add-on via the {{vip_block}} token. The

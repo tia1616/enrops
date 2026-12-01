@@ -24,6 +24,7 @@ const r1 = basePriceForItem({ program: step1, isVip: false, today: jan10, timeZo
 check('step 1 label', r1.label, 'Early bird (through February 21)');
 check('step 1 card note', r1.price_note, 'Early-bird pricing ends February 21');
 check('step 1 price', r1.base_cents, 25000);
+check('step 1 crossed-out price is the full price, as emails quote', r1.standard_cents, 27500);
 
 const r2 = basePriceForItem({ program: step2, isVip: false, today: mar1, timeZone: TZ });
 check('step 2 label', r2.label, 'Price through April 15');
@@ -34,6 +35,7 @@ check('step 2 is a later step', r2.is_later_step, true);
 const rp = basePriceForItem({ program: plain, isVip: false, today: jan10, timeZone: TZ });
 check('ordinary early bird label unchanged', rp.label, 'Early bird (through February 21)');
 check('ordinary early bird note', rp.price_note, 'Early-bird pricing ends February 21');
+check('ordinary early bird crossed-out price unchanged', rp.standard_cents, 28500);
 
 const RealDate = Date;
 globalThis.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(mar1.getTime()); } static now() { return mar1.getTime(); } };
