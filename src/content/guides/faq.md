@@ -115,6 +115,9 @@ Yes. Use **Send a test to** or **Email me a copy** in Message families, and **Se
 ### Why did a parent's reply go somewhere else? {#faq-reply-to}
 Check **Settings → Email sender → Reply-to email**. If it's blank, replies go to the email you signed up with.
 
+### Can families sign up to hear when my camps open? {#faq-camp-notify}
+Yes, through a "Get notified" form on your website. Email hello@enrops.com to connect it, then turn on **Camps you asked about** in **Comms → Automations**. See **Tell families when your camps open**.
+
 ### Can I add a photo to an email to families? {#faq-email-photo}
 Not yet.
 
