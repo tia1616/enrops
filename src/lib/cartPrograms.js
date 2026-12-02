@@ -17,6 +17,8 @@
 // functions still treat it as a list, because that is what the field is and reading
 // it as a list costs nothing if it ever becomes one.
 
+import { audienceMode } from './grades.js';
+
 // Every program row an item refers to: the program itself, plus the VIP bundle's
 // three term legs.
 //
@@ -49,6 +51,18 @@ export function programsInItem(item) {
     push(s.pm);
   }
   return out;
+}
+
+// Does this child's cart need a GRADE? Not when every program in it states its
+// audience in AGES (an age-based camp): the form then asks the birth date only,
+// which the age gate already reads (Jessica 12/2: "reg for camps need to be
+// ages, not grades"). An empty cart, or any grade-based or unstated program,
+// keeps the grade question exactly as before. ONE rule for the field and both
+// Continue checks (registerAdvance), so the asterisk and the gate agree.
+export function childNeedsGrade(child) {
+  const programs = programsForChild(child);
+  if (programs.length === 0) return true;
+  return programs.some((p) => audienceMode(p, { defaultMode: 'grades' }) !== 'ages');
 }
 
 // Every program row across all of a child's items.

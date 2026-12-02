@@ -46,7 +46,7 @@ import { needsAuthorizedPickup, dismissalAnswerIncomplete } from './dismissal.js
 import { birthdateProblem } from './studentBirthdate.js';
 import { namedContacts } from './registrationFields.js';
 import { gradeFitProblem, ageFitProblem, isUnset } from './grades.js';
-import { programsForChild } from './cartPrograms.js';
+import { programsForChild, childNeedsGrade } from './cartPrograms.js';
 
 // The grade gate, in one place so step 0 and step 3 cannot disagree about it.
 //
@@ -140,7 +140,8 @@ export function advanceProblem({
       // unanswered grade is. It says NO to "" / null / undefined and YES to
       // Kindergarten, which is the string "0" here and the number 0 off the
       // database - the one value a truthiness test would have wrongly refused.
-      if (isUnset(s.grade)) return stop('student_grade', "Choose your child's grade.");
+      // Not asked when every program is age-based (cartPrograms childNeedsGrade).
+      if (childNeedsGrade(child) && isUnset(s.grade)) return stop('student_grade', "Choose your child's grade.");
       // Homeroom is a CONFIGURED question as of 2026-08-31, not a lean-vs-legacy
       // one - see StepStudent.jsx. The guard reads the same flag the label's
       // asterisk reads, so the two cannot disagree.
@@ -299,7 +300,7 @@ export function advanceProblem({
           // hands over the same escape the grade-mismatch sentence uses: the
           // provider, who can add the child from the roster by hand.
           const s = c?.student || {};
-          if (programsForChild(c).length > 0 && isUnset(s.grade)) {
+          if (programsForChild(c).length > 0 && childNeedsGrade(c) && isUnset(s.grade)) {
             const who = (s.first_name || '').trim();
             if (c === child) {
               return stop('', who
