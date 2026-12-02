@@ -88,6 +88,63 @@ goal: Families who already know you hear about the class.
 - A 100% code means families pay nothing. Use it for a scholarship or a make-up class.
 - Codes apply on top of sibling savings.
 
+## Camp prices that go up on dates you choose {#camp-pricing}
+
+**Goal:** an early bird price, then higher prices on the dates you pick, for many camps at once.
+
+**When you need it:** before you open registration for a season of camps.
+
+**What to have ready:** each price and the last day it runs, for example $250 through February 21, $265 through April 15, then $275.
+
+Camp pricing isn't on every plan yet. If **Camp pricing** isn't under **Money**, email hello@enrops.com if you'd like to use it.
+
+**Steps**
+1. **Money → Camp pricing → + New schedule.**
+2. Type a **Name**, for example "Half-day summer 2027".
+3. Type the full price. Tap **+ Add an earlier price** for each lower price, and pick its last day.
+4. Leave **One discount per camp week** ticked if the sibling discount and promo codes should wait for full price.
+5. Under **Camps on this schedule**, tick the camps it prices.
+6. Tap **Save schedule**.
+
+**What families see**
+- The price of the day they check out, and when it goes up next, for example "Early-bird pricing ends February 21".
+- On the day a price ends, the next one starts at midnight. You don't have to change anything.
+- Families who already registered keep the price they paid.
+
+**Price new camps automatically**
+- Tick **Use this schedule for new camps automatically**, then pick **half-day camp**, **full-day camp** or **camp of any length**, and a season.
+- Every new camp of that kind in that season starts on the schedule. One-day camps, like no-school days, are never included. Half-day means under 5 hours.
+- When you add a camp in **Programs**, you can also pick its **Price schedule** there.
+
+**Ennie's advice**
+- A price that goes up on a known date gives families a reason to register now. Say the date everywhere: "Early bird ends February 21."
+- Keep it simple: one schedule for every camp of the same length, break camps included.
+
+**If it goes wrong**
+- A camp's price box is locked: it's on a schedule. Change the price in **Money → Camp pricing**, or open the camp and pick **None, I'll type a price** under **Price schedule**.
+- "Couldn't delete that schedule. Take its camps off it first." Untick its camps, save, then delete.
+
+## Stay All Day {#stay-all-day}
+
+Where a site runs a morning camp and an afternoon camp the same week, families can book both, plus a supervised lunch, at one price.
+
+**Steps**
+1. **Money → Camp pricing.** Edit the morning camp's schedule.
+2. Tick **Also set a Stay All Day price** and type a Stay All Day price for each step.
+3. Tap **Save schedule**.
+4. Under **Stay All Day**, check the week is listed and **Offer Stay All Day** is ticked.
+
+**How it works**
+- enrops finds these weeks for you: a morning and an afternoon camp at the same site, on the same days, at least 30 minutes apart for lunch.
+- Families see **Make it Stay All Day** on the camp, then **Book Stay All Day**. A child must fit the ages of both camps.
+- Each Stay All Day child takes a seat in both camps and shows on both rosters.
+- Stay All Day is paid in full. No promo codes.
+- To stop offering a week, untick **Offer Stay All Day**. Families who booked it keep their booking.
+
+**If it goes wrong**
+- "Not offered: the morning camp isn't on a price schedule." Put the morning camp on a schedule with a Stay All Day price.
+- A week you expected isn't listed: check both camps are at the same site, on the same days, with a lunch gap.
+
 ## Families who started but didn't finish {#unfinished-registrations}
 
 - A roster shows "(+N unfinished registrations, not counted)" when a family started registering but didn't pay. They aren't enrolled yet and haven't paid.
