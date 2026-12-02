@@ -22,7 +22,11 @@
 // @deno-types="https://esm.sh/v135/@supabase/supabase-js@2.39.0/dist/module/index.d.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.0';
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
-import { priceCart, validatePromo, discountsAllowedFor } from '../_shared/promoPricing.ts';
+import {
+  priceCart, validatePromo, discountsAllowedFor, basePriceForProgram,
+  scheduleStepNow, stayAllDayLegPrices, type PriceStep,
+} from '../_shared/promoPricing.ts';
+import { ageOutOfRange } from '../_shared/ageFit.ts';
 import { renderWaiverText } from '../_shared/waiverText.ts';
 import { isCampProgram } from '../_shared/campProgram.ts';
 import { sanitizeAttribution } from '../_shared/emailAttribution.ts';
@@ -52,6 +56,9 @@ function vipLegPriceCents(totalCents: number, leg: number): number {
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+// A Stay All Day pair / camp id from the browser is checked to be a uuid before
+// it reaches PostgREST, which would otherwise answer a garbage id with a 500.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -164,14 +171,33 @@ serve(async (req) => {
     // program:{id:X}}` priced ANY single class at the bundle's per-term rate.
     // `vip_item` groups an item's legs so the bundle check below can see them
     // together; `vip_leg` is 0 fall, 1 winter, 2 spring.
+    //
+    // A STAY ALL DAY item (20261202a) is two legs, morning then afternoon,
+    // grouped by `sad_item`; the pair id the browser sent is only a claim, and
+    // the pair is re-resolved and re-checked from the database below.
     type FlatLine = {
       child_index: number; program_id: string; is_vip: boolean;
       vip_item?: number; vip_leg?: number;
+      sad_item?: number; sad_leg?: number; sad_pair_id?: string;
     };
     const flat: FlatLine[] = [];
     let vipItemSeq = 0;
+    let sadItemSeq = 0;
     for (const child of children) {
       for (const item of child.items || []) {
+        const sad = item.isStayAllDay ? item.stayAllDay : null;
+        if (item.isStayAllDay) {
+          const pairId = typeof sad?.pair_id === 'string' ? sad.pair_id : '';
+          const amId = typeof sad?.am?.id === 'string' ? sad.am.id : '';
+          const pmId = typeof sad?.pm?.id === 'string' ? sad.pm.id : '';
+          if (!UUID_RE.test(pairId) || !UUID_RE.test(amId) || !UUID_RE.test(pmId)) {
+            return json({ error: "That Stay All Day option isn't available. Please refresh and try again." }, 400);
+          }
+          const sadItem = sadItemSeq++;
+          flat.push({ child_index: child.child_index, program_id: amId, is_vip: false, sad_item: sadItem, sad_leg: 0, sad_pair_id: pairId });
+          flat.push({ child_index: child.child_index, program_id: pmId, is_vip: false, sad_item: sadItem, sad_leg: 1, sad_pair_id: pairId });
+          continue;
+        }
         const isBundle = !!(item.isVip && item.vipBundle);
         const vipItem = isBundle ? vipItemSeq++ : undefined;
         const progs = isBundle
@@ -225,7 +251,7 @@ serve(async (req) => {
     const allProgramIds = [...new Set(flat.map((f) => f.program_id))];
     const { data: cartPrograms, error: pubErr } = await admin
       .from('programs')
-      .select('id, status, organization_id, runs_own_registration, grade_min, grade_max, age_format, term, program_location_id, day_of_week, class_days, end_date')
+      .select('id, status, organization_id, runs_own_registration, grade_min, grade_max, age_format, age_min, age_max, first_session_date, term, program_location_id, day_of_week, class_days, end_date')
       .in('id', allProgramIds);
     if (pubErr) throw new Error(`cart validation: ${pubErr.message}`);
     const byId = new Map((cartPrograms || []).map((p) => [p.id, p]));
@@ -340,6 +366,58 @@ serve(async (req) => {
       }
     }
 
+    // STAY ALL DAY, server side (20261202a). The browser's pair id is a claim;
+    // here it must be a real pair of THIS business, the two legs must be exactly
+    // its morning then afternoon camp for ONE child, and the two camps must
+    // still make a valid pair today (program_pair_problem - a camp's dates or
+    // times can be edited after the pair was made). The price comes from the
+    // pair's own schedule further down, never from the browser.
+    const sadLegs = new Map<number, FlatLine[]>();
+    for (const f of flat) {
+      if (f.sad_item === undefined) continue;
+      const legs = sadLegs.get(f.sad_item) ?? [];
+      legs.push(f);
+      sadLegs.set(f.sad_item, legs);
+    }
+    const sadStepsByPair = new Map<string, PriceStep[]>();
+    if (sadLegs.size) {
+      const pairIds = [...new Set([...sadLegs.values()].map((legs) => legs[0].sad_pair_id!))];
+      const { data: pairRows, error: pairErr } = await admin
+        .from('program_pairs')
+        .select('id, organization_id, am_program_id, pm_program_id, price_schedules ( organization_id, steps )')
+        .in('id', pairIds);
+      if (pairErr) throw new Error(`stay all day lookup: ${pairErr.message}`);
+      const pairById = new Map((pairRows || []).map((p) => [p.id, p]));
+      for (const legs of sadLegs.values()) {
+        const pair = pairById.get(legs[0].sad_pair_id!);
+        const sched = (pair as { price_schedules?: { organization_id?: string; steps?: PriceStep[] } } | undefined)?.price_schedules;
+        let problem: string | null = null;
+        if (!pair || pair.organization_id !== orgId || sched?.organization_id !== orgId) problem = 'no such pair for this business';
+        else if (legs.length !== 2
+          || legs[0].program_id !== pair.am_program_id || legs[1].program_id !== pair.pm_program_id
+          || legs[0].child_index !== legs[1].child_index) problem = 'legs are not this pair, for one child';
+        else if (!Array.isArray(sched?.steps) || sched!.steps.length === 0) problem = 'pair has no price';
+        else {
+          const { data: why, error: whyErr } = await admin.rpc('program_pair_problem', {
+            p_am: pair.am_program_id, p_pm: pair.pm_program_id,
+          });
+          if (whyErr) throw new Error(`stay all day check: ${whyErr.message}`);
+          if (why) problem = String(why);
+        }
+        if (problem) {
+          console.warn('[create-registration] BLOCKED stay all day:', problem, legs.map((l) => l.program_id));
+          return json({
+            error: "Stay All Day isn't available for these camps right now. Please refresh, or book the camps one at a time.",
+          }, 400);
+        }
+        sadStepsByPair.set(pair!.id, sched!.steps!);
+      }
+      // Pay in full only (Jessica 11/27). create-checkout refuses it too.
+      if (payment_plan) {
+        return json({ error: 'Stay All Day is paid in full. Please turn off the payment plan and try again.' }, 400);
+      }
+    }
+
     // THE GRADE GATE, server side. Jessica made this a gate rather than a warning
     // on 2026-09-03, and the browser half is not the gate - it is the courtesy.
     // This endpoint is public: the same "a screen is not a gate" reasoning three
@@ -379,6 +457,19 @@ serve(async (req) => {
         outOfRange.map((f) => ({ program_id: f.program_id, child_index: f.child_index })));
       return json({
         error: "One of these classes is for a different grade than the child registering for it. Please check the grade, or ask the provider to add them.",
+      }, 400);
+    }
+
+    // THE AGE GATE, server side (_shared/ageFit.ts, twin of grades.js
+    // ageFitProblem). Same reasoning as the grade gate above; a Stay All Day
+    // child is checked against BOTH camps, so must fit both age ranges.
+    const tooYoungOrOld = flat.filter((f) =>
+      ageOutOfRange(byId.get(f.program_id), children[f.child_index]?.student?.birthdate, todayLocal));
+    if (tooYoungOrOld.length) {
+      console.warn('[create-registration] BLOCKED: age outside the camp range',
+        tooYoungOrOld.map((f) => ({ program_id: f.program_id, child_index: f.child_index })));
+      return json({
+        error: "One of these camps is for a different age than the child registering for it. Please check the date of birth, or ask the provider to add them.",
       }, 400);
     }
 
@@ -689,9 +780,22 @@ serve(async (req) => {
       }
     }
 
+    // A Stay All Day leg's price: the pair's current step from ITS schedule,
+    // split across the two camps in proportion to what each costs alone today
+    // (stayAllDayLegPrices). Sibling discount only at the schedule's full price;
+    // never a code. Called only after orgTimeZone is set below.
+    const sadLegPrice = (f: FlatLine) => {
+      const now = new Date();
+      const step = scheduleStepNow(sadStepsByPair.get(f.sad_pair_id!)!, now, orgTimeZone);
+      const legs = sadLegs.get(f.sad_item!)!;
+      const alone = (id: string) => basePriceForProgram(priceById.get(id)!, now, orgTimeZone);
+      const [am, pm] = stayAllDayLegPrices(step.price_cents, alone(legs[0].program_id), alone(legs[1].program_id));
+      return { price_cents: f.sad_leg === 0 ? am : pm, sibling_allowed: step.at_full_price };
+    };
     const toLineInputs = () => flat.map((f) => {
       const vipLeg = f.is_vip ? vipLegPriceCents(vipPriceCents, f.vip_leg ?? 0) : undefined;
       return {
+        ...(f.sad_item !== undefined ? { stay_all_day: sadLegPrice(f) } : {}),
         program: f.is_vip
           ? { id: f.program_id, price_cents: vipLeg!, early_bird_price_cents: null, early_bird_deadline: null }
           : priceById.get(f.program_id)!,
@@ -733,8 +837,9 @@ serve(async (req) => {
       // Only lines allowed a code count toward it (a scheduled camp on an early
       // step is not). If none are, say so rather than accept a code worth $0.
       const lineInputs = toLineInputs();
+      // Stay All Day never takes a code: it is the discount.
       const allowedIdx = lineInputs
-        .map((li, i) => (li.is_vip || discountsAllowedFor(li.program, new Date(), orgTimeZone) ? i : -1))
+        .map((li, i) => (!li.stay_all_day && (li.is_vip || discountsAllowedFor(li.program, new Date(), orgTimeZone)) ? i : -1))
         .filter((i) => i >= 0);
       // Money, not lines: a $0 class is "allowed" but a code on it is worth
       // nothing, and a redemption would still use up a per-family slot.
@@ -742,7 +847,13 @@ serve(async (req) => {
         (s, i) => s + preview.lines[i].base_cents - preview.lines[i].sibling_discount_cents, 0);
       // Only when an early-step camp is what is in the way: a cart of a free
       // class alone keeps exactly the behaviour it had before.
-      const EARLY_STEP_MSG = 'Codes start when early-bird pricing ends. Your early-bird price is already your discount.';
+      // Which sentence: if every line refusing the code is Stay All Day, say so;
+      // otherwise it is an early-step camp. Same choice as pricing.js
+      // promoProblemFor, so the server never contradicts the review screen.
+      const blockedIdx = lineInputs.map((_, i) => i).filter((i) => !allowedIdx.includes(i));
+      const EARLY_STEP_MSG = blockedIdx.length > 0 && blockedIdx.every((i) => lineInputs[i].stay_all_day)
+        ? "Codes don't apply to Stay All Day. It's already a discount."
+        : 'Codes start when early-bird pricing ends. Your early-bird price is already your discount.';
       if (codeRow && allowedIdx.length < lineInputs.length && allowedCents <= 0) {
         return json({ error: EARLY_STEP_MSG, promo_error: true }, 400);
       }
@@ -952,7 +1063,11 @@ serve(async (req) => {
       // class got a second set of signatures and this child's got one too few.
       const childRegIds: string[] = [];
       for (const item of child.items || []) {
-        const programsToRegister = item.isVip && item.vipBundle
+        // Stay All Day: morning then afternoon, the order the flatten pass used
+        // (it already refused a malformed item, so both ids are real here).
+        const programsToRegister = item.isStayAllDay
+          ? [item.stayAllDay?.am, item.stayAllDay?.pm]
+          : item.isVip && item.vipBundle
           ? [item.vipBundle.fall, item.vipBundle.winter, item.vipBundle.spring]
           : [item.program];
 
@@ -964,7 +1079,9 @@ serve(async (req) => {
           if (!prog || typeof prog.id !== 'string' || !prog.id) continue;
 
           // Authoritative amount for this line — same order as the pricing pass.
+          const fl = flat[priceIdx];
           const pl = priced.lines[priceIdx++];
+          if (pl.program_id !== prog.id) throw new Error('registration/price line order mismatch');
 
           const { data: reg, error: rErr } = await admin
             .from('registrations')
@@ -981,7 +1098,11 @@ serve(async (req) => {
               // 'vip' is NOT valid (would throw) — VIP carts use 'vip_new'.
               // Same "is this really a bundle" test as the pricing pass, so a
               // line is never labelled vip_new while priced as a single class.
-              discount_type: item.isVip && item.vipBundle
+              // Half of a Stay All Day booking (20261202a): its share of the pair
+              // price is the discount; rosters badge it from program_pair_id.
+              discount_type: fl?.sad_item !== undefined
+                ? 'stay_all_day'
+                : item.isVip && item.vipBundle
                 ? 'vip_new'
                 : (validatedPromo && pl.promo_discount_cents > 0)
                 ? 'promo'
@@ -989,6 +1110,7 @@ serve(async (req) => {
                 ? 'sibling'
                 : null,
               discount_cents: pl.discount_cents,   // sibling + promo on this line
+              program_pair_id: fl?.sad_pair_id ?? null,
               promo_code_used: validatedPromo ? validatedPromo.code : null,
               how_heard: student.how_heard || null,
               attribution,

@@ -1,6 +1,6 @@
 import React from 'react';
 import { PickupDismissalSection, CustomQuestionsSection, hasPickupSection } from './RegExtraFields.jsx';
-import { GRADE_OPTIONS_LONG, gradeFitProblem } from '../../../lib/grades.js';
+import { GRADE_OPTIONS_LONG, gradeFitProblem, ageFitProblem } from '../../../lib/grades.js';
 import { programsForChild } from '../../../lib/cartPrograms.js';
 import { needsAftercareProvider } from '../../../lib/dismissal.js';
 // The referral answers, incl. the tenant-derived "<provider> email" option, live
@@ -44,7 +44,8 @@ export default function StepStudent({ student, onUpdate, childIndex, regFields =
   // same string rather than two that can drift.
   const gradeWarnings = [...new Set(
     programsForChild(child)
-      .map((program) => gradeFitProblem(program, student.grade, orgName)?.message)
+      .map((program) => (gradeFitProblem(program, student.grade, orgName)
+        || ageFitProblem(program, student.birthdate, orgName))?.message)
       .filter(Boolean),
   )];
   return (

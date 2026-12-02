@@ -299,6 +299,50 @@ export function discountsAllowedFor(program, today = new Date(), timeZone = 'UTC
   return !isEarlyBirdActive(program?.discounts_wait_through ?? null, today, timeZone);
 }
 
+// The step of a price schedule being sold now: the first whose last day has not
+// passed in the business's timezone, else the last (full) price. TWIN of
+// promoPricing.ts scheduleStepNow and the SQL price_schedule_fields.
+export function scheduleStepNow(steps, today = new Date(), timeZone = 'UTC') {
+  for (let i = 0; i < steps.length - 1; i++) {
+    if (isEarlyBirdActive(steps[i].ends_on, today, timeZone)) {
+      return { price_cents: steps[i].price_cents, at_full_price: false, ends_on: steps[i].ends_on, step_number: i + 1 };
+    }
+  }
+  const last = steps[steps.length - 1];
+  return { price_cents: last.price_cents, at_full_price: true, ends_on: null, step_number: steps.length };
+}
+
+// Split a Stay All Day price across its two registrations in proportion to what
+// each camp costs alone today, the odd cent on the morning. TWIN of
+// promoPricing.ts stayAllDayLegPrices (which sets the charge).
+export function stayAllDayLegPrices(totalCents, amAloneCents, pmAloneCents) {
+  const a = Math.max(0, Number(amAloneCents) || 0);
+  const b = Math.max(0, Number(pmAloneCents) || 0);
+  const pm = a + b > 0 ? Math.floor((totalCents * b) / (a + b)) : Math.floor(totalCents / 2);
+  return [totalCents - pm, pm];
+}
+
+// A Stay All Day offer priced now. `sad` = { pair_id, am, pm, steps }.
+// Returns the pair price, what the two camps cost bought separately (the
+// saving a family is shown), each leg's share, the sibling rule, and the label.
+export function stayAllDayPriceNow(sad, timeZone = 'UTC', today = new Date()) {
+  const step = scheduleStepNow(sad.steps, today, timeZone);
+  const amAlone = basePriceForItem({ program: sad.am, isVip: false, today, timeZone }).base_cents;
+  const pmAlone = basePriceForItem({ program: sad.pm, isVip: false, today, timeZone }).base_cents;
+  const separate = amAlone + pmAlone;
+  return {
+    price_cents: step.price_cents,
+    separate_cents: separate,
+    savings_cents: Math.max(0, separate - step.price_cents),
+    leg_cents: stayAllDayLegPrices(step.price_cents, amAlone, pmAlone),
+    sibling_allowed: step.at_full_price,
+    ends_on: step.ends_on,
+    label: step.ends_on
+      ? `Stay All Day (this price through ${formatEarlyBirdDate(step.ends_on)})`
+      : 'Stay All Day',
+  };
+}
+
 // Can this code take anything off THIS cart? null = yes; otherwise the
 // sentence to show. The browser's copy of the checks create-registration makes
 // before it charges (validatePromo in promoPricing.ts, run over the lines
@@ -309,15 +353,21 @@ export function promoProblemFor(cart, promo) {
   const { lines } = calculateCart({ ...cart, promo: null });
   const allowed = lines.filter((l) => l.discounts_allowed);
   const allowedCents = allowed.reduce((s, l) => s + l.subtotal_cents, 0);
-  // Only when an early-step camp is what is in the way (same test as the
+  // Which sentence: all the lines refusing it are Stay All Day, or an early-
+  // step camp is in the way. Same choice as create-registration.
+  const blocked = lines.filter((l) => !l.discounts_allowed);
+  const blockedMsg = blocked.length > 0 && blocked.every((l) => l.is_stay_all_day)
+    ? "Codes don't apply to Stay All Day. It's already a discount."
+    : 'Codes start when early-bird pricing ends. Your early-bird price is already your discount.';
+  // Only when a line that refuses codes is what is in the way (same test as the
   // server): a cart of a free class alone behaves exactly as before.
   if (allowed.length < lines.length && allowedCents <= 0) {
-    return 'Codes start when early-bird pricing ends. Your early-bird price is already your discount.';
+    return blockedMsg;
   }
   const scope = Array.isArray(promo.scope_program_ids) ? promo.scope_program_ids : [];
   if (scope.length && !allowed.some((l) => scope.includes(l.program_id))) {
     return lines.some((l) => scope.includes(l.program_id))
-      ? 'Codes start when early-bird pricing ends. Your early-bird price is already your discount.'
+      ? blockedMsg
       : "That code doesn't apply to anything in your cart.";
   }
   if (promo.min_subtotal_cents != null && allowedCents < promo.min_subtotal_cents) {
@@ -363,16 +413,23 @@ export function calculateCart(cart) {
       const discounts_allowed = item.isVip
         ? true
         : discountsAllowedFor(item.program, new Date(), cart.timezone || 'UTC');
-      const sibling_cents =
-        isSibling && discounts_allowed
-          ? Math.round(base_cents * (sibPct / 100))
-          : 0;
-      const subtotal = base_cents - sibling_cents;
+      // STAY ALL DAY (20261202a): one item, two lines (morning, afternoon),
+      // priced from the pair's schedule and split by stayAllDayLegPrices - the
+      // same numbers create-registration charges. Never a code; the sibling
+      // discount only at the schedule's full price.
+      const sad = item.isStayAllDay && item.stayAllDay
+        ? stayAllDayPriceNow(item.stayAllDay, cart.timezone || 'UTC')
+        : null;
 
       // VIP: expand into 3 cart lines (one per term). Each at $240 per-term price.
       // Each line shows the term-specific program info (curriculum, first_session_date).
       // Standard: just one line as before.
-      const programsForLines = item.isVip && item.vipBundle
+      const programsForLines = sad
+        ? [
+            { prog: item.stayAllDay.am, termLabel: null, sadLeg: 0 },
+            { prog: item.stayAllDay.pm, termLabel: null, sadLeg: 1 },
+          ]
+        : item.isVip && item.vipBundle
         ? [
             { prog: item.vipBundle.fall, termLabel: 'Fall' },
             { prog: item.vipBundle.winter, termLabel: 'Winter' },
@@ -380,8 +437,12 @@ export function calculateCart(cart) {
           ]
         : [{ prog: item.program, termLabel: null }];
 
-      programsForLines.forEach(({ prog, termLabel }) => {
+      programsForLines.forEach(({ prog, termLabel, sadLeg }) => {
         if (!prog) return; // safety: skip if winter/spring missing
+        const lineBase = sad ? sad.leg_cents[sadLeg] : base_cents;
+        const siblingOk = sad ? sad.sibling_allowed : discounts_allowed;
+        const sibling_cents = isSibling && siblingOk ? Math.round(lineBase * (sibPct / 100)) : 0;
+        const subtotal = lineBase - sibling_cents;
         lines.push({
           child_index: child.child_index,
           label,
@@ -426,18 +487,24 @@ export function calculateCart(cart) {
             item.isVip && item.vipBundle?.spring?.first_session_date
               ? item.vipBundle.spring.first_session_date
               : null,
-          base_cents,
+          base_cents: lineBase,
           sibling_discount_cents: sibling_cents,
           subtotal_cents: subtotal,
-          is_legacy,
+          is_legacy: sad ? false : is_legacy,
           is_vip,
           // A scheduled camp's later price step: the review screen must not
           // badge it "Early-bird" (see unproratedBaseForItem).
-          is_later_step,
-          discounts_allowed,
+          is_later_step: sad ? false : is_later_step,
+          // `discounts_allowed` = may take a CODE (promo base below).
+          discounts_allowed: sad ? false : discounts_allowed,
+          ...(sad ? {
+            is_stay_all_day: true,
+            program_pair_id: item.stayAllDay.pair_id,
+            label: sad.label,
+          } : {}),
         });
 
-        subtotal_cents += base_cents;
+        subtotal_cents += lineBase;
         sibling_total_cents += sibling_cents;
       });
     });

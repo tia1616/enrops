@@ -273,6 +273,51 @@ export function gradeFitProblem(program, grade, providerName) {
 // provider" is our word for them, not a parent's. It falls back rather than
 // printing an empty gap, and stays out of this module's own knowledge - the same
 // reason referral.js takes the org name rather than importing a tenant.
+// THE AGE GATE (Jessica 11/27: "age check for all age-based camps"). Until now an
+// age-based class checked nothing - the grade gate is silent for it - so a 4-year-
+// old could book an "Ages 7-10" camp. Same shape and the same silences as
+// gradeFitProblem: no birthdate yet, a class not stated in ages, no range, or a
+// backwards range all return null. Age is counted on the class's FIRST DAY (a
+// child who turns 7 the week before camp is 7 at camp), or today when the class
+// has no start date. Stay All Day needs no rule of its own: both of its camps are
+// in the cart, so a child must fit both (e.g. AM 6-10 and PM 7-12 -> 7-10).
+// TWIN: supabase/functions/_shared/ageFit.ts (the server gate).
+//
+// @returns {null | { code: 'below'|'above', message: string }}
+export function ageFitProblem(program, birthdate, providerName, today = new Date()) {
+  // NOT isUnset: that treats anything non-numeric as blank, and a date string
+  // is non-numeric - it silently switched this gate off for every birthdate.
+  if (!program || typeof birthdate !== 'string' || birthdate.trim() === '') return null;
+  if (audienceMode(program, { defaultMode: null }) !== 'ages') return null;
+  if (rangeBackwards(program.age_min, program.age_max)) return null;
+  const age = ageOnDate(birthdate, program.first_session_date || today.toISOString().slice(0, 10));
+  if (age == null) return null;
+  const lo = isUnset(program.age_min) ? null : Number(program.age_min);
+  const hi = isUnset(program.age_max) ? null : Number(program.age_max);
+  let code = null;
+  if (lo != null && age < lo) code = 'below';
+  else if (hi != null && age > hi) code = 'above';
+  if (!code) return null;
+  const who = (providerName || '').trim();
+  const ask = who ? `ask ${who}` : 'get in touch';
+  return {
+    code,
+    message: `This camp is for ${audienceLabel(program)}. Choose one that matches your child's age, or ${ask} if they should be in this one.`,
+  };
+}
+
+// Whole years old on a date. Both 'YYYY-MM-DD'; null if either can't be read.
+export function ageOnDate(birthdate, onDate) {
+  const b = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(birthdate || ''));
+  const d = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(onDate || ''));
+  if (!b || !d) return null;
+  const [by, bm, bd] = b.slice(1).map(Number);
+  const [dy, dm, dd] = d.slice(1).map(Number);
+  let age = dy - by;
+  if (dm < bm || (dm === bm && dd < bd)) age -= 1;
+  return age;
+}
+
 export function gradeFitMessage(program, providerName) {
   const who = (providerName || '').trim();
   const ask = who ? `ask ${who}` : 'get in touch';

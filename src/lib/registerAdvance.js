@@ -45,7 +45,7 @@
 import { needsAuthorizedPickup, dismissalAnswerIncomplete } from './dismissal.js';
 import { birthdateProblem } from './studentBirthdate.js';
 import { namedContacts } from './registrationFields.js';
-import { gradeFitProblem, isUnset } from './grades.js';
+import { gradeFitProblem, ageFitProblem, isUnset } from './grades.js';
 import { programsForChild } from './cartPrograms.js';
 
 // The grade gate, in one place so step 0 and step 3 cannot disagree about it.
@@ -58,7 +58,12 @@ import { programsForChild } from './cartPrograms.js';
 function gradeGate(child, orgName) {
   for (const program of programsForChild(child)) {
     const problem = gradeFitProblem(program, child?.student?.grade, orgName);
-    if (problem) return problem;
+    if (problem) return { ...problem, field: 'student_grade' };
+    // The age gate rides the same path (grades.js ageFitProblem): an age-based
+    // camp checks the birthdate the way a grade-based class checks the grade,
+    // and "Take me there" lands on the birth date.
+    const ageProblem = ageFitProblem(program, child?.student?.birthdate, orgName);
+    if (ageProblem) return { ...ageProblem, field: 'student_birthdate' };
   }
   return null;
 }
@@ -163,7 +168,7 @@ export function advanceProblem({
       // thing this platform wants is a family who has filled in every screen and
       // signed the waivers before being told no.
       const gradeProblem = gradeGate(child, orgName);
-      if (gradeProblem) return stop('student_grade', gradeProblem.message);
+      if (gradeProblem) return stop(gradeProblem.field, gradeProblem.message);
 
       if (std.dismissal_method?.required && !s.dismissal_method) {
         return stop('dismissal_method', 'Choose how your child leaves at the end of class.');

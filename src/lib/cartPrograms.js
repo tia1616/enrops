@@ -42,6 +42,12 @@ export function programsInItem(item) {
     push(b.winter);
     push(b.spring);
   }
+  // Stay All Day (20261202a): both camps, so every gate reads both.
+  const s = item.isStayAllDay ? item.stayAllDay : null;
+  if (s) {
+    push(s.am);
+    push(s.pm);
+  }
   return out;
 }
 

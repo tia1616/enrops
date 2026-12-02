@@ -36,6 +36,48 @@ export interface CartLineInput {
   child_index: number;      // 0 = first child, >0 = sibling
   is_vip?: boolean;
   vip_price_cents?: number;  // locked per-term VIP price when is_vip
+  // One half of a Stay All Day booking (migration 20261202a): its share of the
+  // pair price, already worked out by stayAllDayLegPrices. A code never applies
+  // to Stay All Day (it IS the discount); the sibling discount only at the
+  // schedule's full price (Jessica 11/27: "sibling 10% on Stay All Day only at
+  // the full-price step, never with a code").
+  stay_all_day?: { price_cents: number; sibling_allowed: boolean };
+}
+
+// ---------------------------------------------------------------------------
+// Price schedules, read directly (a Stay All Day pair is priced from its
+// schedule's steps; a camp is priced from the columns the schedule keeps on it).
+// ---------------------------------------------------------------------------
+export interface PriceStep { price_cents: number; ends_on: string | null }
+
+// The step being sold now: the first whose last day has not passed in the
+// business's timezone (the same end-of-day rule as every early-bird deadline,
+// isEarlyBirdActive), else the last step, the full price. TWIN of the SQL
+// price_schedule_fields and src/lib/pricing.js scheduleStepNow.
+export function scheduleStepNow(
+  steps: PriceStep[],
+  now: Date = new Date(),
+  timeZone = 'UTC',
+): { price_cents: number; at_full_price: boolean; ends_on: string | null; step_number: number } {
+  for (let i = 0; i < steps.length - 1; i++) {
+    if (isEarlyBirdActive(steps[i].ends_on, now, timeZone)) {
+      return { price_cents: steps[i].price_cents, at_full_price: false, ends_on: steps[i].ends_on, step_number: i + 1 };
+    }
+  }
+  const last = steps[steps.length - 1];
+  return { price_cents: last.price_cents, at_full_price: true, ends_on: null, step_number: steps.length };
+}
+
+// Split a Stay All Day price across its two registrations, in proportion to
+// what each half would cost alone today (so a partner report or a refund of one
+// half sees a fair share), the odd cent on the morning. Equal when either
+// weight is unknown. The two always sum to the pair price exactly.
+// TWIN of src/lib/pricing.js stayAllDayLegPrices.
+export function stayAllDayLegPrices(totalCents: number, amAloneCents: number, pmAloneCents: number): [number, number] {
+  const a = Math.max(0, Number(amAloneCents) || 0);
+  const b = Math.max(0, Number(pmAloneCents) || 0);
+  const pm = a + b > 0 ? Math.floor((totalCents * b) / (a + b)) : Math.floor(totalCents / 2);
+  return [totalCents - pm, pm];
 }
 
 export interface PromoCodeRow {
@@ -233,13 +275,17 @@ export function priceCart(
 
   // Pass 1: base + sibling per line.
   const work = lines.map((l) => {
-    const base = l.is_vip ? (l.vip_price_cents ?? 0) : basePriceForProgram(l.program, now, tz);
-    // A camp still on an earlier schedule step takes no sibling discount and no
-    // code (discountsAllowedFor). Year-bundle legs are never scheduled.
-    const allowed = l.is_vip ? true : discountsAllowedFor(l.program, now, tz);
+    const base = l.stay_all_day
+      ? l.stay_all_day.price_cents
+      : l.is_vip ? (l.vip_price_cents ?? 0) : basePriceForProgram(l.program, now, tz);
+    // `allowed` = may take a CODE. A camp still on an earlier schedule step
+    // takes no sibling discount and no code (discountsAllowedFor); Stay All Day
+    // never takes a code; year-bundle legs are never scheduled.
+    const allowed = l.stay_all_day ? false : l.is_vip ? true : discountsAllowedFor(l.program, now, tz);
+    const siblingAllowed = l.stay_all_day ? l.stay_all_day.sibling_allowed : allowed;
     // Sibling applies to every additional child (child_index > 0), VIP included —
     // matches src/lib/pricing.js so the server total equals the review screen.
-    const sibling = allowed && l.child_index > 0 ? Math.round(base * (sibPct / 100)) : 0;
+    const sibling = siblingAllowed && l.child_index > 0 ? Math.round(base * (sibPct / 100)) : 0;
     return { l, base, sibling, afterSibling: base - sibling, promo: 0, allowed };
   });
 

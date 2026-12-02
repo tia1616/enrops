@@ -16,7 +16,7 @@ import { cartFeeOnLines, cartInstallmentFeeShares } from '../../../lib/platformF
 import { spreadCreditAcrossLines } from '../../../lib/creditSpread.js';
 import { programScheduleSummary, formatStartDate, formatDayLabel } from '../../../lib/programSchedule.js';
 import { dismissalSummary } from '../../../lib/dismissal.js';
-import { gradeFitProblem } from '../../../lib/grades.js';
+import { gradeFitProblem, ageFitProblem } from '../../../lib/grades.js';
 // The cart -> program join, shared with StepStudent so the form and the last screen
 // before the card cannot disagree about which class a warning is about. It lived
 // here as a local function first, which is exactly how the two screens drifted.
@@ -204,7 +204,9 @@ export default function StepReview({
                         already attached to the right child and the right class
                         without naming either. */}
                     {(() => {
-                      const problem = gradeFitProblem(programForLine(child, l), student?.grade, orgName);
+                      const prog = programForLine(child, l);
+                      const problem = gradeFitProblem(prog, student?.grade, orgName)
+                        || ageFitProblem(prog, student?.birthdate, orgName);
                       return problem ? (
                         <p role="alert" className="mt-2 rounded-lg border-2 border-j2s-orange-dark/30 bg-j2s-orange-dark/5 px-3 py-2 text-sm text-j2s-orange-dark">
                           {problem.message}
