@@ -18,11 +18,13 @@ export async function loadStayAllDayPairs(supabase, orgId) {
   // price - the same two tests create-registration makes.
   const { data, error } = await supabase
     .from('program_pairs')
-    .select('id, enabled, am_program_id, pm_program_id, am:programs!program_pairs_am_program_id_fkey ( price_schedules ( steps ) )')
+    .select('id, enabled, problem, am_program_id, pm_program_id, am:programs!program_pairs_am_program_id_fkey ( price_schedules ( steps ) )')
     .eq('organization_id', orgId);
   if (error) return [];
   return (data || [])
-    .filter((p) => p.enabled !== false)
+    // Off, or no longer a valid pair (a camp's times or days changed, or it was
+    // cancelled - `problem` is kept by sync_program_pairs): never advertised.
+    .filter((p) => p.enabled !== false && !p.problem)
     .map((p) => ({
       id: p.id,
       am_program_id: p.am_program_id,

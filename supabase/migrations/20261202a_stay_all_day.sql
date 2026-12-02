@@ -63,6 +63,9 @@ begin
   select * into b from programs where id = p_pm;
   if a.id is null or b.id is null then return 'One of those camps no longer exists.'; end if;
   if a.organization_id is distinct from b.organization_id then return 'Both camps must belong to the same business.'; end if;
+  if coalesce(a.status, 'open') = 'cancelled' or coalesce(b.status, 'open') = 'cancelled' then
+    return 'One of these camps is cancelled.';
+  end if;
   if coalesce(cardinality(a.class_days), 0) = 0 or coalesce(cardinality(b.class_days), 0) = 0 then
     return 'Both have to be camps (they run on consecutive days).';
   end if;
@@ -111,6 +114,10 @@ create table if not exists public.program_pairs (
   am_program_id      uuid not null unique references public.programs(id) on delete cascade,
   pm_program_id      uuid not null unique references public.programs(id) on delete cascade,
   enabled            boolean not null default true,
+  -- NULL = a valid pair today; otherwise why not (program_pair_problem),
+  -- kept current by sync_program_pairs. The catalog and the operator screen
+  -- read it (they may not call program_pair_problem); checkout re-checks live.
+  problem            text,
   created_at         timestamptz not null default now(),
   check (am_program_id <> pm_program_id)
 );
@@ -193,20 +200,40 @@ grant select on public.price_schedules to anon;
 -- 2b. Finding pairs.
 -- ---------------------------------------------------------------------------
 -- Adds a pair for every morning/afternoon camp couple program_pair_problem
--- accepts (same business, site, days, 30-minute lunch, not partner-run), the
--- earliest-starting afternoon camp first, skipping any camp already paired.
--- Removes a pair that is no longer valid UNLESS a family booked it - their
--- registrations keep it (checkout re-checks validity before every new sale, and
--- rosters show the role only while both halves are live).
--- Cancelled camps are never paired. Run as the definer, so any edit by an
--- operator who may edit the camps brings the pairs along.
+-- accepts (same business, site, days, 30-minute lunch, not partner-run, not
+-- cancelled), the earliest-starting afternoon camp first, skipping any camp
+-- already paired. Repeats until nothing new pairs, so two morning + two
+-- afternoon camps at one site all pair in one go.
+--
+-- A pair that stops being valid is REMOVED only when all three hold:
+--   - it is switched ON (an operator's "off" is a decision - removing it and
+--     re-finding the pair later would silently switch the week back on);
+--   - nobody holds a live booking on it (cancelled / waitlist rows don't count);
+--   - it is invalid now.
+-- Otherwise it stays, and `problem` says why it isn't valid: the catalog and the
+-- operator screen don't offer it, and checkout re-checks at the moment of sale.
+-- Run as the definer, so any camp edit brings the pairs along.
 create or replace function public.sync_program_pairs(p_org uuid)
 returns void
 language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
+declare
+  v_round int := 0;
+  v_added int;
 begin
+  delete from program_pairs pp
+   where pp.organization_id = p_org
+     and pp.enabled
+     and program_pair_problem(pp.am_program_id, pp.pm_program_id) is not null
+     and not exists (select 1 from registrations r
+                      where r.program_pair_id = pp.id
+                        and coalesce(r.status, '') not in ('cancelled', 'waitlist')
+                        and r.cancelled_at is null);
+
+  loop
+    v_round := v_round + 1;
   insert into program_pairs (organization_id, am_program_id, pm_program_id)
   select distinct on (a.id) a.organization_id, a.id, b.id
     from programs a
@@ -231,16 +258,21 @@ begin
                         and z.first_session_date = a.first_session_date
                         and z.id <> a.id
                         and coalesce(z.status, 'open') <> 'cancelled'
-                        and coalesce(cardinality(z.class_days), 0) > 0
+                        and not coalesce(z.runs_own_registration, false)
+                        and z.end_date is not distinct from a.end_date
+                        and z.class_days::text[] is not distinct from a.class_days::text[]
                         and camp_clock_time(z.end_time) + interval '30 minutes' <= camp_clock_time(a.start_time))
      and program_pair_problem(a.id, b.id) is null
    order by a.id, camp_clock_time(b.start_time)
   on conflict do nothing;
+    get diagnostics v_added = row_count;
+    exit when v_added = 0 or v_round >= 5;
+  end loop;
 
-  delete from program_pairs pp
+  update program_pairs pp
+     set problem = program_pair_problem(pp.am_program_id, pp.pm_program_id)
    where pp.organization_id = p_org
-     and program_pair_problem(pp.am_program_id, pp.pm_program_id) is not null
-     and not exists (select 1 from registrations r where r.program_pair_id = pp.id);
+     and pp.problem is distinct from program_pair_problem(pp.am_program_id, pp.pm_program_id);
 end;
 $$;
 
@@ -254,9 +286,27 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
-  if coalesce(cardinality(new.class_days), 0) > 0
-     or (tg_op = 'UPDATE' and coalesce(cardinality(old.class_days), 0) > 0) then
-    perform sync_program_pairs(new.organization_id);
+  -- A deleted camp frees its partner to pair again; a camp moved to another
+  -- business leaves its old business's pairs to be re-found too.
+  -- Nested IFs, never one OR-chain: OLD doesn't exist on INSERT and NEW doesn't
+  -- on DELETE, and plpgsql doesn't promise to short-circuit.
+  if tg_op = 'INSERT' then
+    if coalesce(cardinality(new.class_days), 0) > 0 then
+      perform sync_program_pairs(new.organization_id);
+    end if;
+  elsif tg_op = 'DELETE' then
+    if coalesce(cardinality(old.class_days), 0) > 0 then
+      perform sync_program_pairs(old.organization_id);
+    end if;
+  else
+    if coalesce(cardinality(old.class_days), 0) > 0 then
+      perform sync_program_pairs(old.organization_id);
+    end if;
+    if coalesce(cardinality(new.class_days), 0) > 0
+       and (new.organization_id is distinct from old.organization_id
+            or coalesce(cardinality(old.class_days), 0) = 0) then
+      perform sync_program_pairs(new.organization_id);
+    end if;
   end if;
   return null;
 end;
@@ -264,7 +314,7 @@ $$;
 
 drop trigger if exists programs_sync_pairs on public.programs;
 create trigger programs_sync_pairs
-  after insert or update of first_session_date, end_date, class_days, start_time, end_time,
+  after insert or delete or update of first_session_date, end_date, class_days, start_time, end_time,
                              program_location_id, status, runs_own_registration, organization_id
   on public.programs
   for each row execute function public.tg_programs_sync_pairs();

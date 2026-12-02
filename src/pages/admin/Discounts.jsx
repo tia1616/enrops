@@ -956,7 +956,7 @@ function StayAllDayPairs({ org, programs, narrow, onSaved }) {
 
   async function load() {
     const [{ data: p, error: pe }, { data: s }] = await Promise.all([
-      supabase.from("program_pairs").select("id, am_program_id, pm_program_id, enabled").eq("organization_id", org.id),
+      supabase.from("program_pairs").select("id, am_program_id, pm_program_id, enabled, problem").eq("organization_id", org.id),
       supabase.from("price_schedules").select("id, name, steps").eq("organization_id", org.id).order("name"),
     ]);
     if (pe) setErr("Couldn't load your Stay All Day weeks.");
@@ -974,6 +974,9 @@ function StayAllDayPairs({ org, programs, narrow, onSaved }) {
 
   // Where the week's price comes from, or why it isn't offered.
   function priceFor(pair) {
+    // Kept only because families booked it (or you switched it off); the
+    // database says why it no longer qualifies.
+    if (pair.problem) return { offered: false, text: `Not offered: ${pair.problem}` };
     const am = byId.get(pair.am_program_id);
     const sched = am?.price_schedule_id ? schedules.find((s) => s.id === am.price_schedule_id) : null;
     if (!sched) return { offered: false, text: "Not offered: the morning camp isn't on a price schedule." };
