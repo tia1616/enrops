@@ -154,6 +154,15 @@ export default function Discounts() {
 
   const flash = (m) => { setToast(m); setTimeout(() => setToast(""), 3000); };
 
+  // After a schedule or pair save: re-read the programs (their prices may have
+  // moved) and say what happened.
+  async function reloadPrograms(message) {
+    const { data } = await supabase.from("programs").select(DISCOUNTS_PROGRAM_COLS)
+      .eq("organization_id", org.id).order("term");
+    if (data) setPrograms(data);
+    if (message) flash(message);
+  }
+
   useEffect(() => {
     if (!org?.id) return;
     let cancelled = false;
@@ -170,7 +179,7 @@ export default function Discounts() {
         // schedules section (which programs are camps, and which schedule each
         // follows). A scheduled camp is left out of the term early-bird cards,
         // the same way apply_term_early_bird leaves it out (20261201a).
-        supabase.from("programs").select("id, curriculum, term, price_cents, early_bird_price_cents, early_bird_deadline, class_days, status, first_session_date, price_schedule_id, program_locations(name)").eq("organization_id", org.id).order("term"),
+        supabase.from("programs").select(DISCOUNTS_PROGRAM_COLS).eq("organization_id", org.id).order("term"),
         supabase.from("organizations").select("sibling_discount_pct").eq("id", org.id).single(),
       ]);
       if (cancelled) return;
@@ -443,14 +452,14 @@ export default function Discounts() {
           org={org}
           programs={programs}
           narrow={narrow}
-          onSaved={async (message) => {
-            const { data } = await supabase.from("programs")
-              .select("id, curriculum, term, price_cents, early_bird_price_cents, early_bird_deadline, class_days, status, first_session_date, price_schedule_id, program_locations(name)")
-              .eq("organization_id", org.id).order("term");
-            if (data) setPrograms(data);
-            flash(message);
-          }}
+          onSaved={reloadPrograms}
         />
+      )}
+
+      {/* Stay All Day: link an AM and a PM camp (same site, same week) and the
+          schedule their together-price follows. Same tier gate. */}
+      {!isLean && (
+        <StayAllDayPairs org={org} programs={programs} narrow={narrow} onSaved={reloadPrograms} />
       )}
 
       {/* Promo codes */}
@@ -918,6 +927,192 @@ function Field({ label, children }) {
     <div style={{ marginBottom: 14 }}>
       <div style={{ fontSize: 12, fontWeight: 700, color: PURPLE, marginBottom: 5 }}>{label}</div>
       {children}
+    </div>
+  );
+}
+
+// The program columns this page reads, in ONE place (both reads use it):
+// class_days/status/first_session_date/price_schedule_id for the camp price
+// schedules section, start/end time and site for Stay All Day pairs. A
+// scheduled camp is left out of the term early-bird cards, the same way
+// apply_term_early_bird leaves it out (20261201a).
+const DISCOUNTS_PROGRAM_COLS =
+  "id, curriculum, term, price_cents, early_bird_price_cents, early_bird_deadline, class_days, status, first_session_date, end_date, start_time, end_time, program_location_id, price_schedule_id, program_locations(name)";
+
+// ---------------------------------------------------------------------------
+// Stay All Day pairs (migration 20261202a; camp model "Stay All Day at AM + PM
+// sites"). A pair = a morning camp + an afternoon camp at one site, the same
+// days, at least 30 minutes apart for lunch, + the price schedule the pair's
+// price follows. The database checks all of that (program_pair_problem, run by
+// the table's trigger) and checkout re-checks it at the moment of sale; this
+// screen asks it first so the operator reads a sentence, not an error.
+// ---------------------------------------------------------------------------
+function StayAllDayPairs({ org, programs, narrow, onSaved }) {
+  const [pairs, setPairs] = useState([]);
+  const [schedules, setSchedules] = useState([]);
+  const [loaded, setLoaded] = useState(false);
+  const [adding, setAdding] = useState(null); // null | { am, pm, schedule }
+  const [problem, setProblem] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState("");
+
+  async function load() {
+    const [{ data: p, error: pe }, { data: s }] = await Promise.all([
+      supabase.from("program_pairs").select("id, am_program_id, pm_program_id, price_schedule_id").eq("organization_id", org.id),
+      supabase.from("price_schedules").select("id, name, steps").eq("organization_id", org.id).order("name"),
+    ]);
+    if (pe) setErr("Couldn't load your Stay All Day pairs.");
+    setPairs(p ?? []);
+    setSchedules(s ?? []);
+    setLoaded(true);
+  }
+  useEffect(() => { if (org?.id) load(); }, [org?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const byId = useMemo(() => new Map(programs.map((p) => [p.id, p])), [programs]);
+  const paired = new Set(pairs.flatMap((p) => [p.am_program_id, p.pm_program_id]));
+  // Camps not already in a pair and not cancelled, soonest first.
+  const free = programs
+    .filter((p) => isCampProgram(p) && p.status !== "cancelled" && !paired.has(p.id))
+    .sort((a, b) => String(a.first_session_date ?? "").localeCompare(String(b.first_session_date ?? "")));
+  const campLabel = (p) => p
+    ? `${p.program_locations?.name ? `${p.program_locations.name} · ` : ""}${p.curriculum}${p.first_session_date ? ` · ${fmtDate(p.first_session_date)}` : ""}${p.start_time ? ` · ${p.start_time}-${p.end_time ?? ""}` : ""}`
+    : "(a camp that no longer exists)";
+  // Afternoon choices: same site and same start day as the morning camp picked.
+  const pmChoices = adding?.am
+    ? free.filter((p) => p.id !== adding.am
+        && p.program_location_id === byId.get(adding.am)?.program_location_id
+        && p.first_session_date === byId.get(adding.am)?.first_session_date)
+    : [];
+
+  // Ask the database whether the two camps make a pair, as soon as both are set.
+  useEffect(() => {
+    let cancelled = false;
+    setProblem("");
+    if (!adding?.am || !adding?.pm) return undefined;
+    (async () => {
+      const { data, error } = await supabase.rpc("program_pair_problem", { p_am: adding.am, p_pm: adding.pm });
+      if (cancelled) return;
+      if (error) setProblem("Couldn't check these two camps. Try again.");
+      else setProblem(data || "");
+    })();
+    return () => { cancelled = true; };
+  }, [adding?.am, adding?.pm]);
+
+  async function save() {
+    if (!adding?.am || !adding?.pm || !adding?.schedule) { setProblem("Pick both camps and a price schedule."); return; }
+    if (problem) return;
+    setSaving(true);
+    const { error } = await supabase.from("program_pairs").insert({
+      organization_id: org.id, am_program_id: adding.am, pm_program_id: adding.pm, price_schedule_id: adding.schedule,
+    });
+    setSaving(false);
+    if (error) {
+      // The trigger's sentence when it is one of ours (23514); otherwise plain.
+      setProblem(error.code === "23514" ? error.message : error.code === "23505"
+        ? "One of those camps is already in a Stay All Day pair."
+        : "Couldn't save the pair.");
+      return;
+    }
+    setAdding(null);
+    await load();
+    await onSaved("Stay All Day pair saved. Families now see it on both camps.");
+  }
+
+  async function changeSchedule(pair, scheduleId) {
+    const { error } = await supabase.from("program_pairs").update({ price_schedule_id: scheduleId })
+      .eq("id", pair.id).eq("organization_id", org.id);
+    if (error) { setErr("Couldn't change that pair's price."); return; }
+    await load();
+    await onSaved("Stay All Day price updated.");
+  }
+
+  async function remove(pair) {
+    if (!window.confirm("Stop offering Stay All Day for these two camps? Families who already booked it keep their booking.")) return;
+    const { error } = await supabase.from("program_pairs").delete().eq("id", pair.id).eq("organization_id", org.id);
+    if (error) { setErr("Couldn't remove that pair."); return; }
+    await load();
+    await onSaved("Stay All Day removed for those camps.");
+  }
+
+  const priceNowLabel = (scheduleId) => {
+    const s = schedules.find((x) => x.id === scheduleId);
+    return s ? `${s.name}: ${describeScheduleSteps(s.steps)}` : "(no price schedule)";
+  };
+
+  return (
+    <div style={{ marginBottom: 24 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4, gap: 12 }}>
+        <div style={{ fontSize: 18, fontWeight: 700, color: PURPLE }}>Stay All Day</div>
+        {!adding && <button type="button" onClick={() => { setProblem(""); setAdding({ am: "", pm: "", schedule: "" }); }} style={primaryBtn(false)}>+ New pair</button>}
+      </div>
+      <p style={{ fontSize: 13, color: MUTED, margin: "0 0 12px" }}>
+        Where a site runs a morning and an afternoon camp the same week, families can book both plus a
+        supervised lunch at one price. Each child takes a seat in both camps.
+      </p>
+      {err && <div style={{ marginBottom: 12, color: "#991b1b", fontSize: 13 }}>{err}</div>}
+
+      {adding && (
+        <div style={{ ...card, display: "grid", gap: 12, marginBottom: 12 }}>
+          <label style={{ fontSize: 13, fontWeight: 600, color: INK }}>
+            Morning camp
+            <select style={{ ...input, marginTop: 4 }} value={adding.am}
+              onChange={(e) => setAdding({ ...adding, am: e.target.value, pm: "" })}>
+              <option value="">Choose a camp…</option>
+              {free.map((p) => <option key={p.id} value={p.id}>{campLabel(p)}</option>)}
+            </select>
+          </label>
+          <label style={{ fontSize: 13, fontWeight: 600, color: INK }}>
+            Afternoon camp
+            <select style={{ ...input, marginTop: 4 }} value={adding.pm} disabled={!adding.am}
+              onChange={(e) => setAdding({ ...adding, pm: e.target.value })}>
+              <option value="">{adding.am ? (pmChoices.length ? "Choose a camp…" : "No other camp at this site that week") : "Choose the morning camp first"}</option>
+              {pmChoices.map((p) => <option key={p.id} value={p.id}>{campLabel(p)}</option>)}
+            </select>
+          </label>
+          <label style={{ fontSize: 13, fontWeight: 600, color: INK }}>
+            Stay All Day price
+            <select style={{ ...input, marginTop: 4 }} value={adding.schedule}
+              onChange={(e) => setAdding({ ...adding, schedule: e.target.value })}>
+              <option value="">{schedules.length ? "Choose a price schedule…" : "Make a price schedule above first"}</option>
+              {schedules.map((s) => <option key={s.id} value={s.id}>{`${s.name}: ${describeScheduleSteps(s.steps)}`}</option>)}
+            </select>
+          </label>
+          {problem && <div style={{ color: "#991b1b", fontSize: 13 }}>{problem}</div>}
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" onClick={save} disabled={saving || !!problem} style={primaryBtn(saving || !!problem)}>{saving ? "Saving…" : "Save pair"}</button>
+            <button type="button" onClick={() => setAdding(null)} disabled={saving} style={ghostBtn}>Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {!loaded ? (
+        <div style={{ fontSize: 13, color: MUTED }}>Loading…</div>
+      ) : pairs.length === 0 ? (
+        !adding && (
+          <div style={{ padding: 20, background: PANEL, border: `1px dashed ${RULE}`, borderRadius: 12, color: MUTED, fontSize: 14 }}>
+            No Stay All Day pairs yet. Pair a morning and an afternoon camp at the same site and week.
+          </div>
+        )
+      ) : (
+        <div style={{ background: PANEL, border: `1px solid ${RULE}`, borderRadius: 12, overflow: "hidden" }}>
+          {pairs.map((pair, i) => (
+            <div key={pair.id} style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "1fr auto", gap: 8, alignItems: "center", padding: "12px 16px", borderTop: i ? `1px solid ${RULE}` : "none" }}>
+              <div>
+                <div style={{ fontSize: 14, fontWeight: 700, color: INK }}>{campLabel(byId.get(pair.am_program_id))}</div>
+                <div style={{ fontSize: 13, color: INK }}>+ lunch + {byId.get(pair.pm_program_id)?.curriculum ?? "(a camp that no longer exists)"}</div>
+                <div style={{ fontSize: 12, color: MUTED }}>{priceNowLabel(pair.price_schedule_id)}</div>
+              </div>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <select aria-label="Stay All Day price" style={{ ...input, width: "auto", padding: "6px 10px" }}
+                  value={pair.price_schedule_id} onChange={(e) => changeSchedule(pair, e.target.value)}>
+                  {schedules.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+                <button type="button" style={ghostBtn} onClick={() => remove(pair)}>Remove</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
