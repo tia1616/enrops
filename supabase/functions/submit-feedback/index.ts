@@ -141,6 +141,15 @@ serve(async (req) => {
       .maybeSingle();
     if (org?.name) orgName = org.name;
 
+    // A partner login (a park, a school: partners_insert_feedback) files under
+    // the provider it works with, so say so; otherwise a park's Ennie help
+    // request reads as that provider asking (2026-12-02). Best effort: an
+    // error keeps the provider wording.
+    const { data: isMember } = await supabase.rpc('is_org_member', { org_id: organization_id });
+    const fromPartner = isMember === false;
+    const orgLabel = fromPartner ? 'Partner of' : 'Provider';
+    const who = fromPartner ? `Partner of ${orgName}` : orgName;
+
     // Notify the platform inbox. Never fail the request on email error.
     let emailed = false;
     try {
@@ -172,12 +181,12 @@ serve(async (req) => {
         <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1a1a1a;line-height:1.5">
           <h2 style="color:#1C004F;margin:0 0 12px">${isHelpRequest ? 'Help request from Ennie chat' : 'New Enrops feedback'}</h2>
           <p style="margin:0 0 4px"><strong>From:</strong> ${esc(user.email ?? 'unknown')}</p>
-          <p style="margin:0 0 4px"><strong>Provider:</strong> ${esc(orgName)}</p>
+          <p style="margin:0 0 4px"><strong>${orgLabel}:</strong> ${esc(orgName)}</p>
           <p style="margin:0 0 12px"><strong>Page:</strong> ${esc(where)}</p>
           <div style="background:#F2F0FF;border:1px solid #e2dfd5;border-radius:10px;padding:14px 16px;white-space:pre-wrap">${esc(storedMessage)}</div>
           <p style="color:#6b6b6b;font-size:12px;margin-top:16px">Reply to this email to respond directly to ${esc(user.email ?? 'the sender')}.</p>
         </div>`;
-      const text = `${isHelpRequest ? 'Help request from Ennie chat' : 'New Enrops feedback'}\nFrom: ${user.email ?? 'unknown'}\nProvider: ${orgName}\nPage: ${where}\n\n${storedMessage}`;
+      const text = `${isHelpRequest ? 'Help request from Ennie chat' : 'New Enrops feedback'}\nFrom: ${user.email ?? 'unknown'}\n${orgLabel}: ${orgName}\nPage: ${where}\n\n${storedMessage}`;
       const r = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${RESEND_API_KEY}` },
@@ -187,7 +196,7 @@ serve(async (req) => {
           // as the body promises.
           to: NOTIFY_EMAIL,
           reply_to: user.email ?? undefined,
-          subject: `${isHelpRequest ? '[Enrops help request]' : '[Enrops feedback]'} ${orgName} — ${user.email ?? 'user'}`,
+          subject: `${isHelpRequest ? '[Enrops help request]' : '[Enrops feedback]'} ${who} —${user.email ?? 'user'}`,
           html,
           text,
         }),

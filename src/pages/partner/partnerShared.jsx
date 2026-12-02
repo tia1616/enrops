@@ -9,7 +9,7 @@
 // person's grants, provider_documents RLS only the documents shown to their
 // partner, and partner_portal_instructors() only that partner's instructors.
 
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { useEnnieLift } from "../../lib/ennieLift.js";
 import EnropsWordmark from "../../components/EnropsWordmark.jsx";
@@ -53,6 +53,16 @@ const PARTNER_STARTERS = [
 // Loaded after the page: the chat (and its markdown renderer) never delays a
 // partner page's first paint.
 const EnnieChat = lazy(() => import("../../components/ennie/EnnieChat.jsx"));
+
+// Ask Ennie is optional: if its file can't load (offline, a stale page after a
+// deploy) the page goes on without it, instead of the app-wide chunk error
+// replacing a roster the person is reading.
+class OptionalWidget extends Component {
+  constructor(props) { super(props); this.state = { failed: false }; }
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(err) { console.warn("Ask Ennie didn't load:", err?.message ?? err); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
 
 // A provider's own page (/partner/<partner id>) is reached from Home, so Home
 // stays lit there: the menu always says where you are.
@@ -162,9 +172,11 @@ export function PartnerShell({ children, onSignOut, feedbackOrg, menu = null }) 
       </div>
       {menu && <PartnerTabBar />}
       {menu?.ennieOrg && (
-        <Suspense fallback={null}>
-          <EnnieChat org={menu.ennieOrg} user={user} audience="partner" helpPath={PARTNER_HELP.to} starters={PARTNER_STARTERS} />
-        </Suspense>
+        <OptionalWidget>
+          <Suspense fallback={null}>
+            <EnnieChat org={menu.ennieOrg} user={user} audience="partner" helpPath={PARTNER_HELP.to} starters={PARTNER_STARTERS} />
+          </Suspense>
+        </OptionalWidget>
       )}
     </div>
   );

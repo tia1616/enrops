@@ -16,7 +16,8 @@
 -- inserts stay service-role only, from ennie-help).
 --
 -- PROD ORDER: this migration BEFORE ennie-help is deployed (the function writes
--- and filters on the column).
+-- and filters on the column) AND before the frontend (the platform Ennie
+-- questions page selects it).
 
 alter table public.ennie_questions
   add column if not exists audience text not null default 'provider';
