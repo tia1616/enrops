@@ -320,15 +320,10 @@ create trigger programs_sync_pairs
   for each row execute function public.tg_programs_sync_pairs();
 revoke all on function public.tg_programs_sync_pairs() from public, anon, authenticated;
 
--- Find the pairs that already exist in every business's camps.
-do $$
-declare o uuid;
-begin
-  for o in select distinct organization_id from programs where coalesce(cardinality(class_days), 0) > 0 loop
-    perform sync_program_pairs(o);
-  end loop;
-end;
-$$;
+-- (The one-time "find the pairs that already exist" pass runs at the end of
+-- section 3: sync_program_pairs reads registrations.program_pair_id, which
+-- section 3 adds. Staging got this file in pieces so never hit the order;
+-- prod, applying it whole on 12/2, did.)
 
 -- ---------------------------------------------------------------------------
 -- 3. Registrations remember they are half of a Stay All Day booking.
@@ -343,6 +338,16 @@ create index if not exists registrations_program_pair_idx
 alter table public.registrations drop constraint if exists registrations_discount_type_check;
 alter table public.registrations add constraint registrations_discount_type_check
   check (discount_type = any (array['sibling', 'legacy', 'vip_returning', 'vip_new', 'promo', 'stay_all_day', null]::text[]));
+
+-- Find the pairs that already exist in every business's camps.
+do $$
+declare o uuid;
+begin
+  for o in select distinct organization_id from programs where coalesce(cardinality(class_days), 0) > 0 loop
+    perform sync_program_pairs(o);
+  end loop;
+end;
+$$;
 
 -- ---------------------------------------------------------------------------
 -- 4. "Is this child's OTHER half still live?" for rosters.
