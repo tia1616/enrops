@@ -127,7 +127,8 @@ export default function ProviderDocumentForm({ partner, editing, kind, onCancel,
   async function remove() {
     if (busy) return;
     const shared = !editing.partner_id ? " It's shared with every partner, so it goes from all of them." : "";
-    const history = editing.versions?.length ? ` Its ${editing.versions.length} earlier version${editing.versions.length === 1 ? "" : "s"} go too.` : "";
+    const n = editing.versions?.length ?? 0;
+    const history = n === 1 ? " Its earlier version goes too." : n > 1 ? ` Its ${n} earlier versions go too.` : "";
     if (!window.confirm(`Remove "${editing.title}"?${shared}${history} This can't be undone.`)) return;
     setBusy("remove"); setError("");
     try {
