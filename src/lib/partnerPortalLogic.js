@@ -68,20 +68,6 @@ export const CHECK_STATUS = {
 
 const CURRENT = EXPIRY_STATUS.current;
 
-// Spec v3's fifth chip word: the partner ran this check itself (20261202r).
-// Grey, and it MEETS the item: the partner is satisfied by its own check, so
-// it is never a gap, never on a to-do list, never red.
-export const HOST_RUN = { label: "Host-run", tone: "neutral", met: true };
-
-/**
- * Whether a chip meets its item: Current, Expiring in 30 days (still valid),
- * or Host-run. ONE rule for the grid, the counts and the stand-in, so a
- * Host-run chip can never be counted as a gap in one place and met in another.
- */
-export function isMet(badge) {
-  return badge?.tone === "good" || badge?.tone === "warn" || badge?.met === true;
-}
-
 /** The line under every chip (spec v3: every chip carries "as of" and its source). */
 function provenance(asOf, source) {
   return [asOf ? `as of ${formatDate(asOf)}` : null, source ? `Source: ${source}` : null].filter(Boolean).join(" · ");
@@ -129,11 +115,10 @@ export function instructorChecklist(row, orgName, today) {
   // another source stands in for an enrops one that is missing, expired or
   // still in review, so a provider on any screening company can reach green
   // (spec v3 Nov 6 check 10). Every other one is its own line.
-  // A partner's own check (Host-run, 20261202r) stands in the same way: that
-  // partner is satisfied by the check it ran.
   const others = (row.clearances || []).map((c) => clearanceLine(c, byProvider));
-  const standIn = isMet(status) ? null
-    : others.find((l) => l.checkType === "background_check" && isMet(l.badge)) ?? null;
+  const okTone = (b) => b?.tone === "good" || b?.tone === "warn";
+  const standIn = okTone(status) ? null
+    : others.find((l) => l.checkType === "background_check" && okTone(l.badge)) ?? null;
 
   const signed = (key, title, date, verb) => ({
     key,
@@ -204,11 +189,6 @@ function bodyName(c) {
 
 /** What a partner reads for who cleared an instructor. */
 export function clearanceLabel(c) {
-  // A partner's own check (20261202r): "Background check run by Happy Valley".
-  if (c?.clearance_body === "host_run") {
-    const type = CHECK_TYPES.find((t) => t.key === c.check_type)?.label ?? "Check";
-    return `${type} run by ${(c.host_name || "").trim() || "the partner"}`;
-  }
   // Spec v3 label: "{Training name} from {organization}".
   if (c?.check_type === "training") {
     const name = (c.item_name || "").trim() || "Training";
@@ -224,11 +204,7 @@ export function clearanceLabel(c) {
 
 /** One checklist line for a status entered from another source. */
 export function clearanceLine(c, byProvider) {
-  const hostRun = c.clearance_body === "host_run";
-  const expiry = EXPIRY_STATUS[c.status] ?? CHECK_STATUS.in_review;
-  // A partner's own check reads Host-run while it is in date; once past its
-  // good-until date it is Expired or Missing like anything else.
-  const badge = hostRun && isMet(expiry) ? HOST_RUN : expiry;
+  const badge = EXPIRY_STATUS[c.status] ?? CHECK_STATUS.in_review;
   const detail = [
     c.completed_on ? `Completed ${formatDate(c.completed_on)}` : null,
     c.expires_on ? `${c.status === "expired" ? "Expired" : "Renews"} ${formatDate(c.expires_on)}` : null,
@@ -239,14 +215,10 @@ export function clearanceLine(c, byProvider) {
     title: clearanceLabel(c),
     badge,
     detail,
-    // The viewer's own date for when it was entered, not UTC's. Spec v3:
-    // "Source: entered by {host name} on {date}" for a partner's own check.
-    meta: provenance(localDateOf(c.entered_at), hostRun ? `entered by ${(c.host_name || "").trim() || "the partner"}` : byProvider),
+    // The viewer's own date for when it was entered, not UTC's.
+    meta: provenance(localDateOf(c.entered_at), byProvider),
     checkType: c.check_type,
     expiresOn: c.expires_on ?? null,
-    // The partner that ran it (its own logins may remove it), or null.
-    hostPartnerId: hostRun ? c.partner_id ?? null : null,
-    id: c.id,
   };
 }
 
@@ -426,7 +398,7 @@ export function providerSummary({ docs, instructors, partnerId, orgName, today, 
   const alsoOnFile = (docs || []).filter(
     (d) => (!d.partner_id || d.partner_id === partnerId) && !countedTypes.has(d.doc_type),
   );
-  const isOk = isMet;
+  const isOk = (badge) => badge?.tone === "good" || badge?.tone === "warn";
   const met = business.filter((b) => isOk(b.badge)).length;
 
   const columns = REQUIREMENTS.filter((r) => r.kind === "instructor" && need.has(r.key)).map((r) => r.key);

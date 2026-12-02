@@ -159,38 +159,11 @@ export async function setRegistrationSystem(orgId, system, other) {
   if (data !== true) throw new Error("Only an owner or admin can change this.");
 }
 
-/** Whether this login may enter checks it ran (a host_admin of the partner; 20261202r). */
-export async function canAddHostChecks(partnerId) {
-  const { data, error } = await supabase.rpc("partner_can_add_checks", { p_partner_id: partnerId });
-  if (error) {
-    console.warn("[partnerPortal] check permission not loaded:", error.message);
-    return false;
-  }
-  return data === true;
-}
-
-/** A partner enters a check it ran itself (Host-run). Throws the database's own sentence. */
-export async function addHostCheck(partnerId, instructorId, f) {
-  const { data, error } = await supabase.rpc("add_host_check", {
-    p_partner_id: partnerId, p_instructor_id: instructorId, p_check_type: f.check_type,
-    p_completed_on: f.completed_on, p_expires_on: f.expires_on || null,
-  });
-  if (error) throw new Error(error.message || "Couldn't save the check.");
-  return data;
-}
-
-/** The partner removes a check it entered; false = refused. */
-export async function removeHostCheck(id) {
-  const { data, error } = await supabase.rpc("remove_host_check", { p_id: id });
-  if (error) throw error;
-  if (data !== true) throw new Error("Only an admin at the partner that added it can remove it.");
-}
-
 /** An instructor's statuses from another source, for the provider's own instructor record. */
 export async function listInstructorClearances(instructorId) {
   const { data, error } = await supabase
     .from("instructor_clearances")
-    .select("id, check_type, clearance_body, clearance_body_other, item_name, scope, completed_on, expires_on, entered_at, partner_id, host:partners(partner_name)")
+    .select("id, check_type, clearance_body, clearance_body_other, item_name, scope, completed_on, expires_on, entered_at")
     .eq("instructor_id", instructorId)
     .order("completed_on", { ascending: false });
   if (error) throw error;

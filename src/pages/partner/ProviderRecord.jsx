@@ -14,10 +14,9 @@ import { useEffect, useState } from "react";
 import DocumentStatusBadge from "../../components/DocumentStatusBadge.jsx";
 import {
   instructorChecklist, documentProvenance, worstBadge, REQUIREMENTS,
-  GRID_DATE, gridCellText, instructorCellDate, registrationLabel, localDateOf, isMet,
+  GRID_DATE, gridCellText, instructorCellDate, registrationLabel, localDateOf,
 } from "../../lib/partnerPortalLogic.js";
 import { getRecordSettings } from "../../lib/partnerPortal.js";
-import HostCheckForm, { RemoveHostCheck } from "./HostCheckForm.jsx";
 import { formatDate, compareByExpiry } from "../../lib/providerDocumentLogic.js";
 import { telHref } from "../../lib/telHref.js";
 
@@ -58,7 +57,7 @@ export function RequirementsCell({ s, viewer = "partner" }) {
   if (!s.total) return <span className="text-sm text-j2s-ink/40">{viewer === "provider" ? "Nothing required" : "None on your list"}</span>;
   const worst = worstBadge(s.business.map((b) => b.badge));
   // Name the gap, so a coordinator knows which one without opening the record.
-  const gaps = s.business.filter((b) => !isMet(b.badge)).map((b) => b.label);
+  const gaps = s.business.filter((b) => b.badge.tone !== "good" && b.badge.tone !== "warn").map((b) => b.label);
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2">
@@ -243,17 +242,10 @@ export function DocumentsTable({ s, orgName, today, onOpen, viewer = "partner", 
  * One row per instructor, one column per REQUIRED item. Clicking a cell shows
  * its source and details underneath. Key it on the partner at the call site: a
  * picked cell must never carry over to another record.
- *
- * `hostChecks` (partner admins only, partner_can_add_checks): { partnerId,
- * onChanged } lets the partner enter a check it ran itself (Host-run,
- * 20261202r) and remove its own. The database decides again on every write.
  */
-export function InstructorGrid({ s, instructors, orgName, today, viewer = "partner", partnerName, hostChecks = null }) {
+export function InstructorGrid({ s, instructors, orgName, today, viewer = "partner", partnerName }) {
   const cols = s.instructors.columns;
   const [picked, setPicked] = useState(null); // { id, r, line } | null
-  const [adding, setAdding] = useState(null); // the instructor row a check is being added for
-  const [notice, setNotice] = useState("");
-  const pick = (p) => { setAdding(null); setNotice(""); setPicked(p); };
   const people = instructors.map((r) => ({ r, lines: instructorChecklist(r, orgName, today) }));
   const name = (r) => [r.first_name, r.last_name].filter(Boolean).join(" ");
   const provider = viewer === "provider";
@@ -323,28 +315,18 @@ export function InstructorGrid({ s, instructors, orgName, today, viewer = "partn
                       {r.shared && lines.filter((l) => l.key.startsWith("clearance:")).map((l) => (
                         <button
                           key={l.key} type="button"
-                          onClick={() => pick({ id: `x:${r.instructor_id}:${l.key}`, r, line: l })}
+                          onClick={() => setPicked({ id: `x:${r.instructor_id}:${l.key}`, r, line: l })}
                           className="mt-0.5 block text-left text-[11px] font-semibold text-j2s-purple hover:underline"
                         >
                           Also: {l.title} ({l.badge.label})
                         </button>
                       ))}
-                      {/* A partner admin enters a check it ran itself (20261202r). */}
-                      {hostChecks && r.shared && (
-                        <button
-                          type="button"
-                          onClick={() => { setPicked(null); setNotice(""); setAdding(r); }}
-                          className="mt-1 block py-0.5 text-left text-[11px] font-semibold text-j2s-purple hover:underline"
-                        >
-                          + Add a check you ran
-                        </button>
-                      )}
                     </th>
                     {!r.shared
                       ? (cols.length > 0 && cell({
                           id: `c:${r.instructor_id}`, badge: lines[0].badge, colSpan: cols.length,
                           text: lines[0].detail ? `${lines[0].badge.label}: ${lines[0].detail.charAt(0).toLowerCase()}${lines[0].detail.slice(1)}` : lines[0].badge.label,
-                          onPick: () => pick({ id: `c:${r.instructor_id}`, r, line: lines[0] }),
+                          onPick: () => setPicked({ id: `c:${r.instructor_id}`, r, line: lines[0] }),
                         }))
                       : cols.map((k) => {
                         const l = lines.find((x) => x.key === k);
@@ -353,7 +335,7 @@ export function InstructorGrid({ s, instructors, orgName, today, viewer = "partn
                           // A stand-in from another source carries its own date (20261103a).
                           text: gridCellText(l.badge, "date" in l ? l.date : instructorCellDate(r, k)),
                           meta: l.meta,
-                          onPick: () => pick({ id: `l:${r.instructor_id}:${k}`, r, line: l }),
+                          onPick: () => setPicked({ id: `l:${r.instructor_id}:${k}`, r, line: l }),
                         }) : <td key={k} className="border-b border-l border-j2s-ink/10" />;
                       })}
                   </tr>
@@ -362,22 +344,7 @@ export function InstructorGrid({ s, instructors, orgName, today, viewer = "partn
             </table>
           </div>
           <div className="px-4 pb-4 pt-3">
-            {notice && <p role="status" className="mb-2 text-sm font-semibold text-emerald-700">{notice}</p>}
-            {adding ? (
-              <HostCheckForm
-                key={adding.instructor_id}
-                partnerId={hostChecks.partnerId}
-                instructor={adding}
-                name={name(adding)}
-                today={today}
-                onCancel={() => setAdding(null)}
-                onSaved={async () => {
-                  setAdding(null);
-                  setNotice(`Saved. ${name(adding)}'s row now shows your check.`);
-                  await hostChecks.onChanged?.();
-                }}
-              />
-            ) : picked ? (
+            {picked ? (
               <div className="rounded-xl border border-j2s-ink/10 bg-[#FBFBFB] p-3 text-sm">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="font-semibold text-j2s-ink">
@@ -390,18 +357,6 @@ export function InstructorGrid({ s, instructors, orgName, today, viewer = "partn
                   {picked.line.detail && <span className="text-j2s-ink/75">{picked.line.detail}</span>}
                 </div>
                 {picked.line.meta && <div className="mt-1 text-[11px] text-j2s-ink/45">{picked.line.meta}</div>}
-                {/* Only the partner that entered a check may remove it. */}
-                {hostChecks && picked.line.hostPartnerId === hostChecks.partnerId && (
-                  <RemoveHostCheck
-                    id={picked.line.id}
-                    label={picked.line.title}
-                    onRemoved={async () => {
-                      setPicked(null);
-                      setNotice("Removed.");
-                      await hostChecks.onChanged?.();
-                    }}
-                  />
-                )}
               </div>
             ) : (
               <p className="text-xs text-j2s-ink/50">Click any cell for where it came from.</p>
