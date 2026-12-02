@@ -26,6 +26,7 @@ import ShareProgram from "../../../components/ShareProgram.jsx";
 // which days a camp may run, how a day is toggled, or what a half day is called.
 import { CAMP_WEEKDAYS, toggleCampDay, isCampDayLength, campDayLengthOptions } from "../../../lib/campCycle.js";
 import { isCampProgram, firstMeetingDayOnOrAfter, campDayMismatchMessage } from "../../../lib/programSchedule.js";
+import { describeScheduleSteps } from "../../../lib/priceSchedule.js";
 import FamiliesPayNote, { useOrgFeeConfig } from "../../../components/FamiliesPayNote.jsx";
 import ShareLink from "../../../components/ShareLink.jsx";
 import EnnieTip from "../../../components/EnnieTip.jsx";
@@ -447,7 +448,17 @@ export default function ProgramsCalendar() {
       .update(patch)
       .eq("id", programId);
     if (updErr) throw updErr;
-    setPrograms((prev) => prev.map((p) => (p.id === programId ? { ...p, ...patch } : p)));
+    // Putting a camp on (or off) a price schedule makes the DATABASE rewrite its
+    // price and early bird (programs_follow_price_schedule), so the patch alone
+    // would leave the old price on screen under a "Saved". Read back what was stored.
+    let stored = {};
+    if ("price_schedule_id" in patch) {
+      const { data: row } = await supabase.from("programs")
+        .select("price_cents, early_bird_price_cents, early_bird_deadline, early_bird_opt_out, price_schedule_step, price_schedule_full_cents, discounts_wait_through")
+        .eq("id", programId).maybeSingle();
+      if (row) stored = row;
+    }
+    setPrograms((prev) => prev.map((p) => (p.id === programId ? { ...p, ...patch, ...stored } : p)));
     // The derived session dates + "N sessions" count shown on the row (the pill, the
     // expanded dates list, Copy list) come from a bulk per-term RPC loaded once, so any
     // save that changes the schedule leaves them stale until a reload -- a "✓ Saved"
@@ -2104,6 +2115,9 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
     age_min: program.age_min ?? "",
     age_max: program.age_max ?? "",
     price_cents: program.price_cents ?? "",
+    // A camp's price schedule (20261201a), chosen here as well as on Money >
+    // Camp pricing (Jessica 12/2). "" = no schedule, the price is typed.
+    price_schedule_id: program.price_schedule_id ?? "",
     // Which pricing-sheet tier this class sits in. Read by the early-bird rule:
     // preschool classes are left out of term-wide early-bird pricing.
     price_tier: program.price_tier ?? "standard",
@@ -2412,6 +2426,19 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
   // distinction worth not relying on in a file this size.
   const isCampDraft = isCampProgram(program);
 
+  // The business's camp price schedules, for the camp's "Price" choice. Read
+  // only for a camp at a full-tier business (registration-only operators have
+  // no schedules). A failed read leaves the list empty and the price typed.
+  const [priceSchedules, setPriceSchedules] = useState([]);
+  useEffect(() => {
+    if (!isCampDraft || isLean || !program.organization_id) return;
+    let off = false;
+    supabase.from("price_schedules").select("id, name, steps")
+      .eq("organization_id", program.organization_id).order("name")
+      .then(({ data }) => { if (!off) setPriceSchedules(data ?? []); });
+    return () => { off = true; };
+  }, [isCampDraft, isLean, program.organization_id]);
+
   async function handleSave() {
     setSaving(true);
     setSaveError(null);
@@ -2625,7 +2652,14 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
         // early bird, so this panel writes neither. The database would replace
         // them anyway (programs_follow_price_schedule); not sending them keeps
         // the save honest about what it changed.
-        ...(program.price_schedule_id ? {} : {
+        // Choosing a schedule here (or "None") writes only the choice: the
+        // database sets the price from it, or, coming OFF a schedule, puts the
+        // schedule's full price back. A price typed in the same save would be
+        // overwritten, so it isn't sent until the camp is off a schedule.
+        ...(isCampDraft && !isLean && (draft.price_schedule_id || "") !== (program.price_schedule_id || "")
+          ? { price_schedule_id: draft.price_schedule_id || null }
+          : {}),
+        ...(program.price_schedule_id || draft.price_schedule_id ? {} : {
           price_cents: draft.price_cents === "" || draft.price_cents === null ? null : Number(draft.price_cents),
         }),
         ...(isLean ? {} : { price_tier: draft.price_tier || "standard" }),
@@ -2635,7 +2669,7 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
         // carry different discounts so there is no single price to write. Writing
         // nulls in any of those would strip a discount families may already be
         // registering under.
-        ...(isLean || !earlyBirdTouched || program.price_schedule_id
+        ...(isLean || !earlyBirdTouched || program.price_schedule_id || draft.price_schedule_id
           ? {}
           : earlyBirdPatch(earlyBirdPreview, earlyBirdOn, new Date(), panelOrg?.timezone || "UTC") ?? {}),
         program_location_id: draft.program_location_id || null,
@@ -3142,15 +3176,42 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
             />
           </ExpandField>
         )}
-        {program.price_schedule_id ? (
+        {isCampDraft && !isLean && (priceSchedules.length > 0 || program.price_schedule_id) && (
+          <ExpandField label="Price schedule">
+            <select
+              value={draft.price_schedule_id || ""}
+              onChange={(e) => set("price_schedule_id", e.target.value)}
+              style={expandInputStyle}
+            >
+              <option value="">None, I'll type a price</option>
+              {priceSchedules.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </ExpandField>
+        )}
+        {program.price_schedule_id || draft.price_schedule_id ? (
           <ExpandField label="Price">
             <div style={{ fontSize: 13, color: "#1a1a1a", lineHeight: 1.45, textTransform: "none", letterSpacing: "normal", fontWeight: 500 }}>
-              {program.early_bird_price_cents != null && program.early_bird_deadline
-                ? `Now $${scheduleDollars(program.early_bird_price_cents)} through ${formatFirstSessionDate(program.early_bird_deadline)}, then $${scheduleDollars(program.price_cents)}`
-                : `$${scheduleDollars(program.price_cents ?? 0)}`}
-              <div style={{ fontSize: 12, color: "#6b6b6b" }}>
-                Set by a camp price schedule. Change it in Money, Discounts.
-              </div>
+              {(() => {
+                // Unsaved choice: say what it WILL do. Saved: what families pay now.
+                const chosen = draft.price_schedule_id || "";
+                if (chosen !== (program.price_schedule_id || "")) {
+                  if (!chosen) {
+                    const was = priceSchedules.find((s) => s.id === program.price_schedule_id);
+                    const full = was?.steps?.[was.steps.length - 1]?.price_cents;
+                    return `After you save: ${full != null ? `$${scheduleDollars(full)}, ` : ""}the schedule's full price. You can change it then.`;
+                  }
+                  const s = priceSchedules.find((x) => x.id === chosen);
+                  return s ? `After you save: ${describeScheduleSteps(s.steps)}` : "After you save, the schedule sets the price.";
+                }
+                return program.early_bird_price_cents != null && program.early_bird_deadline
+                  ? `Now $${scheduleDollars(program.early_bird_price_cents)} through ${formatFirstSessionDate(program.early_bird_deadline)}, then $${scheduleDollars(program.price_cents)}`
+                  : `$${scheduleDollars(program.price_cents ?? 0)}`;
+              })()}
+              {draft.price_schedule_id && (
+                <div style={{ fontSize: 12, color: "#6b6b6b" }}>
+                  Set by the camp price schedule. Change the prices in Money, Camp pricing.
+                </div>
+              )}
             </div>
           </ExpandField>
         ) : (
@@ -3337,7 +3398,7 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
           lines. Also deliberately NOT inside an ExpandField -- its switch is a
           real checkbox, and a bare <label> wrapper would forward every click on
           the caption to it, flipping a price the operator was only reading. */}
-      {!isLean && !program.price_schedule_id && (
+      {!isLean && !program.price_schedule_id && !draft.price_schedule_id && (
         <div style={{ marginTop: 12 }}>
           <EarlyBirdRow
             preview={earlyBirdPreview}

@@ -1858,6 +1858,44 @@ async function resolveCampSessionWelcome(
 // a port of the legacy camp resolver above. A camp-as-program is ONE row, so the
 // camp-run grouping has nothing to collapse, and standing up a second resolver
 // for it would be the parallel-path mistake the camps build spent days undoing.
+// STAY ALL DAY in the camp welcome (20261202a). Only while THIS child's other
+// half is still live and has a place (the roster rule) - a cancelled half must
+// not tell a family their child stays all day. Both strings empty otherwise.
+// deno-lint-ignore no-explicit-any
+function stayAllDayNotes(r: any): { arrival: string; dismissal: string } {
+  const pp = r?.program_pair;
+  const pid = r?.programs?.id;
+  const sid = r?.students?.id;
+  if (!r?.program_pair_id || !pp || !pid || !sid) return { arrival: "", dismissal: "" };
+  const isAm = pid === pp.am_program_id;
+  const isPm = pid === pp.pm_program_id;
+  if (!isAm && !isPm) return { arrival: "", dismissal: "" };
+  const other = isAm ? pp.pm_program_id : pp.am_program_id;
+  // deno-lint-ignore no-explicit-any
+  const live = (pp.registrations ?? []).some((o: any) => o.student_id === sid && o.program_id === other
+    && !o.cancelled_at && o.status !== "cancelled" && o.status !== "waitlist"
+    && (o.payment_status === "paid" || o.status === "confirmed" || o.ach_payment_state === "processing"));
+  if (!live) return { arrival: "", dismissal: "" };
+  const child = r.students?.first_name || "Your child";
+  if (isAm) {
+    const pm = pp.pm?.curriculum || "the afternoon camp";
+    const end = pp.pm?.end_time ? ` at ${pp.pm.end_time}` : "";
+    return {
+      arrival: `Stay All Day: please pack a lunch for ${child}.`,
+      dismissal: `Stay All Day: ${child} stays for a supervised lunch and the afternoon camp (${pm}). Pick up from the afternoon camp${end}, not at the end of this one.`,
+    };
+  }
+  const am = pp.am?.curriculum || "the morning camp";
+  return {
+    arrival: `Stay All Day: ${child} comes straight from the morning camp (${am}) after lunch. No separate drop-off.`,
+    dismissal: "",
+  };
+}
+
+function joinNotes(note: string, site: string): string {
+  return [note, site].map((s) => (s ?? "").trim()).filter(Boolean).join(" ");
+}
+
 async function resolveCampProgramWelcome(
   supabase: SupabaseClient,
   a: AutomationRow,
@@ -1872,7 +1910,9 @@ async function resolveCampProgramWelcome(
       id, parent_id, registered_at,
       students!inner ( id, first_name ),
       parents!inner ( id, first_name, email ),
-      programs!inner ( id, curriculum, runs_own_registration, day_of_week, class_days, first_session_date, end_date, start_time, end_time, program_location_id, curriculum_id, room, program_locations ( name, parent_arrival_instructions, parent_dismissal_instructions, room_number ), curricula ( final_showcase, mid_term_skills, final_recap_skills ) )
+      programs!inner ( id, curriculum, runs_own_registration, day_of_week, class_days, first_session_date, end_date, start_time, end_time, program_location_id, curriculum_id, room, program_locations ( name, parent_arrival_instructions, parent_dismissal_instructions, room_number ), curricula ( final_showcase, mid_term_skills, final_recap_skills ) ),
+      program_pair_id,
+      program_pair:program_pairs ( am_program_id, pm_program_id, am:programs!program_pairs_am_program_id_fkey ( curriculum, start_time ), pm:programs!program_pairs_pm_program_id_fkey ( curriculum, end_time ), registrations ( student_id, program_id, status, payment_status, ach_payment_state, cancelled_at ) )
     `;
   const base = () => supabase
     .from("registrations")
@@ -1973,8 +2013,11 @@ async function resolveCampProgramWelcome(
       final_showcase_raw: r.programs.curricula?.final_showcase ?? "",
       mid_term_skills_raw: (r.programs.curricula?.mid_term_skills as string[] | null) ?? [],
       final_recap_skills_raw: (r.programs.curricula?.final_recap_skills as string[] | null) ?? [],
-      arrival_instructions_raw: r.programs.program_locations?.parent_arrival_instructions ?? "",
-      dismissal_instructions_raw: r.programs.program_locations?.parent_dismissal_instructions ?? "",
+      // Stay All Day (20261202a): the morning camp's email says lunch + pick up
+      // from the afternoon camp; the afternoon camp's says no separate drop-off.
+      // Ahead of the site's own instructions, which still follow.
+      arrival_instructions_raw: joinNotes(stayAllDayNotes(r).arrival, r.programs.program_locations?.parent_arrival_instructions ?? ""),
+      dismissal_instructions_raw: joinNotes(stayAllDayNotes(r).dismissal, r.programs.program_locations?.parent_dismissal_instructions ?? ""),
       // Only the days this family still gets — a mid-camp joiner is never shown
       // a date that has passed.
       session_dates_raw: sessionsOnOrAfter(sessions, today),

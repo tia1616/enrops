@@ -874,7 +874,9 @@ serve(async (req) => {
 
       // Confirmation email (unchanged from v16)
       const { data: regs } = await admin.from('registrations').select(
-        `id, amount_cents, programs(id, curriculum, day_of_week, start_time, end_time, first_session_date, term, room, program_locations(name, address, parent_arrival_instructions, parent_dismissal_instructions, room_number)), students(first_name, last_name)`,
+        // program_pair: a Stay All Day half (20261202a) - the email says to pack
+        // a lunch and where/when to pick up. The two halves are bought together.
+        `id, amount_cents, program_pair_id, program_pair:program_pairs(am_program_id, pm_program_id, am:programs!program_pairs_am_program_id_fkey(curriculum), pm:programs!program_pairs_pm_program_id_fkey(curriculum, end_time)), programs(id, curriculum, day_of_week, start_time, end_time, first_session_date, term, room, program_locations(name, address, parent_arrival_instructions, parent_dismissal_instructions, room_number)), students(first_name, last_name)`,
       ).in('id', regIds);
 
       // Tenant slug for portal URLs in the confirmation email. Never default
@@ -2479,6 +2481,26 @@ async function settleDonation(
   }
 }
 
+// The Stay All Day note on a confirmation row (20261202a), or '' for any other
+// registration. Morning half: pack a lunch, pick up from the afternoon camp.
+// Afternoon half: no separate drop-off. Camp names are escaped (free text).
+// deno-lint-ignore no-explicit-any
+function stayAllDayLine(r: any): string {
+  const pp = r?.program_pair;
+  const pid = r?.programs?.id;
+  if (!r?.program_pair_id || !pp || !pid) return '';
+  if (pid === pp.am_program_id) {
+    const pm = escapeHtml(pp.pm?.curriculum || 'the afternoon camp');
+    const end = pp.pm?.end_time ? ` at ${escapeHtml(pp.pm.end_time)}` : '';
+    return `pack a lunch. Your child stays for a supervised lunch and ${pm}; pick up from the afternoon camp${end}.`;
+  }
+  if (pid === pp.pm_program_id) {
+    const am = escapeHtml(pp.am?.curriculum || 'the morning camp');
+    return `your child comes straight from ${am} after lunch. No separate drop-off.`;
+  }
+  return '';
+}
+
 async function sendConfirmationEmail({
   admin, brand, to, parentName, registrations, totalCents, sessionId, useInstallments, installmentInfo,
   donationCents = 0, donationCoveredFeeCents = 0, enropsFeeCents = 0, bankDiscountCents = 0,
@@ -2561,6 +2583,7 @@ async function sendConfirmationEmail({
           <div style="font-size:14px;color:#6b6880;margin-top:4px;">${s?.first_name || ''} ${s?.last_name || ''} &middot; ${locationName}</div>
           <div style="font-size:14px;color:#6b6880;margin-top:4px;">${p?.day_of_week || ''}s &middot; ${timeDisplay}</div>
           <div style="font-size:13px;color:${brand.primary_color};margin-top:8px;font-weight:600;">First session: ${firstDate}</div>
+          ${stayAllDayLine(r) ? `<div style="font-size:13px;color:#1A1530;margin-top:6px;"><strong>Stay All Day:</strong> ${stayAllDayLine(r)}</div>` : ''}
         </td>
         <td style="padding:16px;text-align:right;vertical-align:top;border-bottom:${hasArrival ? 'none' : '1px solid #EDE9FE'};font-family:${brand.font_family};font-weight:700;color:#1A1530;">
           ${fmt(r.amount_cents)}

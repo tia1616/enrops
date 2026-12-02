@@ -525,7 +525,7 @@ export default function Dashboard() {
       // 2a. Afterschool registrations
       const { data: asRegs } = await supabase
         .from('registrations')
-        .select(`id, status, registered_at, program_id,
+        .select(`id, status, registered_at, program_id, program_pair_id,
           students(id, first_name, last_name, dismissal_method, aftercare_provider),
           programs(
             id, curriculum, curriculum_id, day_of_week, start_time, end_time,
@@ -640,6 +640,9 @@ export default function Dashboard() {
 
         const entry = {
           id: r.id, type: 'afterschool',
+          // Half of a Stay All Day booking (20261202a): badged on the card so
+          // the two camps read as one booking. The family's own rows only.
+          stayAllDay: !!r.program_pair_id,
           student: r.students,
           name: pr?.curriculum || 'Class',
           // Parents kept emailing to ask which room, because the room was typed
@@ -1399,7 +1402,17 @@ function ClassCard({ enrollment: e, expanded, onToggle }) {
   return (
     <div className="rounded-2xl border border-j2s-purple/10 bg-white shadow-card overflow-hidden">
       <div className="p-4">
-        <p className="font-semibold text-j2s-purple">{e.name}</p>
+        <p className="font-semibold text-j2s-purple">
+          {e.name}
+          {e.stayAllDay && (
+            <span className="ml-2 rounded-full bg-j2s-orange/15 px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-j2s-orange-dark">
+              Stay All Day
+            </span>
+          )}
+        </p>
+        {e.stayAllDay && (
+          <p className="mt-1 text-xs text-j2s-ink/60">Both camps plus a supervised lunch. Pack a lunch each day.</p>
+        )}
         <div className="mt-1 space-y-0.5 text-sm text-j2s-ink/60">
           {e.venue && <p>at {e.venue}</p>}
           {e.day && <p>{e.day}s, {fmtTime(e.startTime)}{e.endTime ? `–${fmtTime(e.endTime)}` : ''}</p>}

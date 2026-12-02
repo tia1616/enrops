@@ -25,6 +25,7 @@ import PriceTierField from "../../../components/PriceTierField.jsx";
 // which imports nothing - terms.js pulls in the supabase client, so anything
 // defined there cannot be unit-tested by the repo's plain-node runner.
 import { campTermForDate, firstMeetingDayOnOrAfter, campDayMismatchMessage } from "../../../lib/programSchedule.js";
+import { autoScheduleFor, describeScheduleSteps } from "../../../lib/priceSchedule.js";
 import { classTermFor, isTermOnSale } from "../../../lib/classSeasons.js";
 import ShareProgram from "../../../components/ShareProgram.jsx";
 import FamiliesPayNote, { useOrgFeeConfig } from "../../../components/FamiliesPayNote.jsx";
@@ -259,6 +260,18 @@ export default function QuickProgramBuilder() {
   // the question. Half day stores 'morning' - see CAMP_DAY_LENGTHS for why that
   // is the cell and not a claim about the time of day.
   const [campDayLength, setCampDayLength] = useState("");
+  // Camp price schedules (with their auto-join rules) and the one she picked:
+  // "" = whatever her rule says, "none" = type a price, else a schedule id.
+  const [priceSchedules, setPriceSchedules] = useState([]);
+  const [pickedScheduleId, setPickedScheduleId] = useState("");
+  useEffect(() => {
+    if (!org?.id || org?.instructor_pay_model === "enrops_platform") return;
+    let off = false;
+    supabase.from("price_schedules").select("id, name, steps, auto_term, auto_camp_length")
+      .eq("organization_id", org.id).order("name")
+      .then(({ data }) => { if (!off) setPriceSchedules(data ?? []); });
+    return () => { off = true; };
+  }, [org?.id, org?.instructor_pay_model]);
   // A CAMP'S SEASON COMES FROM ITS DATES. Nothing to ask.
   //
   // This was a dropdown for about an hour. Jessica: "why does it still ask which
@@ -653,10 +666,31 @@ export default function QuickProgramBuilder() {
     }
   }
 
-  const priceCents = Math.round(parseFloat(price || "0") * 100);
+  const typedCents = Math.round(parseFloat(price || "0") * 100);
   const spotsNum = parseInt(spots || "0", 10);
   const sessionsNum = parseInt(sessions || "0", 10);
-  const priceValid = price !== "" && Number.isFinite(priceCents) && priceCents >= 0;
+  const typedValid = price !== "" && Number.isFinite(typedCents) && typedCents >= 0;
+
+  // A CAMP ON A PRICE SCHEDULE (20261201a/20261202t). The schedule her rule
+  // names for this kind of camp is applied by the database on insert anyway;
+  // showing it here means the form says what will happen instead of asking
+  // for a price that gets replaced. She can pick another schedule; "none" is
+  // only offered when no rule claims the camp (the rule would re-apply it -
+  // take it off on the camp afterwards). Full-tier businesses only, the same
+  // gate as the schedules themselves. `org?.instructor_pay_model` directly:
+  // isLean is declared further down (component TDZ).
+  const scheduleTier = isCamp && org?.instructor_pay_model !== "enrops_platform";
+  const autoSchedule = scheduleTier
+    ? autoScheduleFor(priceSchedules, { term: effectiveTerm, class_days: campDays, start_time: startTime, end_time: endTime })
+    : null;
+  const appliedSchedule = !scheduleTier ? null
+    : pickedScheduleId === "none" && !autoSchedule ? null
+    : (priceSchedules.find((s) => s.id === pickedScheduleId) ?? autoSchedule);
+  const scheduleFullCents = appliedSchedule?.steps?.[appliedSchedule.steps.length - 1]?.price_cents ?? null;
+  // What the rest of the form reads: the schedule's full price when one
+  // applies (the database sets the real step on insert), else the typed one.
+  const priceCents = appliedSchedule ? scheduleFullCents : typedCents;
+  const priceValid = appliedSchedule ? Number.isFinite(scheduleFullCents) : typedValid;
 
   // Warn (don't block) when the first class date falls on a different weekday
   // than the selected day — the derived sessions follow the date, not the day.
@@ -1047,6 +1081,9 @@ export default function QuickProgramBuilder() {
         // in one surface starts reading back differently in the other.
         ...audiencePatch(audienceMode, { gradeMin, gradeMax, ageMin, ageMax }),
         price_cents: priceCents,
+        // Explicit, so a schedule she picked wins over her rule's; the
+        // database follows it and sets the real price step on insert.
+        ...(appliedSchedule ? { price_schedule_id: appliedSchedule.id } : {}),
         program_type: "standard",
         ...(isLean ? {} : {
           price_tier: priceTier || "standard",
@@ -1054,7 +1091,7 @@ export default function QuickProgramBuilder() {
           // different ones, or when the lookup failed -- in all three the insert
           // leaves the columns out and the class is created without one, which
           // is what a class created here already gets today.
-          ...(earlyBirdPatch(earlyBirdPreview, earlyBirdOn, new Date(), org?.timezone || "UTC") ?? {}),
+          ...(appliedSchedule ? {} : earlyBirdPatch(earlyBirdPreview, earlyBirdOn, new Date(), org?.timezone || "UTC") ?? {}),
         }),
         photo_url: photoUrl || null, // optional; NULL renders the no-image card
         runs_own_registration: false, // native enrops checkout
@@ -2137,26 +2174,50 @@ export default function QuickProgramBuilder() {
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
           <div>
-            <label style={labelStyle} htmlFor="qpb-price">Price</label>
-            <div style={{ position: "relative" }}>
-              <span style={{ position: "absolute", left: 12, top: 10, color: MUTED, fontSize: 15 }}>$</span>
-              <input
-                id="qpb-price"
-                style={{ ...inputStyle, paddingLeft: 24 }}
-                value={price}
-                onChange={(e) => setPrice(e.target.value.replace(/[^0-9.]/g, ""))}
-                inputMode="decimal"
-                placeholder="0.00"
-              />
-            </div>
-            {/* priceValid, not priceCents alone: an in-progress "12." parses to
-                1200 and would flash a confident "families pay $12.36" at a
-                half-typed number. */}
-            <FamiliesPayNote
-              priceCents={priceValid ? priceCents : null}
-              feeConfig={feeConfig}
-              style={{ color: INK }}
-            />
+            <label style={labelStyle} htmlFor={scheduleTier && priceSchedules.length ? "qpb-price-schedule" : "qpb-price"}>Price</label>
+            {scheduleTier && priceSchedules.length > 0 && (
+              <select
+                id="qpb-price-schedule"
+                style={{ ...inputStyle, marginBottom: 6 }}
+                value={appliedSchedule ? appliedSchedule.id : "none"}
+                onChange={(e) => setPickedScheduleId(e.target.value)}
+              >
+                {!autoSchedule && <option value="none">Type a price</option>}
+                {priceSchedules.map((s) => <option key={s.id} value={s.id}>Schedule: {s.name}</option>)}
+              </select>
+            )}
+            {appliedSchedule ? (
+              <div style={{ ...helpStyle, color: INK }}>
+                {describeScheduleSteps(appliedSchedule.steps)}
+                {appliedSchedule.id === autoSchedule?.id && (
+                  <div style={{ color: MUTED }}>
+                    New camps like this start on "{appliedSchedule.name}" automatically.
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                <div style={{ position: "relative" }}>
+                  <span style={{ position: "absolute", left: 12, top: 10, color: MUTED, fontSize: 15 }}>$</span>
+                  <input
+                    id="qpb-price"
+                    style={{ ...inputStyle, paddingLeft: 24 }}
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value.replace(/[^0-9.]/g, ""))}
+                    inputMode="decimal"
+                    placeholder="0.00"
+                  />
+                </div>
+                {/* priceValid, not priceCents alone: an in-progress "12." parses to
+                    1200 and would flash a confident "families pay $12.36" at a
+                    half-typed number. */}
+                <FamiliesPayNote
+                  priceCents={priceValid ? priceCents : null}
+                  feeConfig={feeConfig}
+                  style={{ color: INK }}
+                />
+              </>
+            )}
             {!isLean && (
               <div style={{ marginTop: 10 }}>
                 <label style={labelStyle} htmlFor="qpb-price-tier">Price tier</label>
@@ -2182,8 +2243,9 @@ export default function QuickProgramBuilder() {
           </div>
         </div>
 
-        {/* Full width, below the price pair: it is a sentence, not a field. */}
-        {!isLean && (
+        {/* Full width, below the price pair: it is a sentence, not a field.
+            Not for a scheduled camp: its schedule IS its early bird. */}
+        {!isLean && !appliedSchedule && (
           <EarlyBirdRow
             preview={earlyBirdPreview}
             enabled={earlyBirdOn}

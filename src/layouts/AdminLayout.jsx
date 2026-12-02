@@ -128,6 +128,9 @@ const NAV = [
       // route back under the gate. One rule now does both jobs.
       { to: "/admin/payouts", label: "Payroll calculator", instructorsOnly: true },
       { to: "/admin/discounts", label: "Discounts" },
+      // Camp price schedules + Stay All Day (Jessica 12/2: out of Discounts).
+      // fullTierOnly: registration-only operators never had these sections.
+      { to: "/admin/camp-pricing", label: "Camp pricing", fullTierOnly: true },
     ],
   },
   {
@@ -332,6 +335,9 @@ function tabApplies(tab, org) {
   if (tab.regOnly && !usesReg) return false;
   if (tab.outsideRegOnly && usesReg) return false;
   if (tab.instructorsOnly && !canManageInstructors(org)) return false;
+  // Later-tier pricing (camp schedules, Stay All Day): hidden for
+  // registration-only operators, the gate Discounts used for these sections.
+  if (tab.fullTierOnly && org?.instructor_pay_model === "enrops_platform") return false;
   return true;
 }
 

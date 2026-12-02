@@ -9,6 +9,8 @@
 // zero (at most 9 digits), each dearer than the one before, every step but the
 // last has a last day, the days go forward, the last step (the full price) has none.
 
+import { to24h } from './timeText.js';
+
 const fmt = (d) =>
   new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const dollars = (c) => (c % 100 === 0 ? `$${c / 100}` : `$${(c / 100).toFixed(2)}`);
@@ -85,4 +87,52 @@ export function scheduleStepOn(steps, todayIso) {
     if (steps[i].ends_on >= todayIso) return steps[i];
   }
   return steps[steps.length - 1];
+}
+
+// ---------------------------------------------------------------------------
+// Which NEW camps a schedule picks up by itself (migration 20261202t). The
+// database does it on insert (tg_programs_auto_price_schedule); these are the
+// screen's copies of the same rule, so the editor can tick the existing camps
+// that match and the camp builder can say which schedule a new camp will get.
+//
+// Half-day = under 5 hours a day (prod 12/2: J2S half-days are 2-3 hours, full
+// days 6). A one-day camp never matches: no-school days are one-day camps and
+// a season's camp prices must not touch them (Jessica 12/1).
+// ---------------------------------------------------------------------------
+export const CAMP_LENGTH_LABELS = {
+  half_day: 'half-day camps',
+  full_day: 'full-day camps',
+  any: 'camps of any length',
+};
+
+const minutesOf = (t) => {
+  const hhmm = to24h(t);
+  if (!hhmm) return null;
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+};
+
+// 'half_day' | 'full_day' | null (times unreadable). Twin of camp_length_kind.
+export function campLengthKind(start, end) {
+  const s = minutesOf(start);
+  const e = minutesOf(end);
+  if (s == null || e == null || e <= s) return null;
+  return e - s < 300 ? 'half_day' : 'full_day';
+}
+
+// Does this schedule's rule claim this camp? Same tests as the trigger, minus
+// "has no schedule yet" (callers decide what to do with a camp already on one).
+export function autoRuleMatches(schedule, program) {
+  if (!schedule?.auto_term || !schedule?.auto_camp_length || !program) return false;
+  if ((program.term || '') !== schedule.auto_term) return false;
+  if (!Array.isArray(program.class_days) || program.class_days.length < 2) return false;
+  if (schedule.auto_camp_length === 'any') return true;
+  return campLengthKind(program.start_time, program.end_time) === schedule.auto_camp_length;
+}
+
+// The schedule a new camp will start on, or null. A specific length beats
+// "any", like the trigger's ORDER BY; the unique index makes each pick single.
+export function autoScheduleFor(schedules, program) {
+  const hits = (schedules ?? []).filter((s) => autoRuleMatches(s, program));
+  return hits.find((s) => s.auto_camp_length !== 'any') ?? hits[0] ?? null;
 }
