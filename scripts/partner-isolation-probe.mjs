@@ -128,6 +128,9 @@ const DOCUMENT_FIELDS = new Set([
   'id', 'organization_id', 'partner_id', 'doc_type', 'title', 'received_on', 'effective_on',
   'expires_on', 'storage_path', 'original_filename', 'created_by', 'created_at', 'updated_at', 'expiry_status',
   'uploaded_by_partner_id',
+  // 20261202s: when the provider was emailed about a document THIS partner
+  // added; NULL on every other document. Nothing about the provider or others.
+  'provider_notified_at',
 ]);
 const MEMBERSHIP_FIELDS = new Set(['partner_id', 'partner_name', 'organization_id', 'organization_name', 'organization_slug']);
 // 20261119a. A roster carries only what the emailed roster PDF prints: never a
