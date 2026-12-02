@@ -196,7 +196,7 @@ serve(async (req) => {
           // as the body promises.
           to: NOTIFY_EMAIL,
           reply_to: user.email ?? undefined,
-          subject: `${isHelpRequest ? '[Enrops help request]' : '[Enrops feedback]'} ${who} —${user.email ?? 'user'}`,
+          subject: `${isHelpRequest ? '[Enrops help request]' : '[Enrops feedback]'} ${who} — ${user.email ?? 'user'}`,
           html,
           text,
         }),
