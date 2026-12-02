@@ -327,6 +327,10 @@ export default function Home() {
       .invoke('org-fee-config', { body: { slug: org.slug } })
       .then(({ data }) => setFeeConfig(data || null))
       .catch(() => setFeeConfig(null));
+    // Stay All Day pairs (src/lib/stayAllDay.js): same reasoning - started
+    // now, not awaited, so the cards never wait on it; the offer appears when
+    // it lands. [] on failure = no offer.
+    loadStayAllDayPairs(supabase, org.id).then(setSadPairs).catch(() => setSadPairs([]));
 
     // The picker belongs to the org we are ABOUT to load, so clear it here.
     // This component does NOT remount when the :slug route param changes - that
@@ -628,8 +632,6 @@ export default function Home() {
     setSchools(sc || []);
     setPrograms(pg || []);
     setVipBundles(bundles);
-    // Stay All Day pairs (src/lib/stayAllDay.js); [] on failure = no offer.
-    setSadPairs(await loadStayAllDayPairs(supabase, org?.id));
     setWeeklyClasses(wc || []);
     setLoading(false);
   }
