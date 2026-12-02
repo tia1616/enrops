@@ -24,7 +24,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.0';
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
 import {
   priceCart, validatePromo, discountsAllowedFor, basePriceForProgram,
-  scheduleStepNow, stayAllDayLegPrices, type PriceStep,
+  scheduleStepNow, stayAllDayLegPrices, stayAllDayStepsFrom, type PriceStep,
 } from '../_shared/promoPricing.ts';
 import { ageOutOfRange } from '../_shared/ageFit.ts';
 import { renderWaiverText } from '../_shared/waiverText.ts';
@@ -384,19 +384,23 @@ serve(async (req) => {
       const pairIds = [...new Set([...sadLegs.values()].map((legs) => legs[0].sad_pair_id!))];
       const { data: pairRows, error: pairErr } = await admin
         .from('program_pairs')
-        .select('id, organization_id, am_program_id, pm_program_id, price_schedules ( organization_id, steps )')
+        // The price is the Stay All Day column of the MORNING camp's price
+        // schedule (20261202a); the pair itself carries none.
+        .select('id, organization_id, enabled, am_program_id, pm_program_id, am:programs!program_pairs_am_program_id_fkey ( price_schedules ( organization_id, steps ) )')
         .in('id', pairIds);
       if (pairErr) throw new Error(`stay all day lookup: ${pairErr.message}`);
       const pairById = new Map((pairRows || []).map((p) => [p.id, p]));
       for (const legs of sadLegs.values()) {
         const pair = pairById.get(legs[0].sad_pair_id!);
-        const sched = (pair as { price_schedules?: { organization_id?: string; steps?: PriceStep[] } } | undefined)?.price_schedules;
+        const sched = (pair as { am?: { price_schedules?: { organization_id?: string; steps?: PriceStep[] } | null } | null } | undefined)?.am?.price_schedules;
+        const sadSteps = stayAllDayStepsFrom(sched?.steps);
         let problem: string | null = null;
-        if (!pair || pair.organization_id !== orgId || sched?.organization_id !== orgId) problem = 'no such pair for this business';
+        if (!pair || pair.organization_id !== orgId || (sched && sched.organization_id !== orgId)) problem = 'no such pair for this business';
+        else if (!pair.enabled) problem = 'turned off for this week';
         else if (legs.length !== 2
           || legs[0].program_id !== pair.am_program_id || legs[1].program_id !== pair.pm_program_id
           || legs[0].child_index !== legs[1].child_index) problem = 'legs are not this pair, for one child';
-        else if (!Array.isArray(sched?.steps) || sched!.steps.length === 0) problem = 'pair has no price';
+        else if (!sadSteps) problem = 'no Stay All Day price on the morning camp\'s schedule';
         else {
           const { data: why, error: whyErr } = await admin.rpc('program_pair_problem', {
             p_am: pair.am_program_id, p_pm: pair.pm_program_id,
@@ -410,7 +414,7 @@ serve(async (req) => {
             error: "Stay All Day isn't available for these camps right now. Please refresh, or book the camps one at a time.",
           }, 400);
         }
-        sadStepsByPair.set(pair!.id, sched!.steps!);
+        sadStepsByPair.set(pair!.id, sadSteps!);
       }
       // Pay in full only (Jessica 11/27). create-checkout refuses it too.
       if (payment_plan) {

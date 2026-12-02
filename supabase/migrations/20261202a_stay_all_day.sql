@@ -2,16 +2,27 @@
 -- Where a site runs an AM camp and a PM camp the same week, a family can book
 -- both plus a supervised lunch, 9:00 to 3:30, at the full-day price.
 --
--- A PAIR links the two camps and names the price schedule its Stay All Day
--- price follows ($449 through Feb 21, $460 through Apr 15, then $475; spring
--- break: $449 through Jan 22, then $475). Booking it makes TWO ordinary
--- registrations, one per camp, each carrying program_pair_id and its share of
--- the pair price. Nothing else changes shape: a Stay All Day child takes a seat
--- in each camp and counts toward each camp's cap, minimum and second-instructor
--- trigger because they ARE a registration in each (program_seat_counts,
--- program_staffing), and partner money reads each row's amount_cents.
+-- PAIRS ARE FOUND, NOT MADE (Jessica 12/2: "the system should just know which
+-- sites have morning and afternoon"). A morning camp and an afternoon camp at
+-- the same site, on the same days, at least 30 minutes apart for lunch, are a
+-- pair - sync_program_pairs keeps program_pairs current whenever a camp is
+-- added or its dates, times, site or status change. The operator only turns a
+-- week off.
 --
--- Inert on arrival: no pair exists until an operator makes one.
+-- THE PRICE LIVES ON THE CAMP PRICE SCHEDULE ("why is stay all day a separate
+-- setting?"): each step of the morning camp's schedule may carry
+-- stay_all_day_cents beside its camp price ($250 / Stay All Day $449 through
+-- Feb 21, ...). A pair is offered only when that price is set.
+--
+-- Booking it makes TWO ordinary registrations, one per camp, each carrying
+-- program_pair_id and its share of the pair price. Nothing else changes shape:
+-- a Stay All Day child takes a seat in each camp and counts toward each camp's
+-- cap, minimum and second-instructor trigger because they ARE a registration in
+-- each (program_seat_counts, program_staffing), and partner money reads each
+-- row's amount_cents.
+--
+-- Inert for any business that hasn't put a Stay All Day price on a schedule:
+-- pairs may be found, but nothing is offered without a price.
 
 -- ---------------------------------------------------------------------------
 -- 1. What makes two camps a valid pair. One rule, used by the table's trigger,
@@ -98,19 +109,22 @@ grant execute on function public.camp_clock_time(text) to authenticated, service
 -- ---------------------------------------------------------------------------
 -- A camp is in at most ONE pair (unique on each side): "add the other half"
 -- and the roster badge must never have to choose between two.
+-- `enabled`: the operator's off switch for one week (found pairs default on).
 create table if not exists public.program_pairs (
   id                 uuid primary key default gen_random_uuid(),
   organization_id    uuid not null references public.organizations(id) on delete cascade,
   am_program_id      uuid not null unique references public.programs(id) on delete cascade,
   pm_program_id      uuid not null unique references public.programs(id) on delete cascade,
-  price_schedule_id  uuid not null references public.price_schedules(id) on delete no action,
+  enabled            boolean not null default true,
   created_at         timestamptz not null default now(),
   check (am_program_id <> pm_program_id)
 );
 
 create index if not exists program_pairs_org_idx on public.program_pairs(organization_id);
-create index if not exists program_pairs_schedule_idx on public.program_pairs(price_schedule_id);
 
+-- A pair's camps never change after it is found: an operator may only switch
+-- it on or off (the RLS update policy would otherwise let an editor repoint a
+-- pair that families already booked).
 create or replace function public.tg_program_pairs_valid()
 returns trigger
 language plpgsql
@@ -120,9 +134,16 @@ as $$
 declare
   v_problem text;
 begin
-  if (select organization_id from programs where id = new.am_program_id) is distinct from new.organization_id
-     or (select organization_id from price_schedules where id = new.price_schedule_id) is distinct from new.organization_id then
-    raise exception 'pair, camps and price schedule must belong to one organization' using errcode = '42501';
+  if tg_op = 'UPDATE' then
+    if new.am_program_id is distinct from old.am_program_id
+       or new.pm_program_id is distinct from old.pm_program_id
+       or new.organization_id is distinct from old.organization_id then
+      raise exception 'a Stay All Day pair''s camps can''t be changed' using errcode = '42501';
+    end if;
+    return new;
+  end if;
+  if (select organization_id from programs where id = new.am_program_id) is distinct from new.organization_id then
+    raise exception 'pair and camps must belong to one organization' using errcode = '42501';
   end if;
   v_problem := program_pair_problem(new.am_program_id, new.pm_program_id);
   if v_problem is not null then
@@ -162,14 +183,107 @@ grant select on public.program_pairs to anon, authenticated;
 grant insert, update, delete on public.program_pairs to authenticated;
 grant all on public.program_pairs to service_role;
 
--- The catalog shows a Stay All Day price, so a schedule a PAIR uses is
--- readable signed-out. Only those: a schedule's prices are on the public
--- catalog anyway, but an unused one is nobody's business.
+-- The catalog shows a Stay All Day price, so the schedule of a PAIRED morning
+-- camp is readable signed-out. Only those: a schedule's prices are on the
+-- public catalog anyway, but an unused one is nobody's business.
 drop policy if exists price_schedules_select_for_pairs on public.price_schedules;
 create policy price_schedules_select_for_pairs on public.price_schedules
   for select to anon, authenticated
-  using (exists (select 1 from public.program_pairs pp where pp.price_schedule_id = price_schedules.id));
+  using (exists (select 1 from public.program_pairs pp
+                   join public.programs p on p.id = pp.am_program_id
+                  where p.price_schedule_id = price_schedules.id));
 grant select on public.price_schedules to anon;
+
+-- ---------------------------------------------------------------------------
+-- 2b. Finding pairs.
+-- ---------------------------------------------------------------------------
+-- Adds a pair for every morning/afternoon camp couple program_pair_problem
+-- accepts (same business, site, days, 30-minute lunch, not partner-run), the
+-- earliest-starting afternoon camp first, skipping any camp already paired.
+-- Removes a pair that is no longer valid UNLESS a family booked it - their
+-- registrations keep it (checkout re-checks validity before every new sale, and
+-- rosters show the role only while both halves are live).
+-- Cancelled camps are never paired. Run as the definer, so any edit by an
+-- operator who may edit the camps brings the pairs along.
+create or replace function public.sync_program_pairs(p_org uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  insert into program_pairs (organization_id, am_program_id, pm_program_id)
+  select distinct on (a.id) a.organization_id, a.id, b.id
+    from programs a
+    join programs b
+      on b.organization_id = a.organization_id
+     and b.program_location_id = a.program_location_id
+     and b.first_session_date = a.first_session_date
+     and b.id <> a.id
+   where a.organization_id = p_org
+     and coalesce(a.status, 'open') <> 'cancelled'
+     and coalesce(b.status, 'open') <> 'cancelled'
+     and camp_clock_time(a.end_time) is not null
+     and camp_clock_time(b.start_time) is not null
+     and camp_clock_time(a.end_time) + interval '30 minutes' <= camp_clock_time(b.start_time)
+     and not exists (select 1 from program_pairs pp
+                      where pp.am_program_id in (a.id, b.id) or pp.pm_program_id in (a.id, b.id))
+     -- A camp with an earlier camp before it that day is an AFTERNOON, never a
+     -- morning - so in a three-camp day the middle camp can't land in two pairs.
+     and not exists (select 1 from programs z
+                      where z.organization_id = a.organization_id
+                        and z.program_location_id = a.program_location_id
+                        and z.first_session_date = a.first_session_date
+                        and z.id <> a.id
+                        and coalesce(z.status, 'open') <> 'cancelled'
+                        and coalesce(cardinality(z.class_days), 0) > 0
+                        and camp_clock_time(z.end_time) + interval '30 minutes' <= camp_clock_time(a.start_time))
+     and program_pair_problem(a.id, b.id) is null
+   order by a.id, camp_clock_time(b.start_time)
+  on conflict do nothing;
+
+  delete from program_pairs pp
+   where pp.organization_id = p_org
+     and program_pair_problem(pp.am_program_id, pp.pm_program_id) is not null
+     and not exists (select 1 from registrations r where r.program_pair_id = pp.id);
+end;
+$$;
+
+revoke all on function public.sync_program_pairs(uuid) from public, anon, authenticated;
+grant execute on function public.sync_program_pairs(uuid) to service_role;
+
+create or replace function public.tg_programs_sync_pairs()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if coalesce(cardinality(new.class_days), 0) > 0
+     or (tg_op = 'UPDATE' and coalesce(cardinality(old.class_days), 0) > 0) then
+    perform sync_program_pairs(new.organization_id);
+  end if;
+  return null;
+end;
+$$;
+
+drop trigger if exists programs_sync_pairs on public.programs;
+create trigger programs_sync_pairs
+  after insert or update of first_session_date, end_date, class_days, start_time, end_time,
+                             program_location_id, status, runs_own_registration, organization_id
+  on public.programs
+  for each row execute function public.tg_programs_sync_pairs();
+revoke all on function public.tg_programs_sync_pairs() from public, anon, authenticated;
+
+-- Find the pairs that already exist in every business's camps.
+do $$
+declare o uuid;
+begin
+  for o in select distinct organization_id from programs where coalesce(cardinality(class_days), 0) > 0 loop
+    perform sync_program_pairs(o);
+  end loop;
+end;
+$$;
 
 -- ---------------------------------------------------------------------------
 -- 3. Registrations remember they are half of a Stay All Day booking.

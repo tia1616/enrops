@@ -1,7 +1,7 @@
 // Pins the form's copy of the price-schedule shape rule (the database's is
 // price_schedule_steps_valid in migration 20261201a) and the step-on-a-date
 // rule (SQL price_schedule_fields).
-import { scheduleStepsProblem, describeScheduleSteps, scheduleStepOn } from './priceSchedule.js';
+import { scheduleStepsProblem, describeScheduleSteps, describeStayAllDaySteps, scheduleStepOn } from './priceSchedule.js';
 
 let failed = 0;
 function check(name, actual, expected) {
@@ -36,6 +36,12 @@ check('a middle step that goes down', scheduleStepsProblem([
 ]), 'Step 2 has to cost more than step 1.');
 check('full price with an end date', scheduleStepsProblem([{ price_cents: 27500, ends_on: '2027-09-01' }]), 'The full price has no end date.');
 
+const withSad = summer.map((s, i) => ({ ...s, stay_all_day_cents: [44900, 46000, 47500][i] }));
+check('Stay All Day column: valid', scheduleStepsProblem(withSad), null);
+check('Stay All Day column: missing on one step', scheduleStepsProblem(withSad.map((s, i) => (i === 1 ? { ...s, stay_all_day_cents: undefined } : s))), 'Enter a Stay All Day price for step 2.');
+check('Stay All Day column: goes down', scheduleStepsProblem(withSad.map((s, i) => (i === 2 ? { ...s, stay_all_day_cents: 40000 } : s))), 'The full Stay All Day price has to be more than the earlier ones.');
+check('describe Stay All Day', describeStayAllDaySteps(withSad), 'Stay All Day: $449 through Feb 21 · $460 through Apr 15 · then $475');
+check('describe Stay All Day when none', describeStayAllDaySteps(summer), '');
 check('describe', describeScheduleSteps(summer), '$250 through Feb 21 · $265 through Apr 15 · then $275');
 check('describe one price', describeScheduleSteps([{ price_cents: 38000, ends_on: null }]), '$380');
 

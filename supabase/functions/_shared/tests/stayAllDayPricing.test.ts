@@ -8,7 +8,7 @@
 //   - the age gate twins (_shared/ageFit.ts vs src/lib/grades.js) agree.
 import { assertEquals } from 'https://deno.land/std@0.208.0/assert/mod.ts';
 import {
-  priceCart, scheduleStepNow, stayAllDayLegPrices, basePriceForProgram, type PriceStep, type CartLineInput,
+  priceCart, scheduleStepNow, stayAllDayLegPrices, basePriceForProgram, stayAllDayStepsFrom, type PriceStep, type CartLineInput,
 } from '../promoPricing.ts';
 import { ageOnDate as serverAge, ageOutOfRange } from '../ageFit.ts';
 // deno-lint-ignore no-explicit-any
@@ -36,6 +36,29 @@ const am = (on: 'jan' | 'mar' | 'may') => ({
 const pm = (on: 'jan' | 'mar' | 'may') => ({ ...am(on), id: 'pm' });
 const cls = { id: 'class', price_cents: 28500, early_bird_price_cents: null, early_bird_deadline: null };
 const BUILD10 = { id: 'p', organization_id: 'o', code: 'BUILD10', discount_type: 'percent' as const, discount_value: 10, active: true, starts_at: null, expires_at: null, max_uses: null, used_count: null, per_family_limit: null, min_subtotal_cents: null, scope_program_ids: null };
+
+Deno.test('the Stay All Day column of a camp schedule, read the same on both sides', () => {
+  const camp = [
+    { price_cents: 25000, stay_all_day_cents: 44900, ends_on: '2027-02-21' },
+    { price_cents: 26500, stay_all_day_cents: 46000, ends_on: '2027-04-15' },
+    { price_cents: 27500, stay_all_day_cents: 47500, ends_on: null },
+  ];
+  const want = [
+    { price_cents: 44900, ends_on: '2027-02-21' },
+    { price_cents: 46000, ends_on: '2027-04-15' },
+    { price_cents: 47500, ends_on: null },
+  ];
+  assertEquals(stayAllDayStepsFrom(camp), want);
+  assertEquals(client.stayAllDayStepsFrom(camp), want);
+  // No column, a partial column, or nothing: no Stay All Day price - not offered.
+  const none = camp.map(({ stay_all_day_cents: _x, ...s }) => s);
+  assertEquals(stayAllDayStepsFrom(none), null);
+  assertEquals(client.stayAllDayStepsFrom(none), null);
+  const partial = camp.map((s, i) => (i === 1 ? { ...s, stay_all_day_cents: undefined } : s));
+  assertEquals(stayAllDayStepsFrom(partial), null);
+  assertEquals(client.stayAllDayStepsFrom(partial), null);
+  assertEquals(stayAllDayStepsFrom(null), null);
+});
 
 Deno.test('pair price on each step', () => {
   assertEquals(scheduleStepNow(SUMMER, JAN10, TZ).price_cents, 44900);

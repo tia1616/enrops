@@ -17,6 +17,25 @@ const dollars = (c) => (c % 100 === 0 ? `$${c / 100}` : `$${(c / 100).toFixed(2)
 export function scheduleStepsProblem(steps) {
   if (!Array.isArray(steps) || steps.length === 0) return 'Add a full price.';
   if (steps.length > 6) return 'A schedule can have at most 6 prices.';
+  // The optional Stay All Day column (20261202a): all steps or none, whole
+  // cents above zero, rising - the same rule the database applies.
+  const hasSad = steps.some((s) => s?.stay_all_day_cents != null);
+  if (hasSad) {
+    let prevSad = null;
+    for (let i = 0; i < steps.length; i++) {
+      const v = steps[i]?.stay_all_day_cents;
+      const last = i === steps.length - 1;
+      if (!Number.isInteger(v) || v <= 0 || v > 999999999) {
+        return last ? 'Enter the full Stay All Day price.' : `Enter a Stay All Day price for step ${i + 1}.`;
+      }
+      if (prevSad != null && v <= prevSad) {
+        return last
+          ? 'The full Stay All Day price has to be more than the earlier ones.'
+          : `Step ${i + 1}'s Stay All Day price has to be more than step ${i}'s.`;
+      }
+      prevSad = v;
+    }
+  }
   let prev = null;
   let prevPrice = null;
   for (let i = 0; i < steps.length; i++) {
@@ -49,6 +68,13 @@ export function describeScheduleSteps(steps) {
   return steps
     .map((s, i) => (i < steps.length - 1 ? `${dollars(s.price_cents)} through ${fmt(s.ends_on)}` : `then ${dollars(s.price_cents)}`))
     .join(' · ');
+}
+
+// "Stay All Day: $449 through Feb 21 · $460 through Apr 15 · then $475", or ''
+// when the schedule prices no Stay All Day.
+export function describeStayAllDaySteps(steps) {
+  if (!Array.isArray(steps) || steps.length === 0 || steps.some((s) => s?.stay_all_day_cents == null)) return '';
+  return `Stay All Day: ${describeScheduleSteps(steps.map((s) => ({ price_cents: s.stay_all_day_cents, ends_on: s.ends_on })))}`;
 }
 
 // The step a family pays on a given day (YYYY-MM-DD, the business's date).

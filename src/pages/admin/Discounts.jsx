@@ -23,7 +23,7 @@ import { useAdminNarrow } from "../../lib/adminViewport.js";
 import EnnieTip from "../../components/EnnieTip.jsx";
 import { skipReasonLabel } from "../../lib/earlyBird.js";
 import { isCampProgram } from "../../lib/programSchedule.js";
-import { scheduleStepsProblem, describeScheduleSteps } from "../../lib/priceSchedule.js";
+import { scheduleStepsProblem, describeScheduleSteps, describeStayAllDaySteps } from "../../lib/priceSchedule.js";
 
 const PURPLE = "#1C004F";
 const BRIGHT = "#5847C9";
@@ -940,181 +940,103 @@ const DISCOUNTS_PROGRAM_COLS =
   "id, curriculum, term, price_cents, early_bird_price_cents, early_bird_deadline, class_days, status, first_session_date, end_date, start_time, end_time, program_location_id, price_schedule_id, program_locations(name)";
 
 // ---------------------------------------------------------------------------
-// Stay All Day pairs (migration 20261202a; camp model "Stay All Day at AM + PM
-// sites"). A pair = a morning camp + an afternoon camp at one site, the same
-// days, at least 30 minutes apart for lunch, + the price schedule the pair's
-// price follows. The database checks all of that (program_pair_problem, run by
-// the table's trigger) and checkout re-checks it at the moment of sale; this
-// screen asks it first so the operator reads a sentence, not an error.
+// Stay All Day weeks (migration 20261202a; camp model "Stay All Day at AM + PM
+// sites"). Nothing to match or price here (Jessica 12/2): the database FINDS
+// every morning + afternoon camp at one site on the same days with a lunch gap
+// (sync_program_pairs), and the price is the Stay All Day column of the morning
+// camp's price schedule above. This lists what was found, says plainly why a
+// week isn't offered, and has one switch per week.
 // ---------------------------------------------------------------------------
 function StayAllDayPairs({ org, programs, narrow, onSaved }) {
   const [pairs, setPairs] = useState([]);
   const [schedules, setSchedules] = useState([]);
   const [loaded, setLoaded] = useState(false);
-  const [adding, setAdding] = useState(null); // null | { am, pm, schedule }
-  const [problem, setProblem] = useState("");
-  const [saving, setSaving] = useState(false);
+  const [busy, setBusy] = useState(null); // pair id being switched
   const [err, setErr] = useState("");
 
   async function load() {
     const [{ data: p, error: pe }, { data: s }] = await Promise.all([
-      supabase.from("program_pairs").select("id, am_program_id, pm_program_id, price_schedule_id").eq("organization_id", org.id),
+      supabase.from("program_pairs").select("id, am_program_id, pm_program_id, enabled").eq("organization_id", org.id),
       supabase.from("price_schedules").select("id, name, steps").eq("organization_id", org.id).order("name"),
     ]);
-    if (pe) setErr("Couldn't load your Stay All Day pairs.");
+    if (pe) setErr("Couldn't load your Stay All Day weeks.");
     setPairs(p ?? []);
     setSchedules(s ?? []);
     setLoaded(true);
   }
-  useEffect(() => { if (org?.id) load(); }, [org?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Re-read when the programs change too: a camp edit can find or drop a pair.
+  useEffect(() => { if (org?.id) load(); }, [org?.id, programs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const byId = useMemo(() => new Map(programs.map((p) => [p.id, p])), [programs]);
-  const paired = new Set(pairs.flatMap((p) => [p.am_program_id, p.pm_program_id]));
-  // Camps not already in a pair and not cancelled, soonest first.
-  const free = programs
-    .filter((p) => isCampProgram(p) && p.status !== "cancelled" && !paired.has(p.id))
-    .sort((a, b) => String(a.first_session_date ?? "").localeCompare(String(b.first_session_date ?? "")));
   const campLabel = (p) => p
-    ? `${p.program_locations?.name ? `${p.program_locations.name} · ` : ""}${p.curriculum}${p.first_session_date ? ` · ${fmtDate(p.first_session_date)}` : ""}${p.start_time ? ` · ${p.start_time}-${p.end_time ?? ""}` : ""}`
+    ? `${p.program_locations?.name ? `${p.program_locations.name} · ` : ""}${p.first_session_date ? fmtDate(p.first_session_date) : ""}`
     : "(a camp that no longer exists)";
-  // Afternoon choices: same site and same start day as the morning camp picked.
-  const pmChoices = adding?.am
-    ? free.filter((p) => p.id !== adding.am
-        && p.program_location_id === byId.get(adding.am)?.program_location_id
-        && p.first_session_date === byId.get(adding.am)?.first_session_date)
-    : [];
 
-  // Ask the database whether the two camps make a pair, as soon as both are set.
-  // `checking` keeps Save off until the answer for THESE two camps is in.
-  const [checking, setChecking] = useState(false);
-  useEffect(() => {
-    let cancelled = false;
-    setProblem("");
-    if (!adding?.am || !adding?.pm) { setChecking(false); return undefined; }
-    setChecking(true);
-    (async () => {
-      const { data, error } = await supabase.rpc("program_pair_problem", { p_am: adding.am, p_pm: adding.pm });
-      if (cancelled) return;
-      if (error) setProblem("Couldn't check these two camps. Try again.");
-      else setProblem(data || "");
-      setChecking(false);
-    })();
-    return () => { cancelled = true; };
-  }, [adding?.am, adding?.pm]);
-
-  async function save() {
-    if (!adding?.am || !adding?.pm || !adding?.schedule) { setProblem("Pick both camps and a price schedule."); return; }
-    if (problem) return;
-    setSaving(true);
-    const { error } = await supabase.from("program_pairs").insert({
-      organization_id: org.id, am_program_id: adding.am, pm_program_id: adding.pm, price_schedule_id: adding.schedule,
-    });
-    setSaving(false);
-    if (error) {
-      // The trigger's sentence when it is one of ours (23514); otherwise plain.
-      setProblem(error.code === "23514" ? error.message : error.code === "23505"
-        ? "One of those camps is already in a Stay All Day pair."
-        : "Couldn't save the pair.");
-      return;
-    }
-    setAdding(null);
-    await load();
-    await onSaved("Stay All Day pair saved. Families now see it on both camps.");
+  // Where the week's price comes from, or why it isn't offered.
+  function priceFor(pair) {
+    const am = byId.get(pair.am_program_id);
+    const sched = am?.price_schedule_id ? schedules.find((s) => s.id === am.price_schedule_id) : null;
+    if (!sched) return { offered: false, text: "Not offered: the morning camp isn't on a price schedule." };
+    const sad = describeStayAllDaySteps(sched.steps);
+    if (!sad) return { offered: false, text: `Not offered: add a Stay All Day price to "${sched.name}" above.` };
+    return { offered: true, text: `${sad} (from "${sched.name}")` };
   }
 
-  async function changeSchedule(pair, scheduleId) {
-    const { error } = await supabase.from("program_pairs").update({ price_schedule_id: scheduleId })
+  async function setEnabled(pair, enabled) {
+    setBusy(pair.id);
+    const { error } = await supabase.from("program_pairs").update({ enabled })
       .eq("id", pair.id).eq("organization_id", org.id);
-    if (error) { setErr("Couldn't change that pair's price."); return; }
+    setBusy(null);
+    if (error) { setErr("Couldn't change that week."); return; }
     await load();
-    await onSaved("Stay All Day price updated.");
+    await onSaved(enabled ? "Stay All Day is on for that week." : "Stay All Day is off for that week. Families who booked it keep their booking.");
   }
 
-  async function remove(pair) {
-    if (!window.confirm("Stop offering Stay All Day for these two camps? Families who already booked it keep their booking.")) return;
-    const { error } = await supabase.from("program_pairs").delete().eq("id", pair.id).eq("organization_id", org.id);
-    if (error) { setErr("Couldn't remove that pair."); return; }
-    await load();
-    await onSaved("Stay All Day removed for those camps.");
-  }
-
-  const priceNowLabel = (scheduleId) => {
-    const s = schedules.find((x) => x.id === scheduleId);
-    return s ? `${s.name}: ${describeScheduleSteps(s.steps)}` : "(no price schedule)";
-  };
+  const sorted = [...pairs].sort((a, b) =>
+    String(byId.get(a.am_program_id)?.first_session_date ?? "").localeCompare(String(byId.get(b.am_program_id)?.first_session_date ?? "")));
 
   return (
     <div style={{ marginBottom: 24 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4, gap: 12 }}>
-        <div style={{ fontSize: 18, fontWeight: 700, color: PURPLE }}>Stay All Day</div>
-        {!adding && <button type="button" onClick={() => { setProblem(""); setAdding({ am: "", pm: "", schedule: "" }); }} style={primaryBtn(false)}>+ New pair</button>}
-      </div>
+      <div style={{ fontSize: 18, fontWeight: 700, color: PURPLE, marginBottom: 4 }}>Stay All Day</div>
       <p style={{ fontSize: 13, color: MUTED, margin: "0 0 12px" }}>
         Where a site runs a morning and an afternoon camp the same week, families can book both plus a
-        supervised lunch at one price. Each child takes a seat in both camps.
+        supervised lunch at one price. We find these weeks for you. The price is the Stay All Day price on
+        the morning camp's price schedule. Each child takes a seat in both camps.
       </p>
       {err && <div style={{ marginBottom: 12, color: "#991b1b", fontSize: 13 }}>{err}</div>}
 
-      {adding && (
-        <div style={{ ...card, display: "grid", gap: 12, marginBottom: 12 }}>
-          <label style={{ fontSize: 13, fontWeight: 600, color: INK }}>
-            Morning camp
-            <select style={{ ...input, marginTop: 4 }} value={adding.am}
-              onChange={(e) => setAdding({ ...adding, am: e.target.value, pm: "" })}>
-              <option value="">Choose a camp…</option>
-              {free.map((p) => <option key={p.id} value={p.id}>{campLabel(p)}</option>)}
-            </select>
-          </label>
-          <label style={{ fontSize: 13, fontWeight: 600, color: INK }}>
-            Afternoon camp
-            <select style={{ ...input, marginTop: 4 }} value={adding.pm} disabled={!adding.am}
-              onChange={(e) => setAdding({ ...adding, pm: e.target.value })}>
-              <option value="">{adding.am ? (pmChoices.length ? "Choose a camp…" : "No other camp at this site that week") : "Choose the morning camp first"}</option>
-              {pmChoices.map((p) => <option key={p.id} value={p.id}>{campLabel(p)}</option>)}
-            </select>
-          </label>
-          <label style={{ fontSize: 13, fontWeight: 600, color: INK }}>
-            Stay All Day price
-            <select style={{ ...input, marginTop: 4 }} value={adding.schedule}
-              onChange={(e) => setAdding({ ...adding, schedule: e.target.value })}>
-              <option value="">{schedules.length ? "Choose a price schedule…" : "Make a price schedule above first"}</option>
-              {schedules.map((s) => <option key={s.id} value={s.id}>{`${s.name}: ${describeScheduleSteps(s.steps)}`}</option>)}
-            </select>
-          </label>
-          {problem && <div style={{ color: "#991b1b", fontSize: 13 }}>{problem}</div>}
-          <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" onClick={save} disabled={saving || checking || !!problem} style={primaryBtn(saving || checking || !!problem)}>{saving ? "Saving…" : checking ? "Checking…" : "Save pair"}</button>
-            <button type="button" onClick={() => setAdding(null)} disabled={saving} style={ghostBtn}>Cancel</button>
-          </div>
-        </div>
-      )}
-
       {!loaded ? (
         <div style={{ fontSize: 13, color: MUTED }}>Loading…</div>
-      ) : pairs.length === 0 ? (
-        !adding && (
-          <div style={{ padding: 20, background: PANEL, border: `1px dashed ${RULE}`, borderRadius: 12, color: MUTED, fontSize: 14 }}>
-            No Stay All Day pairs yet. Pair a morning and an afternoon camp at the same site and week.
-          </div>
-        )
+      ) : sorted.length === 0 ? (
+        <div style={{ padding: 20, background: PANEL, border: `1px dashed ${RULE}`, borderRadius: 12, color: MUTED, fontSize: 14 }}>
+          No Stay All Day weeks yet. They appear here when a site has a morning camp and an afternoon camp
+          on the same days, at least 30 minutes apart for lunch.
+        </div>
       ) : (
         <div style={{ background: PANEL, border: `1px solid ${RULE}`, borderRadius: 12, overflow: "hidden" }}>
-          {pairs.map((pair, i) => (
-            <div key={pair.id} style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "1fr auto", gap: 8, alignItems: "center", padding: "12px 16px", borderTop: i ? `1px solid ${RULE}` : "none" }}>
-              <div>
-                <div style={{ fontSize: 14, fontWeight: 700, color: INK }}>{campLabel(byId.get(pair.am_program_id))}</div>
-                <div style={{ fontSize: 13, color: INK }}>+ lunch + {byId.get(pair.pm_program_id)?.curriculum ?? "(a camp that no longer exists)"}</div>
-                <div style={{ fontSize: 12, color: MUTED }}>{priceNowLabel(pair.price_schedule_id)}</div>
+          {sorted.map((pair, i) => {
+            const am = byId.get(pair.am_program_id);
+            const pm = byId.get(pair.pm_program_id);
+            const price = priceFor(pair);
+            return (
+              <div key={pair.id} style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "1fr auto", gap: 8, alignItems: "center", padding: "12px 16px", borderTop: i ? `1px solid ${RULE}` : "none", opacity: pair.enabled ? 1 : 0.6 }}>
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: INK }}>{campLabel(am)}</div>
+                  <div style={{ fontSize: 13, color: INK }}>
+                    {am?.curriculum ?? "(a camp that no longer exists)"}{am?.start_time ? ` (${am.start_time}-${am.end_time ?? ""})` : ""}
+                    {" + lunch + "}
+                    {pm?.curriculum ?? "(a camp that no longer exists)"}{pm?.start_time ? ` (${pm.start_time}-${pm.end_time ?? ""})` : ""}
+                  </div>
+                  <div style={{ fontSize: 12, color: price.offered ? MUTED : "#92400e" }}>{price.text}</div>
+                </div>
+                <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: INK, whiteSpace: "nowrap" }}>
+                  <input type="checkbox" checked={pair.enabled} disabled={busy === pair.id}
+                    onChange={(e) => setEnabled(pair, e.target.checked)} />
+                  Offer Stay All Day
+                </label>
               </div>
-              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <select aria-label="Stay All Day price" style={{ ...input, width: "auto", padding: "6px 10px" }}
-                  value={pair.price_schedule_id} onChange={(e) => changeSchedule(pair, e.target.value)}>
-                  {schedules.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-                <button type="button" style={ghostBtn} onClick={() => remove(pair)}>Remove</button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
@@ -1129,7 +1051,9 @@ function StayAllDayPairs({ org, programs, narrow, onSaved }) {
 // the catalog and emails read the price exactly as they always have. This screen
 // only writes the schedule and which camps follow it.
 // ---------------------------------------------------------------------------
-const blankStep = () => ({ dollars: "", ends_on: "" });
+// sadDollars: the step's Stay All Day price (20261202a), used only when the
+// schedule's "Stay All Day price" box is ticked.
+const blankStep = () => ({ dollars: "", ends_on: "", sadDollars: "" });
 const toCents = (d) => {
   const n = Number(String(d).trim());
   return String(d).trim() === "" || !Number.isFinite(n) ? NaN : Math.round(n * 100);
@@ -1166,14 +1090,20 @@ function CampPriceSchedules({ org, programs, narrow, onSaved }) {
 
   function openNew() {
     setFormError("");
-    setEditing({ id: null, name: "", steps: [blankStep(), blankStep()], full: "", wait: true, campIds: new Set() });
+    setEditing({ id: null, name: "", steps: [blankStep(), blankStep()], full: "", sad: false, fullSad: "", wait: true, campIds: new Set() });
   }
   function openEdit(s) {
     setFormError("");
-    const early = s.steps.slice(0, -1).map((st) => ({ dollars: centsToDollars(st.price_cents), ends_on: st.ends_on }));
+    const early = s.steps.slice(0, -1).map((st) => ({
+      dollars: centsToDollars(st.price_cents), ends_on: st.ends_on,
+      sadDollars: st.stay_all_day_cents != null ? centsToDollars(st.stay_all_day_cents) : "",
+    }));
+    const last = s.steps[s.steps.length - 1];
     setEditing({
       id: s.id, name: s.name, steps: early,
-      full: centsToDollars(s.steps[s.steps.length - 1].price_cents),
+      full: centsToDollars(last.price_cents),
+      sad: last.stay_all_day_cents != null,
+      fullSad: last.stay_all_day_cents != null ? centsToDollars(last.stay_all_day_cents) : "",
       wait: s.discounts_wait_for_full_price,
       campIds: new Set(campsOn(s.id).map((p) => p.id)),
     });
@@ -1181,8 +1111,14 @@ function CampPriceSchedules({ org, programs, narrow, onSaved }) {
 
   const draftSteps = editing
     ? [
-        ...editing.steps.map((st) => ({ price_cents: toCents(st.dollars), ends_on: st.ends_on })),
-        { price_cents: toCents(editing.full), ends_on: null },
+        ...editing.steps.map((st) => ({
+          price_cents: toCents(st.dollars), ends_on: st.ends_on,
+          ...(editing.sad ? { stay_all_day_cents: toCents(st.sadDollars) } : {}),
+        })),
+        {
+          price_cents: toCents(editing.full), ends_on: null,
+          ...(editing.sad ? { stay_all_day_cents: toCents(editing.fullSad) } : {}),
+        },
       ]
     : [];
   const draftProblem = editing ? (editing.name.trim() ? scheduleStepsProblem(draftSteps) : "Give the schedule a name.") : null;
@@ -1280,27 +1216,55 @@ function CampPriceSchedules({ org, programs, narrow, onSaved }) {
 
           <div style={{ display: "grid", gap: 8 }}>
             <div style={{ fontSize: 13, fontWeight: 600, color: INK }}>Prices</div>
-            {editing.steps.map((st, i) => (
-              <div key={i} style={{ display: "grid", gridTemplateColumns: narrow ? "1fr 1fr auto" : "140px 200px auto", gap: 8, alignItems: "center" }}>
-                <input style={input} inputMode="decimal" aria-label={`Step ${i + 1} price in dollars`} placeholder="$ price"
-                  value={st.dollars}
-                  onChange={(e) => { const steps = editing.steps.slice(); steps[i] = { ...st, dollars: e.target.value.replace(/[^0-9.]/g, "") }; setEditing({ ...editing, steps }); }} />
-                <input style={input} type="date" aria-label={`Step ${i + 1} last day`} value={st.ends_on}
-                  onChange={(e) => { const steps = editing.steps.slice(); steps[i] = { ...st, ends_on: e.target.value }; setEditing({ ...editing, steps }); }} />
-                <button type="button" style={{ ...ghostBtn, padding: "8px 12px" }} aria-label={`Remove step ${i + 1}`}
-                  onClick={() => setEditing({ ...editing, steps: editing.steps.filter((_, j) => j !== i) })}>Remove</button>
-              </div>
-            ))}
-            <div style={{ display: "grid", gridTemplateColumns: narrow ? "1fr 1fr auto" : "140px 200px auto", gap: 8, alignItems: "center" }}>
-              <input style={input} inputMode="decimal" aria-label="Full price in dollars" placeholder="$ full price"
-                value={editing.full} onChange={(e) => setEditing({ ...editing, full: e.target.value.replace(/[^0-9.]/g, "") })} />
-              <span style={{ fontSize: 13, color: MUTED }}>{editing.steps.length ? "Full price, after that" : "One price, all season"}</span>
-            </div>
+            {/* STAY ALL DAY, on the same schedule (Jessica 12/2: "why is stay all
+                day a separate setting?"): the price of a morning + afternoon camp
+                at the same site that week, step by step beside the camp price.
+                Pairs are found automatically; this is the only place it's priced. */}
+            <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, color: INK }}>
+              <input type="checkbox" checked={editing.sad} style={{ marginTop: 2 }}
+                onChange={(e) => setEditing({ ...editing, sad: e.target.checked })} />
+              <span>Also set a Stay All Day price (a morning and an afternoon camp at the same site that week, plus lunch)</span>
+            </label>
+            {(() => {
+              const cols = narrow
+                ? (editing.sad ? "1fr 1fr 1fr auto" : "1fr 1fr auto")
+                : (editing.sad ? "120px 120px 180px auto" : "140px 200px auto");
+              return (
+                <>
+                  {editing.steps.map((st, i) => (
+                    <div key={i} style={{ display: "grid", gridTemplateColumns: cols, gap: 8, alignItems: "center" }}>
+                      <input style={input} inputMode="decimal" aria-label={`Step ${i + 1} camp price in dollars`} placeholder="$ camp"
+                        value={st.dollars}
+                        onChange={(e) => { const steps = editing.steps.slice(); steps[i] = { ...st, dollars: e.target.value.replace(/[^0-9.]/g, "") }; setEditing({ ...editing, steps }); }} />
+                      {editing.sad && (
+                        <input style={input} inputMode="decimal" aria-label={`Step ${i + 1} Stay All Day price in dollars`} placeholder="$ Stay All Day"
+                          value={st.sadDollars}
+                          onChange={(e) => { const steps = editing.steps.slice(); steps[i] = { ...st, sadDollars: e.target.value.replace(/[^0-9.]/g, "") }; setEditing({ ...editing, steps }); }} />
+                      )}
+                      <input style={input} type="date" aria-label={`Step ${i + 1} last day`} value={st.ends_on}
+                        onChange={(e) => { const steps = editing.steps.slice(); steps[i] = { ...st, ends_on: e.target.value }; setEditing({ ...editing, steps }); }} />
+                      <button type="button" style={{ ...ghostBtn, padding: "8px 12px" }} aria-label={`Remove step ${i + 1}`}
+                        onClick={() => setEditing({ ...editing, steps: editing.steps.filter((_, j) => j !== i) })}>Remove</button>
+                    </div>
+                  ))}
+                  <div style={{ display: "grid", gridTemplateColumns: cols, gap: 8, alignItems: "center" }}>
+                    <input style={input} inputMode="decimal" aria-label="Full camp price in dollars" placeholder="$ full price"
+                      value={editing.full} onChange={(e) => setEditing({ ...editing, full: e.target.value.replace(/[^0-9.]/g, "") })} />
+                    {editing.sad && (
+                      <input style={input} inputMode="decimal" aria-label="Full Stay All Day price in dollars" placeholder="$ full Stay All Day"
+                        value={editing.fullSad} onChange={(e) => setEditing({ ...editing, fullSad: e.target.value.replace(/[^0-9.]/g, "") })} />
+                    )}
+                    <span style={{ fontSize: 13, color: MUTED }}>{editing.steps.length ? "Full price, after that" : "One price, all season"}</span>
+                  </div>
+                </>
+              );
+            })()}
             {editing.steps.length < 5 && (
               <button type="button" style={{ ...ghostBtn, justifySelf: "start" }}
                 onClick={() => setEditing({ ...editing, steps: [...editing.steps, blankStep()] })}>+ Add an earlier price</button>
             )}
             {!draftProblem && <div style={{ fontSize: 13, color: INK }}>{describeScheduleSteps(draftSteps)}</div>}
+            {!draftProblem && editing.sad && <div style={{ fontSize: 13, color: INK }}>{describeStayAllDaySteps(draftSteps)}</div>}
           </div>
 
           {editing.steps.length > 0 && (
@@ -1381,6 +1345,9 @@ function CampPriceSchedules({ org, programs, narrow, onSaved }) {
                 <div>
                   <div style={{ fontSize: 15, fontWeight: 700, color: INK }}>{s.name}</div>
                   <div style={{ fontSize: 13, color: INK }}>{describeScheduleSteps(s.steps)}</div>
+                  {describeStayAllDaySteps(s.steps) && (
+                    <div style={{ fontSize: 13, color: INK }}>{describeStayAllDaySteps(s.steps)}</div>
+                  )}
                   <div style={{ fontSize: 12, color: MUTED }}>
                     {n === 0 ? "No camps yet" : `${n} camp${n === 1 ? "" : "s"}`}
                     {s.steps.length > 1 && s.discounts_wait_for_full_price ? " · sibling discount and codes at full price only" : ""}

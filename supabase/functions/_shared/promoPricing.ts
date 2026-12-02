@@ -48,7 +48,16 @@ export interface CartLineInput {
 // Price schedules, read directly (a Stay All Day pair is priced from its
 // schedule's steps; a camp is priced from the columns the schedule keeps on it).
 // ---------------------------------------------------------------------------
-export interface PriceStep { price_cents: number; ends_on: string | null }
+export interface PriceStep { price_cents: number; ends_on: string | null; stay_all_day_cents?: number }
+
+// The Stay All Day steps of a camp price schedule (20261202a: each step may
+// carry stay_all_day_cents beside its camp price), or null when the schedule
+// prices no Stay All Day. TWIN of src/lib/pricing.js stayAllDayStepsFrom.
+export function stayAllDayStepsFrom(steps: PriceStep[] | null | undefined): PriceStep[] | null {
+  if (!Array.isArray(steps) || steps.length === 0) return null;
+  if (!steps.every((s) => Number.isInteger(s?.stay_all_day_cents) && (s.stay_all_day_cents as number) > 0)) return null;
+  return steps.map((s) => ({ price_cents: s.stay_all_day_cents as number, ends_on: s.ends_on ?? null }));
+}
 
 // The step being sold now: the first whose last day has not passed in the
 // business's timezone (the same end-of-day rule as every early-bird deadline,

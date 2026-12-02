@@ -51,11 +51,31 @@ declare
   i int;
   prev date := null;
   prev_price int := null;
+  prev_sad int := null;
+  has_sad boolean;
   s jsonb;
 begin
   if p_steps is null or jsonb_typeof(p_steps) <> 'array' then return false; end if;
   n := jsonb_array_length(p_steps);
   if n < 1 or n > 6 then return false; end if;
+  -- STAY ALL DAY PRICE (20261202a): a step may also carry stay_all_day_cents,
+  -- the price of that week's AM + PM camps together at that step. All steps or
+  -- none; same whole-cent, rising rule as the camp price.
+  has_sad := (p_steps -> 0) ? 'stay_all_day_cents';
+  for i in 0 .. n - 1 loop
+    s := p_steps -> i;
+    if coalesce(jsonb_typeof(s), '') <> 'object' then return false; end if;
+    if (s ? 'stay_all_day_cents') <> has_sad then return false; end if;
+    if has_sad then
+      if coalesce(jsonb_typeof(s -> 'stay_all_day_cents'), '') <> 'number'
+         or (s ->> 'stay_all_day_cents') !~ '^[0-9]{1,9}$'
+         or (s ->> 'stay_all_day_cents')::int <= 0
+         or (prev_sad is not null and (s ->> 'stay_all_day_cents')::int <= prev_sad) then
+        return false;
+      end if;
+      prev_sad := (s ->> 'stay_all_day_cents')::int;
+    end if;
+  end loop;
   for i in 0 .. n - 1 loop
     s := p_steps -> i;
     if coalesce(jsonb_typeof(s), '') <> 'object' then return false; end if;

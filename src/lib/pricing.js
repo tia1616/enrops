@@ -312,6 +312,15 @@ export function scheduleStepNow(steps, today = new Date(), timeZone = 'UTC') {
   return { price_cents: last.price_cents, at_full_price: true, ends_on: null, step_number: steps.length };
 }
 
+// The Stay All Day steps of a camp price schedule (each step may carry
+// stay_all_day_cents beside its camp price, 20261202a), or null when the
+// schedule prices no Stay All Day. TWIN of promoPricing.ts stayAllDayStepsFrom.
+export function stayAllDayStepsFrom(steps) {
+  if (!Array.isArray(steps) || steps.length === 0) return null;
+  if (!steps.every((s) => Number.isInteger(s?.stay_all_day_cents) && s.stay_all_day_cents > 0)) return null;
+  return steps.map((s) => ({ price_cents: s.stay_all_day_cents, ends_on: s.ends_on ?? null }));
+}
+
 // Split a Stay All Day price across its two registrations in proportion to what
 // each camp costs alone today, the odd cent on the morning. TWIN of
 // promoPricing.ts stayAllDayLegPrices (which sets the charge).

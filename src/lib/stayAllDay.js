@@ -5,7 +5,7 @@
 // different things. The price itself comes from pricing.js stayAllDayPriceNow,
 // the twin of what create-registration charges.
 
-import { stayAllDayPriceNow } from './pricing.js';
+import { stayAllDayPriceNow, stayAllDayStepsFrom } from './pricing.js';
 import { audienceLabel } from './grades.js';
 import { fullFlagMap } from './waitlistState.js';
 
@@ -13,17 +13,21 @@ import { fullFlagMap } from './waitlistState.js';
 // (program_pairs + the schedules pairs use are public, 20261202a).
 export async function loadStayAllDayPairs(supabase, orgId) {
   if (!orgId) return [];
+  // Pairs are found automatically (sync_program_pairs); a week is offered when
+  // it is switched on AND its morning camp's price schedule has a Stay All Day
+  // price - the same two tests create-registration makes.
   const { data, error } = await supabase
     .from('program_pairs')
-    .select('id, am_program_id, pm_program_id, price_schedules ( steps )')
+    .select('id, enabled, am_program_id, pm_program_id, am:programs!program_pairs_am_program_id_fkey ( price_schedules ( steps ) )')
     .eq('organization_id', orgId);
   if (error) return [];
   return (data || [])
+    .filter((p) => p.enabled !== false)
     .map((p) => ({
       id: p.id,
       am_program_id: p.am_program_id,
       pm_program_id: p.pm_program_id,
-      steps: Array.isArray(p.price_schedules?.steps) ? p.price_schedules.steps : [],
+      steps: stayAllDayStepsFrom(p.am?.price_schedules?.steps) ?? [],
     }))
     .filter((p) => p.steps.length > 0);
 }
