@@ -84,13 +84,19 @@ export default function PartnerProviderDetail() {
     canAddHostChecks(m.partner_id).then((ok) => { if (!cancelled) setCanAddChecks(ok); });
     return () => { cancelled = true; };
   }, [m]);
-  // After a check is added or removed: re-read the instructors (and their checks).
+  // After a check is added or removed: re-read the instructors (and their
+  // checks). The page may have moved to another provider while it loaded, so
+  // only the record still on screen takes the result.
+  const shownPartner = useRef(null);
+  shownPartner.current = m?.partner_id ?? null;
   async function reloadInstructors() {
-    if (!m) return;
+    const id = m?.partner_id;
+    if (!id) return;
     try {
-      setInstructors(await listPartnerInstructors(m.partner_id));
+      const rows = await listPartnerInstructors(id);
+      if (shownPartner.current === id) setInstructors(rows);
     } catch (err) {
-      setLoadError(`Couldn't load instructors: ${err?.message ?? "unknown error"}`);
+      if (shownPartner.current === id) setLoadError(`Couldn't load instructors: ${err?.message ?? "unknown error"}`);
     }
   }
 

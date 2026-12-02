@@ -151,6 +151,10 @@ export function instructorChecklist(row, orgName, today) {
       detail: [standIn.title, standIn.detail].filter(Boolean).join(" · "),
       meta: standIn.meta,
       date: standIn.expiresOn,
+      // The stand-in is not repeated as an "Also:" line, so the cell itself
+      // must carry what lets the partner that entered it remove it.
+      id: standIn.id,
+      hostPartnerId: standIn.hostPartnerId,
     } : {
       key: "background_check",
       title: "Background check",
