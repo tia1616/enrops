@@ -62,6 +62,7 @@ export default function Register() {
   // the programs; [] until then and if the read fails (then no offer is shown).
   const [sadPairs, setSadPairs] = useState([]);
   const [sadFull, setSadFull] = useState({}); // { programId: true } for full paired camps
+  const [sadLoaded, setSadLoaded] = useState(false);
   // curriculum_id -> prerequisite text, loaded fresh on every visit. The review
   // screen looks each cart line up here by its curriculum_id, so a cart restored
   // from sessionStorage still shows the CURRENT text (never a frozen copy).
@@ -285,6 +286,30 @@ export default function Register() {
   // Stay All Day is paid in full (Jessica 11/27); create-registration and
   // create-checkout both refuse a plan for it, so it is never offered.
   const cartHasStayAllDay = cart.children.some((c) => c.items.some((it) => it.isStayAllDay));
+  // A SAVED Stay All Day booking is re-read against today's offer once it has
+  // loaded: a week switched off, no longer valid, or with a full camp falls back
+  // to the single camp; one still offered gets today's prices and camp rows. A
+  // saved cart otherwise kept yesterday's steps and was refused at checkout on
+  // every retry.
+  useEffect(() => {
+    if (!sadLoaded) return;
+    const it = activeChild?.items?.[0];
+    if (!it?.isStayAllDay || !it.stayAllDay) return;
+    const pair = sadPairs.find((p) => p.id === it.stayAllDay.pair_id);
+    const fresh = pair ? stayAllDayItem(pair, programs, { isFull: (p) => !!sadFull[p.id] }) : null;
+    if (!fresh) {
+      const named = searchParams.get('program');
+      const { am, pm } = it.stayAllDay;
+      setActiveChildItem({ program: named === pm?.id ? pm : am, isVip: false });
+      return;
+    }
+    if (JSON.stringify(fresh.stayAllDay.steps) !== JSON.stringify(it.stayAllDay.steps)
+        || fresh.stayAllDay.am !== it.stayAllDay.am || fresh.stayAllDay.pm !== it.stayAllDay.pm) {
+      setActiveChildItem(fresh);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sadLoaded, sadPairs, programs, sadFull, activeChild?.child_index]);
+
   // The Stay All Day card on step 0: this child's one item is Stay All Day
   // (chosen), or a camp that is half of an offerable pair.
   const sadChoice = (() => {
@@ -581,6 +606,7 @@ export default function Register() {
     const sad = await sadPairsPromise;
     setSadPairs(sad.pairs);
     setSadFull(sad.full);
+    setSadLoaded(true);
     setSchools(schoolsRes.data || []);
     setPrereqMap(prereqs);
     setPrograms((programsRes.data || []).map((p) => {
