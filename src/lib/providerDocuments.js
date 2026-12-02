@@ -9,7 +9,7 @@ export const DOCUMENT_BUCKET = "provider-documents";
 const SIGNED_URL_TTL = 60 * 10;
 
 const LIST_COLUMNS =
-  "id, organization_id, partner_id, doc_type, title, received_on, effective_on, expires_on, storage_path, original_filename, updated_at, expiry_status";
+  "id, organization_id, partner_id, doc_type, title, received_on, effective_on, expires_on, storage_path, original_filename, updated_at, expiry_status, uploaded_by_partner_id";
 
 /**
  * Every document this provider has on file, with its expiry status. Each
@@ -143,6 +143,59 @@ export async function deleteProviderDocument(row) {
   if (error) throw error;
   await removeFile(row.storage_path);
   for (const v of versions ?? []) await removeFile(v.storage_path);
+}
+
+// --- A partner's own uploads (20261202s) -----------------------------------
+// The same file path and history as the provider's; the row is written by
+// definer RPCs that allow only an every-site admin of the partner, and only for
+// a file this login just uploaded. Always for that partner only.
+
+/** A partner adds a document onto the provider's record. */
+export async function partnerAddDocument(partnerId, orgId, draft, file) {
+  const path = await uploadFile(orgId, file);
+  const row = rowFromDraft(draft);
+  const { error } = await supabase.rpc("partner_add_document", {
+    p_partner_id: partnerId,
+    p_doc_type: row.doc_type,
+    p_title: row.title,
+    p_expires_on: row.expires_on,
+    p_storage_path: path,
+    p_filename: file.name || null,
+  });
+  if (error) {
+    await removeFile(path);
+    throw error;
+  }
+}
+
+/** A partner renames, re-dates or uploads a new version of its own document. */
+export async function partnerUpdateDocument(row, draft, file) {
+  const patch = editPatchFromDraft(draft);
+  const newPath = file ? await uploadFile(row.organization_id, file) : null;
+  const { error } = await supabase.rpc("partner_update_document", {
+    p_id: row.id,
+    p_title: patch.title,
+    p_expires_on: patch.expires_on,
+    p_storage_path: newPath,
+    p_filename: file ? file.name || null : null,
+  });
+  if (error) {
+    if (newPath) await removeFile(newPath);
+    throw error;
+  }
+}
+
+/**
+ * A partner removes its own document and its history. Files this login
+ * uploaded are deleted; any the provider uploaded as a new version stay,
+ * readable only to the provider's own admins (as deleteProviderDocument).
+ */
+export async function partnerRemoveDocument(row) {
+  const { data, error } = await supabase.rpc("partner_remove_document", { p_id: row.id });
+  if (error) throw error;
+  for (const path of data ?? []) {
+    await supabase.storage.from(DOCUMENT_BUCKET).remove([path]);
+  }
 }
 
 /**

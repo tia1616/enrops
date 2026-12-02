@@ -190,6 +190,12 @@ export function DocumentsTable({ s, orgName, today, onOpen, viewer = "partner", 
                   <td className={`${TD} sticky left-0 z-10 bg-white`}>
                     <div className="font-medium text-j2s-ink">{label}</div>
                     {d && <div className="text-xs text-j2s-ink/50">{d.title}</div>}
+                    {/* Uploaded by the partner itself (20261202s). */}
+                    {d?.uploaded_by_partner_id && (
+                      <div className="text-xs font-semibold text-j2s-purple">
+                        {viewer === "provider" ? `From ${partnerName || "the partner"}` : "Uploaded by you"}
+                      </div>
+                    )}
                     {/* The provider is told when one file is in EVERY partner's
                         packet, so changing it here isn't a surprise elsewhere. */}
                     {viewer === "provider" && d && !d.partner_id && <div className="text-xs text-j2s-ink/50">Shared with every partner</div>}
@@ -225,7 +231,7 @@ export function DocumentsTable({ s, orgName, today, onOpen, viewer = "partner", 
                   <td className={`${TD} whitespace-nowrap text-j2s-ink/75`}>{d ? expiresText(d) : "Not on file yet"}</td>
                   {/* The source is in the row itself, not a hover tooltip, so it reads on a phone. */}
                   <td className={`${TD} min-w-[11rem] text-xs text-j2s-ink/50`}>
-                    {d ? documentProvenance(d, orgName) : `as of ${formatDate(today)}`}
+                    {d ? documentProvenance(d, orgName, partnerName) : `as of ${formatDate(today)}`}
                   </td>
                   <td className={`${TD} whitespace-nowrap text-right`}>{actions({ d, requirementKey })}</td>
                 </tr>

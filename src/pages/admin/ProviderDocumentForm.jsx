@@ -46,16 +46,24 @@ function secondaryBtn() {
   return { padding: "9px 16px", background: "#fff", color: INK, border: `1.5px solid ${RULE}`, borderRadius: 8, fontSize: 13, fontWeight: 600, fontFamily: "inherit", cursor: "pointer" };
 }
 
+// What a partner may upload itself (20261202s): an agreement or anything else.
+// Insurance and a business license are the provider's own documents.
+const PARTNER_KINDS = DOC_TYPES.filter((t) => t.key === "agreement" || t.key === "other");
+
 /**
  * `partner` is { id, partner_name } of the page this is opened from.
  * Add:    editing = null, kind = a DOC_TYPES key to fix the kind, or null to pick.
  * Manage: editing = the saved row; onRemove deletes it.
+ * `asPartner` (with `providerName`): the partner's own upload, from its portal.
+ * Only an agreement or other, shown to that partner only.
  */
-export default function ProviderDocumentForm({ partner, editing, kind, onCancel, onSave, onRemove }) {
+export default function ProviderDocumentForm({ partner, editing, kind, onCancel, onSave, onRemove, asPartner = false, providerName }) {
   const [draft, setDraft] = useState(() => {
     if (editing) return draftFromRow(editing);
-    return { ...blankDraft(kind || "insurance"), partner_id: partner.id };
+    return { ...blankDraft(kind || (asPartner ? "agreement" : "insurance")), partner_id: partner.id };
   });
+  const kinds = asPartner ? PARTNER_KINDS : DOC_TYPES;
+  const provider = (providerName || "").trim() || "the provider";
   const [file, setFile] = useState(null);
   const [fileError, setFileError] = useState("");
   const [busy, setBusy] = useState(""); // "" | "save" | "remove"
@@ -139,7 +147,7 @@ export default function ProviderDocumentForm({ partner, editing, kind, onCancel,
         <div style={fixed}>{docTypeLabel(draft.doc_type)}</div>
       ) : (
         <select value={draft.doc_type} onChange={(e) => changeType(e.target.value)} style={input}>
-          {DOC_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+          {kinds.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
         </select>
       )}
 
@@ -152,11 +160,14 @@ export default function ProviderDocumentForm({ partner, editing, kind, onCancel,
         placeholder={NAME_PLACEHOLDER[draft.doc_type] ?? "e.g. W-9"} style={input}
       />
       <div style={hint}>
-        {editing ? "This is the name partners see." : "This is the name partners see. It fills in from the file you choose; change it to anything clearer."}
+        {`This is the name ${asPartner ? provider : "partners"} see${asPartner ? "s" : ""}.`}
+        {editing ? "" : " It fills in from the file you choose; change it to anything clearer."}
       </div>
 
       <label style={{ ...lbl, marginTop: 16 }}>Shown to</label>
-      {editing ? (
+      {asPartner ? (
+        <div style={fixed}>You and {provider}</div>
+      ) : editing ? (
         <div style={fixed}>{audience}</div>
       ) : (
         <>
@@ -179,7 +190,7 @@ export default function ProviderDocumentForm({ partner, editing, kind, onCancel,
       <div style={hint}>
         {editing
           ? (file
-              ? `Partners will see the new one. ${editing.original_filename || "The current file"} stays under Earlier versions.`
+              ? `${asPartner ? provider : "Partners"} will see the new one. ${editing.original_filename || "The current file"} stays under Earlier versions.`
               : `On file now: ${editing.original_filename || "a file"}. Only choose one to replace it, for example when it's renewed.`)
           : "PDF, JPG or PNG, up to 10 MB."}
       </div>
@@ -196,7 +207,9 @@ export default function ProviderDocumentForm({ partner, editing, kind, onCancel,
       <div style={{ ...hint, color: staleExpiry ? "#92400e" : MUTED }}>
         {staleExpiry
           ? `Still ${formatDate(editing.expires_on)}? A renewed document usually has a new expiry date.`
-          : "It's on the document. This is how partners know it's still current."}
+          : asPartner
+            ? `It's on the document. ${provider} is reminded before it expires.`
+            : "It's on the document. This is how partners know it's still current."}
       </div>
 
       {error && <div role="alert" style={{ marginTop: 16, padding: "10px 12px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, color: "#991b1b", fontSize: 13 }}>{error}</div>}

@@ -32,6 +32,19 @@ Open a provider from **Safety** or **Home**. You see:
 
 enrops shows the status the provider's screening partner reports. It does not run or certify checks.
 
+## Give a provider a document {#p-add-document}
+Send a provider your agreement, a scope of work or a form to fill in, without emailing it.
+
+1. Open the provider's record. Under **Documents**, tap **Add a document**.
+2. Pick **Partner agreement** or **Other document**, check the **Name**, and choose the file (PDF, JPG or PNG, up to 10 MB).
+3. Add the **Expires** date, or tick **This document doesn't expire**. Tap **Add document**.
+
+- It shows in the provider's documents, marked as from you. Only you and that provider see it, never another partner.
+- An agreement you add counts toward your agreement requirement.
+- The provider gets the usual reminders before it expires.
+- Tap **Manage** on one you added to rename it, upload a new version or remove it. The provider can change or remove it too.
+- Only an admin who sees all your sites can add documents. Others can view them.
+
 ## Record your decision {#p-decision}
 At the bottom of a provider's record, **Your decision** is where you say whether you accept their record.
 

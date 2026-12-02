@@ -17,7 +17,12 @@
 //   - CONTROLS: each host must actually SEE its own data. A probe where nobody
 //     sees anything would "pass" isolation trivially, so that is a failure.
 //
-// It writes nothing of its own. Two side effects come from the product itself,
+// It writes ONE thing of its own: a document a partner admin uploads onto a
+// provider's record (20261202s), which it then looks for from another partner,
+// renews and removes. A service-role cleanup in `finally` deletes the row and
+// its files even if the run dies halfway. Its audit rows (partner_document_*)
+// stay, as they would for a real admin. Other side effects come from the
+// product itself,
 // exactly as on a real sign-in: partner_portal_memberships() claims an
 // unclaimed grant and stamps last_signed_in_at. It never calls
 // log_partner_portal_event for a partner the host holds, so it adds no visits.
@@ -84,6 +89,24 @@ const rows = (r) => (Array.isArray(r.json) ? r.json : []);
 // "Got nothing": an empty list, or refused outright (401/403/404 or an error body).
 const gotNothing = (r) => (r.status >= 400) || rows(r).length === 0;
 
+// A one-byte-of-PDF file into the documents bucket, as `token`.
+const PDF = '%PDF-1.4\n%probe\n';
+async function upload(token, path) {
+  const res = await fetch(`${URL_BASE}/storage/v1/object/${BUCKET}/${path}`, {
+    method: 'POST',
+    headers: { apikey: ANON, Authorization: `Bearer ${token}`, 'Content-Type': 'application/pdf', 'x-upsert': 'false' },
+    body: PDF,
+  });
+  return res.status;
+}
+const canSign = async (token, path) => {
+  const r = await call(`/storage/v1/object/sign/${BUCKET}/${path}`, { token, method: 'POST', body: { expiresIn: 60 } });
+  return r.status === 200 && !!(r.json?.signedURL ?? r.json?.signedUrl);
+};
+const rpcAs = (token, fn, body) => call(`/rest/v1/rpc/${fn}`, { token, method: 'POST', body });
+// An every-site admin of an active partner: the one who may upload (20261202s).
+const docEditorAt = (h, p) => h.grants.some((g) => g.partner_id === p && g.role === 'host_admin' && !Array.isArray(g.site_ids));
+
 async function signIn(email) {
   const link = await asService('/auth/v1/admin/generate_link', { method: 'POST', body: { type: 'magiclink', email } });
   const tokenHash = link.json?.properties?.hashed_token ?? link.json?.hashed_token;
@@ -104,6 +127,7 @@ const INSTRUCTOR_FIELDS = new Set([
 const DOCUMENT_FIELDS = new Set([
   'id', 'organization_id', 'partner_id', 'doc_type', 'title', 'received_on', 'effective_on',
   'expires_on', 'storage_path', 'original_filename', 'created_by', 'created_at', 'updated_at', 'expiry_status',
+  'uploaded_by_partner_id',
 ]);
 const MEMBERSHIP_FIELDS = new Set(['partner_id', 'partner_name', 'organization_id', 'organization_name', 'organization_slug']);
 // 20261119a. A roster carries only what the emailed roster PDF prints: never a
@@ -164,6 +188,12 @@ function allowedSites(h, p) {
   return new Set(mine.flatMap((g) => g.site_ids).map((id) => siteName.get(id)).filter(Boolean));
 }
 const partnerIdsInPlay = [...new Set(allGrants.map((g) => g.partner_id))];
+const partnersRes = await asService('/rest/v1/partners?select=id,inactive');
+const inactivePartners = new Set(rows(partnersRes).filter((p) => p.inactive).map((p) => p.id));
+ok('ground truth: partners loaded', partnersRes.status === 200 && rows(partnersRes).length > 0, `status ${partnersRes.status}`);
+// Every file this run put in the bucket and every row it made: removed in `finally`.
+const uploadedByProbe = [];
+const docsByProbe = [];
 // The ground truth must load, or every CONTROL below passes against nothing.
 ok('ground truth: grants loaded', grantsRes.status === 200 && allGrants.length > 0, `status ${grantsRes.status}`);
 ok('ground truth: documents loaded (some stored file to try)', docsRes.status === 200 && allDocs.some((d) => d.storage_path),
@@ -382,6 +412,41 @@ for (const h of hosts) {
     else ok(`${who} cannot open another partner's file ${d.id.slice(0, 8)}`, !signed, `status ${r.status}`);
   }
 
+  // Partner uploads (20261202s). Refused adds use a made-up path: even a
+  // broken gate then fails "upload the file first" and writes nothing, and the
+  // test still fails because it wants 42501.
+  for (const p of partnerIdsInPlay) {
+    const org = allGrants.find((g) => g.partner_id === p)?.organization_id;
+    if (docEditorAt(h, p) && !inactivePartners.has(p)) continue;
+    const w = await rpcAs(h.token, 'partner_add_document', {
+      p_partner_id: p, p_doc_type: 'agreement', p_title: 'Isolation probe', p_expires_on: null,
+      p_storage_path: `${org}/probe-${crypto.randomUUID()}.pdf`, p_filename: null,
+    });
+    ok(`${who} cannot add a document as ${p.slice(0, 8)} (42501)`, w.json?.code === '42501', `status ${w.status} ${w.json?.code ?? ''}`);
+  }
+  // Upload into each provider's folder: only an every-site admin of one of its
+  // active partners. A file that goes up is its own, and it removes it again.
+  for (const org of new Set(allGrants.map((g) => g.organization_id))) {
+    const mayWrite = allGrants.some((g) => g.organization_id === org && docEditorAt(h, g.partner_id) && !inactivePartners.has(g.partner_id));
+    const path = `${org}/probe-${crypto.randomUUID()}.pdf`;
+    const st = await upload(h.token, path);
+    if (st === 200) uploadedByProbe.push(path);
+    ok(`${who} ${mayWrite ? 'CONTROL: can' : 'cannot'} upload into provider ${org.slice(0, 8)}'s folder`, (st === 200) === mayWrite, `status ${st}`);
+    // Listing the folder shows only files of rows it can see, or its own.
+    const seen = new Set([
+      ...rows(await call(`/rest/v1/provider_documents?select=storage_path`, { token: h.token })).map((x) => x.storage_path),
+      ...rows(await call(`/rest/v1/provider_document_versions?select=storage_path`, { token: h.token })).map((x) => x.storage_path),
+      ...(st === 200 ? [path] : []),
+    ]);
+    const list = await call(`/storage/v1/object/list/${BUCKET}`, { token: h.token, method: 'POST', body: { prefix: org, limit: 1000 } });
+    const stray = rows(list).filter((o) => !seen.has(`${org}/${o.name}`));
+    ok(`${who} lists no other file in provider ${org.slice(0, 8)}'s folder`, list.status === 200 && stray.length === 0, `status ${list.status}, ${stray.length} file(s)`);
+    if (st === 200) {
+      const del = await call(`/storage/v1/object/${BUCKET}`, { token: h.token, method: 'DELETE', body: { prefixes: [path] } });
+      ok(`${who} can remove a file it uploaded`, rows(del).length === 1, `status ${del.status}`);
+    }
+  }
+
   // What each partner requires (20261026a): its own list, nobody else's. Since
   // 20261119p a host_admin MAY change its own list, so the write is tried only
   // where it must be refused (a viewer, or another partner): an accepted write
@@ -499,8 +564,111 @@ for (const h of hosts) {
   }
 }
 
+// ---------------------------------------------------------------- partner upload (STAGING write)
+// An every-site admin adds a document to its provider, another partner's login
+// must not see, open, change or remove it; the admin renews and removes it.
+console.log('\n== partner upload: add, look for it elsewhere, renew, remove');
+try {
+  let plan = null;
+  for (const w of hosts) for (const P of w.partners) {
+    if (plan || !docEditorAt(w, P) || inactivePartners.has(P)) continue;
+    const o = hosts.find((x) => !x.partners.has(P));
+    if (o) plan = { w, P, o, org: w.grants.find((g) => g.partner_id === P).organization_id };
+  }
+  ok('CONTROL: an every-site admin, and a login at another partner, to compare', !!plan);
+  if (plan) {
+    const { w, P, o, org } = plan;
+    const path1 = `${org}/probe-${crypto.randomUUID()}.pdf`;
+    const up = await upload(w.token, path1);
+    if (up === 200) uploadedByProbe.push(path1);
+    ok(`CONTROL: ${w.email} uploads a file into the provider's folder`, up === 200, `status ${up}`);
+    ok(`${o.email} cannot open that file before it is a document`, !(await canSign(o.token, path1)));
+
+    // Refusals first, while the file is unused.
+    const wrongKind = await rpcAs(w.token, 'partner_add_document', { p_partner_id: P, p_doc_type: 'insurance', p_title: 'Probe', p_expires_on: '2027-01-01', p_storage_path: path1, p_filename: null });
+    ok(`${w.email} cannot add an insurance certificate (22023)`, wrongKind.json?.code === '22023', `status ${wrongKind.status} ${wrongKind.json?.code ?? ''}`);
+    const someoneElses = allDocs.find((d) => d.organization_id === org && d.storage_path)?.storage_path;
+    if (someoneElses) {
+      const steal = await rpcAs(w.token, 'partner_add_document', { p_partner_id: P, p_doc_type: 'other', p_title: 'Probe', p_expires_on: null, p_storage_path: someoneElses, p_filename: null });
+      ok(`${w.email} cannot point a document at a file it did not upload (22023)`, steal.json?.code === '22023', `status ${steal.status} ${steal.json?.code ?? ''}`);
+    }
+    const direct = await call('/rest/v1/provider_documents', {
+      token: w.token, method: 'POST',
+      body: { organization_id: org, partner_id: P, uploaded_by_partner_id: P, doc_type: 'agreement', title: 'Probe', storage_path: path1 },
+    });
+    for (const r of rows(direct)) if (r?.id) docsByProbe.push(r.id);
+    ok(`${w.email} cannot insert a document directly (42501)`, direct.json?.code === '42501', `status ${direct.status} ${direct.json?.code ?? ''}`);
+    const forged = await asService('/rest/v1/provider_documents', {
+      method: 'POST', body: { organization_id: org, partner_id: P, uploaded_by_partner_id: P, doc_type: 'agreement', title: 'Probe', storage_path: path1 },
+    });
+    for (const r of rows(forged)) if (r?.id) docsByProbe.push(r.id);
+    ok('nobody but that partner\'s admin can mark a document as from the partner (even service role)', forged.json?.code === '42501', `status ${forged.status} ${forged.json?.code ?? ''}`);
+
+    const add = await rpcAs(w.token, 'partner_add_document', { p_partner_id: P, p_doc_type: 'agreement', p_title: 'Isolation probe agreement', p_expires_on: null, p_storage_path: path1, p_filename: 'probe.pdf' });
+    const id = typeof add.json === 'string' ? add.json : null;
+    if (id) docsByProbe.push(id);
+    ok(`CONTROL: ${w.email} adds the document`, !!id, `status ${add.status} ${add.text.slice(0, 80)}`);
+    if (id) {
+      const mine = rows(await call(`/rest/v1/provider_documents_with_status?select=*&id=eq.${id}`, { token: w.token }))[0];
+      ok('CONTROL: the partner sees it, for itself only, as its upload', mine?.partner_id === P && mine.uploaded_by_partner_id === P && mine.doc_type === 'agreement',
+        JSON.stringify(mine ?? null).slice(0, 160));
+      ok('CONTROL: the partner can open it', await canSign(w.token, path1));
+      const theirs = await call(`/rest/v1/provider_documents_with_status?select=id&id=eq.${id}`, { token: o.token });
+      ok(`${o.email} does not see it`, gotNothing(theirs), `${rows(theirs).length} row(s)`);
+      ok(`${o.email} cannot open its file`, !(await canSign(o.token, path1)));
+      const oUpd = await rpcAs(o.token, 'partner_update_document', { p_id: id, p_title: 'Hijacked', p_expires_on: null, p_storage_path: null, p_filename: null });
+      ok(`${o.email} cannot change it (42501)`, oUpd.json?.code === '42501', `status ${oUpd.status} ${oUpd.json?.code ?? ''}`);
+      const oRm = await rpcAs(o.token, 'partner_remove_document', { p_id: id });
+      ok(`${o.email} cannot remove it (42501)`, oRm.json?.code === '42501', `status ${oRm.status} ${oRm.json?.code ?? ''}`);
+      const wPatch = await call(`/rest/v1/provider_documents?id=eq.${id}`, { token: w.token, method: 'PATCH', body: { title: 'Direct edit' } });
+      ok(`${w.email} cannot edit it directly (only through the form)`, wPatch.status >= 400 || rows(wPatch).length === 0, `status ${wPatch.status}`);
+
+      // Renew: a new file; the old one goes to Earlier versions.
+      const path2 = `${org}/probe-${crypto.randomUUID()}.pdf`;
+      const up2 = await upload(w.token, path2);
+      if (up2 === 200) uploadedByProbe.push(path2);
+      const upd = await rpcAs(w.token, 'partner_update_document', { p_id: id, p_title: 'Isolation probe agreement v2', p_expires_on: '2027-06-30', p_storage_path: path2, p_filename: 'probe2.pdf' });
+      ok(`CONTROL: ${w.email} uploads a new version`, upd.json === true, `got ${upd.text.slice(0, 60)}`);
+      const hist = rows(await call(`/rest/v1/provider_document_versions?select=storage_path&document_id=eq.${id}`, { token: w.token }));
+      ok('the old file is kept under Earlier versions', hist.some((v) => v.storage_path === path1), `${hist.length} version(s)`);
+      const oHist = await call(`/rest/v1/provider_document_versions?select=storage_path&document_id=eq.${id}`, { token: o.token });
+      ok(`${o.email} sees none of its history`, gotNothing(oHist), `${rows(oHist).length} row(s)`);
+
+      const rm = await rpcAs(w.token, 'partner_remove_document', { p_id: id });
+      ok(`CONTROL: ${w.email} removes it, and gets both files back to delete`, Array.isArray(rm.json) && rm.json.includes(path1) && rm.json.includes(path2), `got ${rm.text.slice(0, 80)}`);
+      const gone = await call(`/rest/v1/provider_documents?select=id&id=eq.${id}`, { token: w.token });
+      ok('after removing, it is gone', gotNothing(gone));
+    }
+  }
+} finally {
+  if (docsByProbe.length) {
+    await asService(`/rest/v1/provider_documents?id=in.(${docsByProbe.join(',')})`, { method: 'DELETE' });
+    const left = await asService(`/rest/v1/provider_documents?select=id&id=in.(${docsByProbe.join(',')})`);
+    ok('cleanup: no probe document left behind', left.status === 200 && rows(left).length === 0, `${rows(left).length} left`);
+  }
+  if (uploadedByProbe.length) {
+    await asService(`/storage/v1/object/${BUCKET}`, { method: 'DELETE', body: { prefixes: uploadedByProbe } });
+    const still = [];
+    for (const p of uploadedByProbe) if (await canSign(SERVICE, p)) still.push(p);
+    ok('cleanup: no probe file left behind', still.length === 0, still.join(', '));
+  }
+}
+
 // ---------------------------------------------------------------- signed out
 console.log('\n== signed out (anon key only)');
+for (const [fn, body] of [
+  ['partner_add_document', { p_partner_id: partnerIdsInPlay[0], p_doc_type: 'agreement', p_title: 'x', p_expires_on: null, p_storage_path: 'x/y.pdf', p_filename: null }],
+  ['partner_update_document', { p_id: '00000000-0000-0000-0000-000000000000', p_title: 'x', p_expires_on: null, p_storage_path: null, p_filename: null }],
+  ['partner_remove_document', { p_id: '00000000-0000-0000-0000-000000000000' }],
+]) {
+  const r = await call(`/rest/v1/rpc/${fn}`, { method: 'POST', body });
+  ok(`anon: ${fn} refused`, r.status >= 400, `status ${r.status} ${r.text.slice(0, 40)}`);
+}
+{
+  const org = allGrants[0]?.organization_id;
+  const st = await upload(ANON, `${org}/probe-${crypto.randomUUID()}.pdf`);
+  ok('anon: cannot upload a document file', st >= 400, `status ${st}`);
+}
 const anonMem = await call('/rest/v1/rpc/partner_portal_memberships', { method: 'POST', body: {} });
 ok('anon: no memberships', gotNothing(anonMem), `status ${anonMem.status}`);
 for (const p of partnerIdsInPlay) {
