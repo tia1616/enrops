@@ -115,7 +115,7 @@ export default function InstructorClearances({ instructorId }) {
               Completed {formatDate(c.completed_on)}{c.expires_on ? ` · Renews ${formatDate(c.expires_on)}` : " · No expiry"}
               {c.scope ? ` · ${c.scope}` : ""}
               {hostRun
-                ? ` · Entered by ${row.host_name || "the partner"}. Only they can change it; other partners don't see it.`
+                ? ` · Entered by ${row.host_name || "the partner"}, shown only to them`
                 : canManage && <> · <button type="button" style={linkBtn} onClick={() => remove(c)}>Remove</button></>}
             </div>
           </div>

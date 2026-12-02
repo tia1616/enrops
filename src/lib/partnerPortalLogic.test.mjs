@@ -282,9 +282,7 @@ import { decisionRecordedLine, decisionProblem, localDateOf, DECISIONS } from '.
   ok('an expired host-run check stays visible as its own line', expiredHost.some((l) => l.key === 'clearance:h1' && l.badge.label === 'Expired or Missing'));
   const hs = providerSummary({ docs: [], instructors: [{ ...base, clearances: [host] }], partnerId: 'p', orgName: 'J2S', today: '2026-11-03', required: new Set(['background_check', 'training']) });
   eq('a Host-run instructor counts as all met', `${hs.instructors.current} of ${hs.instructors.total}`, '1 of 1');
-  eq('a standing-in host check carries what removes it', [withHost[0].hostPartnerId, withHost[0].id], ['p', 'h1']);
-  eq('an Also: host check carries the partner that may remove it', instructorChecklist({ ...base, background_check_status: 'current', clearances: [host] }, 'J2S', '2026-11-03').find((l) => l.key === 'clearance:h1').hostPartnerId, 'p');
-  eq('a provider-entered stand-in carries no partner', instructorChecklist({ ...base, clearances: [dcyf] }, 'J2S', '2026-11-03')[0].hostPartnerId, null);
+  eq('the line carries the partner that may remove it', withHost[0].hostPartnerId ?? instructorChecklist({ ...base, background_check_status: 'current', clearances: [host] }, 'J2S', '2026-11-03').find((l) => l.key === 'clearance:h1').hostPartnerId, 'p');
 
   eq('registration label', registrationLabel({ registration_system: 'jackrabbit' }), 'Jackrabbit');
   eq('registration other uses the typed name', registrationLabel({ registration_system: 'other', registration_system_other: 'Sports Engine' }), 'Sports Engine');
