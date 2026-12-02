@@ -17,7 +17,11 @@
 //   - CONTROLS: each host must actually SEE its own data. A probe where nobody
 //     sees anything would "pass" isolation trivially, so that is a failure.
 //
-// It writes nothing of its own. Two side effects come from the product itself,
+// It writes ONE thing of its own: a host-run check (20261202r), added by a
+// partner admin, looked for from another partner, then removed by that admin.
+// A service-role delete in `finally` removes it even if the run dies halfway.
+// Its two audit rows (host_check_added / host_check_removed) stay, as they
+// would for a real admin. Other side effects come from the product itself,
 // exactly as on a real sign-in: partner_portal_memberships() claims an
 // unclaimed grant and stamps last_signed_in_at. It never calls
 // log_partner_portal_event for a partner the host holds, so it adds no visits.
@@ -117,6 +121,11 @@ const EMAIL_FIELDS = new Set(['sent_at', 'kind', 'subject_type', 'doc_type', 'ab
 const ROSTER_FIELDS = new Set([
   'row_key', 'registered_at', 'first_name', 'last_name', 'grade', 'homeroom', 'dismissal_method', 'aftercare_provider',
 ]);
+// 20261202r. A status and dates, never a report.
+const CLEARANCE_FIELDS = new Set([
+  'id', 'instructor_id', 'check_type', 'clearance_body', 'clearance_body_other', 'item_name', 'scope',
+  'completed_on', 'expires_on', 'entered_at', 'status', 'partner_id', 'host_name',
+]);
 // Belt and braces on top of the allowlists: these names are never acceptable.
 const FORBIDDEN_KEY = /(^|_)(dob|birth|birthday|date_of_birth|ssn|social|address|street|zip|postal|report)(_|$)/i;
 // Full SSN, or a masked one ending in the last four.
@@ -164,6 +173,14 @@ function allowedSites(h, p) {
   return new Set(mine.flatMap((g) => g.site_ids).map((id) => siteName.get(id)).filter(Boolean));
 }
 const partnerIdsInPlay = [...new Set(allGrants.map((g) => g.partner_id))];
+// Host-run checks (20261202r): an admin of an active partner may add one.
+const partnersRes = await asService('/rest/v1/partners?select=id,inactive');
+const inactivePartners = new Set(rows(partnersRes).filter((p) => p.inactive).map((p) => p.id));
+ok('ground truth: partners loaded', partnersRes.status === 200 && rows(partnersRes).length > 0, `status ${partnersRes.status}`);
+const hostAdminAt = (h, p) => h.grants.some((g) => g.partner_id === p && g.role === 'host_admin');
+// Instructor ids each login sees as shared, per partner: `${email}|${partner}`.
+const sharedIds = new Map();
+const NIL = '00000000-0000-0000-0000-000000000000';
 // The ground truth must load, or every CONTROL below passes against nothing.
 ok('ground truth: grants loaded', grantsRes.status === 200 && allGrants.length > 0, `status ${grantsRes.status}`);
 ok('ground truth: documents loaded (some stored file to try)', docsRes.status === 200 && allDocs.some((d) => d.storage_path),
@@ -225,6 +242,7 @@ for (const h of hosts) {
     if (h.partners.has(p)) {
       const list = rows(r);
       ownInstructorRows.push(...list);
+      sharedIds.set(`${h.email}|${p}`, new Set(list.filter((x) => x.shared).map((x) => x.instructor_id)));
       // Its own sites, or only the sites its login is limited to (20261030a).
       const sites = allowedSites(h, p);
       // An empty or missing sites list is a failure too: every() is true for [].
@@ -237,6 +255,41 @@ for (const h of hosts) {
   }
   ok(`${who} CONTROL: sees at least one instructor`, ownInstructorRows.length > 0);
   scanFields(`${who} instructors`, ownInstructorRows, INSTRUCTOR_FIELDS);
+
+  // Checks (20261202r). Who may add a host-run check, and whose checks each
+  // login reads. A refused add uses a made-up instructor, so even a broken
+  // gate writes nothing (it would fail HC002, and the test wants HC001).
+  const ownClearances = [];
+  for (const p of partnerIdsInPlay) {
+    const mayAdd = h.partners.has(p) && hostAdminAt(h, p) && !inactivePartners.has(p);
+    const can = await call('/rest/v1/rpc/partner_can_add_checks', { token: h.token, method: 'POST', body: { p_partner_id: p } });
+    ok(`${who} may add a check at ${p.slice(0, 8)} only as its admin`, can.status === 200 && can.json === mayAdd, `got ${can.text.slice(0, 40)}`);
+    if (!mayAdd) {
+      const w = await call('/rest/v1/rpc/add_host_check', {
+        token: h.token, method: 'POST',
+        body: { p_partner_id: p, p_instructor_id: NIL, p_check_type: 'background_check', p_completed_on: '2026-01-15', p_expires_on: null },
+      });
+      ok(`${who} cannot add a check at ${p.slice(0, 8)} (HC001)`, w.json?.code === 'HC001', `status ${w.status} ${w.json?.code ?? ''}`);
+    }
+    const r = await call('/rest/v1/rpc/partner_portal_clearances', { token: h.token, method: 'POST', body: { p_partner_id: p } });
+    if (h.partners.has(p)) {
+      const list = rows(r);
+      ownClearances.push(...list);
+      const ids = sharedIds.get(`${h.email}|${p}`) ?? new Set();
+      const notShared = list.filter((c) => !ids.has(c.instructor_id));
+      ok(`${who} checks at ${p.slice(0, 8)} are only for instructors shared with it`, r.status === 200 && notShared.length === 0,
+        `status ${r.status}, ${notShared.length} row(s)`);
+      // Usually vacuous (no host-run row exists yet when this runs): the real
+      // proof is the write section below, which makes one and looks for it.
+      const otherHost = list.filter((c) => c.partner_id != null && c.partner_id !== p);
+      ok(`${who} sees no check another partner ran (${p.slice(0, 8)})`, otherHost.length === 0, otherHost.map((c) => c.host_name).join(', '));
+    } else {
+      ok(`${who} reads no checks for another partner (${p.slice(0, 8)})`, gotNothing(r), `${rows(r).length} row(s)`);
+    }
+  }
+  scanFields(`${who} checks`, ownClearances, CLEARANCE_FIELDS);
+  const directCl = await call('/rest/v1/instructor_clearances?select=id&limit=5', { token: h.token });
+  ok(`${who} cannot read instructor_clearances directly`, gotNothing(directCl), `status ${directCl.status}`);
 
   // Classes and rosters (20261119a). Own partner: only allowed sites; another
   // partner: nothing. A roster is asked for under the right partner and under
@@ -499,8 +552,88 @@ for (const h of hosts) {
   }
 }
 
+// ---------------------------------------------------------------- host-run write (STAGING)
+// The one write: an admin adds a check for an instructor ALSO shared with
+// another partner, and that other partner must still not see it. Without an
+// instructor shared at both, the cross-partner check would test nothing, so
+// that is a failure, not a skip. Staging fixture (2026-12-02): Riley Davis
+// (14570000-...-0001), shared at Happy Valley, also holds a confirmed
+// 'developing' program_assignments row on the QA Vancouver class
+// (28fad0d3-...). If this CONTROL fails, check that row still exists.
+console.log('\n== host-run check: add, look for it elsewhere, remove');
+const made = [];
+const rpc = (h, fn, body) => call(`/rest/v1/rpc/${fn}`, { token: h.token, method: 'POST', body });
+try {
+  let plan = null;
+  for (const w of hosts) for (const P of w.partners) {
+    if (plan || !hostAdminAt(w, P) || inactivePartners.has(P)) continue;
+    const xs = sharedIds.get(`${w.email}|${P}`) ?? new Set();
+    for (const o of hosts) for (const Q of o.partners) {
+      if (plan || o.partners.has(P) || Q === P) continue;
+      const x = [...xs].find((id) => sharedIds.get(`${o.email}|${Q}`)?.has(id));
+      if (x) plan = { w, P, o, Q, x };
+    }
+  }
+  ok('CONTROL: an instructor shared at two partners, with an admin at one', !!plan);
+  if (plan) {
+    const { w, P, o, Q, x } = plan;
+    const org = w.grants.find((g) => g.partner_id === P).organization_id;
+    const add = await rpc(w, 'add_host_check', { p_partner_id: P, p_instructor_id: x, p_check_type: 'background_check', p_completed_on: '2026-01-15', p_expires_on: null });
+    const id = typeof add.json === 'string' ? add.json : null;
+    if (id) made.push(id);
+    ok(`CONTROL: ${w.email} adds a check at its own partner (${P.slice(0, 8)})`, !!id, `status ${add.status} ${add.text.slice(0, 80)}`);
+    if (id) {
+      const mine = rows(await rpc(w, 'partner_portal_clearances', { p_partner_id: P })).find((c) => c.id === id);
+      ok('CONTROL: the partner that added it sees it as its own', mine?.clearance_body === 'host_run' && mine.partner_id === P && !!mine.host_name,
+        JSON.stringify(mine ?? null).slice(0, 120));
+      const there = await rpc(o, 'partner_portal_clearances', { p_partner_id: Q });
+      ok(`CONTROL: ${o.email} reads checks at ${Q.slice(0, 8)}`, there.status === 200, `status ${there.status}`);
+      ok(`${o.email} does not see it at ${Q.slice(0, 8)}, though the instructor is shared there too`, !rows(there).some((c) => c.id === id));
+      const viaP = await rpc(o, 'partner_portal_clearances', { p_partner_id: P });
+      ok(`${o.email} cannot read it through ${P.slice(0, 8)}`, gotNothing(viaP), `${rows(viaP).length} row(s)`);
+      const oRemove = await rpc(o, 'remove_host_check', { p_id: id });
+      ok(`${o.email} cannot remove it`, oRemove.json !== true, `got ${oRemove.text.slice(0, 40)}`);
+      const oDel = await call(`/rest/v1/instructor_clearances?id=eq.${id}`, { token: o.token, method: 'DELETE' });
+      ok(`${o.email} cannot delete it directly`, oDel.status >= 400 || rows(oDel).length === 0, `status ${oDel.status}`);
+      const wEdit = await call(`/rest/v1/instructor_clearances?id=eq.${id}`, { token: w.token, method: 'PATCH', body: { expires_on: '2027-01-15' } });
+      ok(`${w.email} cannot edit it directly (only through the form)`, wEdit.status >= 400 || rows(wEdit).length === 0, `status ${wEdit.status}`);
+      const wProv = await rpc(w, 'remove_instructor_clearance', { p_id: id });
+      ok(`${w.email} cannot remove it through the provider's function`, wProv.json !== true, `got ${wProv.text.slice(0, 40)}`);
+      const ins = await call('/rest/v1/instructor_clearances', {
+        token: w.token, method: 'POST',
+        body: { organization_id: org, instructor_id: x, check_type: 'background_check', clearance_body: 'host_run', partner_id: Q, completed_on: '2026-01-15' },
+      });
+      for (const r of rows(ins)) if (r?.id) made.push(r.id);
+      ok(`${w.email} cannot insert a check directly, even for another partner (42501)`, ins.json?.code === '42501', `status ${ins.status} ${ins.json?.code ?? ''}`);
+      const rm = await rpc(w, 'remove_host_check', { p_id: id });
+      ok(`CONTROL: ${w.email} removes its own check`, rm.json === true, `got ${rm.text.slice(0, 40)}`);
+      const gone = rows(await rpc(w, 'partner_portal_clearances', { p_partner_id: P })).some((c) => c.id === id);
+      ok('after removing, it is gone', !gone);
+      const again = await rpc(w, 'remove_host_check', { p_id: id });
+      ok('removing it twice answers false', again.json === false, `got ${again.text.slice(0, 40)}`);
+    }
+  }
+} finally {
+  if (made.length) {
+    const d = await asService(`/rest/v1/instructor_clearances?id=in.(${made.join(',')})`, { method: 'DELETE' });
+    console.log(`cleanup: ${rows(d).length} probe row(s) left to delete (status ${d.status})`);
+    const left = await asService(`/rest/v1/instructor_clearances?select=id&id=in.(${made.join(',')})`);
+    ok('cleanup: no probe row left behind', d.status < 400 && left.status === 200 && rows(left).length === 0,
+      `delete ${d.status}, read-back ${left.status}, ${rows(left).length} left`);
+  }
+}
+
 // ---------------------------------------------------------------- signed out
 console.log('\n== signed out (anon key only)');
+for (const [fn, body] of [
+  ['partner_can_add_checks', { p_partner_id: partnerIdsInPlay[0] }],
+  ['partner_portal_clearances', { p_partner_id: partnerIdsInPlay[0] }],
+  ['add_host_check', { p_partner_id: partnerIdsInPlay[0], p_instructor_id: NIL, p_check_type: 'background_check', p_completed_on: '2026-01-15', p_expires_on: null }],
+  ['remove_host_check', { p_id: NIL }],
+]) {
+  const r = await call(`/rest/v1/rpc/${fn}`, { method: 'POST', body });
+  ok(`anon: ${fn} refused`, r.status >= 400, `status ${r.status} ${r.text.slice(0, 40)}`);
+}
 const anonMem = await call('/rest/v1/rpc/partner_portal_memberships', { method: 'POST', body: {} });
 ok('anon: no memberships', gotNothing(anonMem), `status ${anonMem.status}`);
 for (const p of partnerIdsInPlay) {
