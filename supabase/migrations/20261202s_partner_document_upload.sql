@@ -284,3 +284,137 @@ create policy provider_documents_storage_delete on storage.objects
             and private.partner_document_writer(((storage.foldername(name))[1])::uuid))
       else false end
   );
+
+-- 6. Tell the provider (Jessica 2026-12-02: "yes j2s should get an email") ---
+-- EXTENDS the partner notice email (20261125v, partner-marketing-notify-cron):
+-- a third kind, 'document', to the provider's owners and admins, with the same
+-- quiet window (one email per burst), claim-then-send and 2-day staleness cut.
+-- Reply-to = the park login who added it, as an 'ask' does. Only a document a
+-- partner ADDED is announced; a renewal or removal is not.
+alter table public.provider_documents
+  add column if not exists provider_notified_at timestamptz;
+comment on column public.provider_documents.provider_notified_at is
+  'Partner-added documents only: when the provider''s owners and admins were emailed (partner-marketing-notify-cron). NULL = not yet.';
+-- Nothing added before this line is announced (as 20261125v).
+update public.provider_documents set provider_notified_at = now()
+where uploaded_by_partner_id is not null and provider_notified_at is null;
+
+create index if not exists provider_documents_partner_notice_due
+  on public.provider_documents (organization_id, uploaded_by_partner_id)
+  where uploaded_by_partner_id is not null and provider_notified_at is null;
+
+-- Same columns and order as before (create or replace keeps its grants):
+-- for 'document', item_key = doc_type, media_id = the document's id (the claim
+-- key), class_title = its title, updated_at = when it was added.
+create or replace function public.partner_marketing_notices_due()
+returns table(kind text, organization_id uuid, provider_name text, partner_id uuid, partner_name text, item_key text,
+              media_id uuid, class_title text, site text, file_types text[], needs_logo boolean, needs_accessible boolean,
+              note text, updated_at timestamp with time zone, to_emails text[], lead_weeks smallint, asker_email text)
+language sql
+stable security definer
+set search_path to ''
+as $function$
+  with ask_groups as (
+    select a.organization_id, a.partner_id
+    from public.partner_marketing_asks a
+    where a.provider_notified_at is null
+    group by 1, 2
+    having max(a.updated_at) < now() - interval '10 minutes'
+        or min(a.updated_at) < now() - interval '60 minutes'
+  ),
+  media_rows as (
+    select m.id, m.organization_id, m.item_key, m.created_at,
+           coalesce(pr.curriculum, cs.curriculum_name) as title,
+           pl.id as location_id, pl.name as site, pl.partner_id,
+           case when m.program_id is not null then pr.status in ('open', 'draft') else cs.status = 'active' end as live
+    from public.class_media m
+    left join public.programs pr on pr.id = m.program_id
+    left join public.camp_sessions cs on cs.id = m.camp_session_id
+    left join public.program_locations pl on pl.id = coalesce(pr.program_location_id, cs.location_id)
+    where m.partner_notified_at is null
+  ),
+  media_groups as (
+    select r.organization_id, r.partner_id
+    from media_rows r
+    group by 1, 2
+    having max(r.created_at) < now() - interval '10 minutes'
+        or min(r.created_at) < now() - interval '60 minutes'
+  ),
+  document_groups as (
+    select d.organization_id, d.uploaded_by_partner_id as partner_id
+    from public.provider_documents d
+    where d.uploaded_by_partner_id is not null and d.provider_notified_at is null
+    group by 1, 2
+    having max(d.created_at) < now() - interval '10 minutes'
+        or min(d.created_at) < now() - interval '60 minutes'
+  )
+  select 'ask', a.organization_id, o.name, a.partner_id, p.partner_name, a.item_key,
+         null::uuid, null::text, null::text,
+         a.file_types, a.needs_logo, a.needs_accessible, a.note, a.updated_at,
+         case when a.wanted and not coalesce(p.inactive, false)
+                   and a.updated_at > now() - interval '2 days' then
+           coalesce((select array_agg(distinct lower(btrim(m.email)) order by lower(btrim(m.email)))
+                     from public.org_members m
+                     where m.organization_id = a.organization_id and m.role in ('owner', 'admin')
+                       and m.accepted_at is not null and nullif(btrim(m.email), '') is not null), '{}')
+         else '{}' end,
+         a.lead_weeks,
+         (select lower(btrim(c.contact_email::text))
+          from public.partner_portal_access pa
+          join public.partner_contacts c on c.id = pa.contact_id
+          where pa.auth_user_id = a.updated_by and pa.partner_id = a.partner_id
+            and pa.organization_id = a.organization_id
+            and nullif(btrim(c.contact_email::text), '') is not null
+          order by pa.created_at limit 1)
+  from public.partner_marketing_asks a
+  join ask_groups g on g.organization_id = a.organization_id and g.partner_id = a.partner_id
+  join public.partners p on p.id = a.partner_id
+  join public.organizations o on o.id = a.organization_id
+  where a.provider_notified_at is null
+
+  union all
+
+  select 'media', r.organization_id, o.name, r.partner_id, p.partner_name, r.item_key,
+         r.id, r.title, r.site,
+         null::text[], null::boolean, null::boolean, null::text, null::timestamptz,
+         case when r.live and r.partner_id is not null and not coalesce(p.inactive, false)
+                   and r.created_at > now() - interval '2 days' then
+           coalesce((select array_agg(distinct lower(btrim(c.contact_email::text)) order by lower(btrim(c.contact_email::text)))
+                     from public.partner_portal_access pa
+                     join public.partner_contacts c on c.id = pa.contact_id
+                     where pa.partner_id = r.partner_id and pa.organization_id = r.organization_id
+                       and pa.auth_user_id is not null
+                       and (pa.site_ids is null or r.location_id = any(pa.site_ids))
+                       and nullif(btrim(c.contact_email::text), '') is not null), '{}')
+         else '{}' end,
+         null::smallint, null::text
+  from media_rows r
+  join media_groups g on g.organization_id = r.organization_id and g.partner_id is not distinct from r.partner_id
+  join public.organizations o on o.id = r.organization_id
+  left join public.partners p on p.id = r.partner_id
+
+  union all
+
+  select 'document', d.organization_id, o.name, d.uploaded_by_partner_id, p.partner_name, d.doc_type,
+         d.id, d.title, null::text,
+         null::text[], null::boolean, null::boolean, null::text, d.created_at,
+         case when not coalesce(p.inactive, false) and d.created_at > now() - interval '2 days' then
+           coalesce((select array_agg(distinct lower(btrim(m.email)) order by lower(btrim(m.email)))
+                     from public.org_members m
+                     where m.organization_id = d.organization_id and m.role in ('owner', 'admin')
+                       and m.accepted_at is not null and nullif(btrim(m.email), '') is not null), '{}')
+         else '{}' end,
+         null::smallint,
+         (select lower(btrim(c.contact_email::text))
+          from public.partner_portal_access pa
+          join public.partner_contacts c on c.id = pa.contact_id
+          where pa.auth_user_id = d.created_by and pa.partner_id = d.uploaded_by_partner_id
+            and pa.organization_id = d.organization_id
+            and nullif(btrim(c.contact_email::text), '') is not null
+          order by pa.created_at limit 1)
+  from public.provider_documents d
+  join document_groups g on g.organization_id = d.organization_id and g.partner_id = d.uploaded_by_partner_id
+  join public.partners p on p.id = d.uploaded_by_partner_id
+  join public.organizations o on o.id = d.organization_id
+  where d.uploaded_by_partner_id is not null and d.provider_notified_at is null;
+$function$;

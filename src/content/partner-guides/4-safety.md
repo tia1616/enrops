@@ -40,6 +40,7 @@ Send a provider your agreement, a scope of work or a form to fill in, without em
 3. Add the **Expires** date, or tick **This document doesn't expire**. Tap **Add document**.
 
 - It shows in the provider's documents, marked as from you. Only you and that provider see it, never another partner.
+- The provider's admins get an email about it. Their reply comes to you.
 - An agreement you add counts toward your agreement requirement.
 - The provider gets the usual reminders before it expires.
 - Tap **Manage** on one you added to rename it, upload a new version or remove it. The provider can change or remove it too.

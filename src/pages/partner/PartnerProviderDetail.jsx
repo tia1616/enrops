@@ -161,7 +161,7 @@ export default function PartnerProviderDetail() {
     if (thisForm?.editing) await partnerUpdateDocument(thisForm.editing, draft, file);
     else await partnerAddDocument(m.partner_id, m.organization_id, draft, file);
     setForm((current) => (current === thisForm ? null : current));
-    setNotice(thisForm?.editing ? "Saved." : `Added. ${orgName || "The provider"} sees it in their documents.`);
+    setNotice(thisForm?.editing ? "Saved." : `Added. ${orgName || "The provider"} sees it in their documents and gets an email about it.`);
     await reloadDocs();
   }
 

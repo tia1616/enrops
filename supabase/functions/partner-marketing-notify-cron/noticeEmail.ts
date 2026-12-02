@@ -2,29 +2,43 @@
 // tested. Who gets what is decided in the database
 // (partner_marketing_notices_due). NO EM DASHES.
 //
-//   ask   -> the provider's owners and admins: "<partner> asked for flyers"
-//   media -> the partner's logins: "<provider> added 3 flyers for your classes"
+//   ask      -> the provider's owners and admins: "<partner> asked for flyers"
+//   media    -> the partner's logins: "<provider> added 3 flyers for your classes"
+//   document -> the provider's owners and admins: "<partner> added a document
+//               to your record" (20261202s)
 
 import { esc } from "../_shared/escapeHtml.ts";
 
 export interface NoticeRow {
-  kind: "ask" | "media";
+  kind: "ask" | "media" | "document";
   organization_id: string;
   provider_name: string;
   partner_id: string | null;
   partner_name: string | null;
-  item_key: "flyer" | "social_graphic" | "image";
-  media_id: string | null;
-  class_title: string | null;
+  // document: the doc_type ("agreement" | "other").
+  item_key: "flyer" | "social_graphic" | "image" | "agreement" | "other";
+  media_id: string | null; // media: the class_media id; document: the provider_documents id (the claim key)
+  class_title: string | null; // document: its title
   site: string | null;
   file_types: string[] | null;
   needs_logo: boolean | null;
   needs_accessible: boolean | null;
   note: string | null;
-  updated_at: string | null; // ask only: the version read, for the claim
+  updated_at: string | null; // ask: the version read, for the claim; document: when it was added
   to_emails: string[];
   lead_weeks?: number | null;  // ask only (20261130a): weeks before each class starts
-  asker_email?: string | null; // ask only: who at the partner saved it, for reply-to
+  asker_email?: string | null; // ask / document: who at the partner did it, for reply-to
+}
+
+// The provider's own words for the two kinds a partner can add (DOC_TYPES in
+// src/lib/providerDocumentLogic.js).
+const DOC_KIND: Record<string, string> = { agreement: "Partner agreement", other: "Other document" };
+
+/** One line per document: "Partner agreement: Winter 2027 site agreement". */
+export function documentLine(r: NoticeRow): string {
+  const kind = DOC_KIND[r.item_key] ?? "Document";
+  const title = (r.class_title ?? "").trim();
+  return title ? `${kind}: ${title}` : kind;
 }
 
 const ITEM = {
@@ -33,6 +47,9 @@ const ITEM = {
   // 20261130a: a plain image per class, no words on it, for a partner that builds its own posts.
   image: { one: "image (no text)", many: "images (no text)", Label: "Image (no text)" },
 } as const;
+
+// ask and media rows only ever carry these (document rows carry a doc_type).
+type MarketingItem = keyof typeof ITEM;
 
 const TYPE = { pdf: "PDF", jpg: "JPG", png: "PNG" } as Record<string, string>;
 
@@ -56,7 +73,7 @@ export function askLine(r: NoticeRow): string {
   // An image is raw material for the partner's own posts, not a finished
   // flyer or graphic (Jessica 2026-11-30), so the email says what it's for.
   const forWhat = r.item_key === "image" ? `, for ${r.partner_name ? `${r.partner_name}'s` : "their"} own marketing and social posts` : "";
-  const parts = [`${ITEM[r.item_key].Label} for each class${forWhat}, as ${typesText(r.file_types)}`];
+  const parts = [`${ITEM[r.item_key as MarketingItem].Label} for each class${forWhat}, as ${typesText(r.file_types)}`];
   if (r.needs_logo) parts.push(`with ${r.partner_name ?? "their"} logo on it`);
   if (r.needs_accessible) parts.push("accessible (ADA)");
   const lead = leadText(r.lead_weeks);
@@ -74,7 +91,7 @@ export function leadText(weeks: number | null | undefined): string {
 /** One line per file added: "Super Mario Game Makers (Happy Valley Library): flyer". */
 export function mediaLine(r: NoticeRow): string {
   const where = r.site ? ` (${r.site})` : "";
-  return `${r.class_title || "A class"}${where}: ${ITEM[r.item_key].one}`;
+  return `${r.class_title || "A class"}${where}: ${ITEM[r.item_key as MarketingItem].one}`;
 }
 
 type Brand = { org_name: string; logo_url: string | null; primary_color: string; page_bg_color: string };
@@ -102,7 +119,7 @@ export function renderAsk(brand: Brand, rows: NoticeRow[], siteUrl: string) {
   const subject = `${partner} asked for ${what}`;
   const intro = `${partner} would like ${what} for your classes at their sites. Here is what they asked for:`;
   const lines = rows.map(askLine);
-  const notes = rows.filter((r) => (r.note ?? "").trim()).map((r) => `${ITEM[r.item_key].Label} note from ${partner}: "${r.note!.trim()}"`);
+  const notes = rows.filter((r) => (r.note ?? "").trim()).map((r) => `${ITEM[r.item_key as MarketingItem].Label} note from ${partner}: "${r.note!.trim()}"`);
   const extra = notes.length ? notes.join(" ") : null;
   const link = `${siteUrl}/admin/partner-documents/${rows[0].partner_id}#classes`;
   const button = "Add them to your classes";
@@ -131,6 +148,27 @@ export function renderMedia(brand: Brand, rows: NoticeRow[], siteUrl: string) {
   const button = "See them";
   const html = page(brand, subject, intro, lines, null, button, link);
   const text = [subject, "", intro, ...lines.map((l) => `- ${l}`), "", `${button}: ${link}`, ""].join("\n");
+  return { subject, html, text };
+}
+
+/** To the provider: the partner added documents to its record. `rows` = one provider + one partner, kind 'document'. */
+export function renderDocument(brand: Brand, rows: NoticeRow[], siteUrl: string) {
+  const partner = rows[0].partner_name || "A partner";
+  const n = rows.length;
+  const subject = n === 1
+    ? `${partner} added a document to your record`
+    : `${partner} added ${n} documents to your record`;
+  const intro = n === 1
+    ? `${partner} added this to your documents. Only you and ${partner} can see it:`
+    : `${partner} added these to your documents. Only you and ${partner} can see them:`;
+  const lines = rows.map(documentLine).sort((a, b) => a.localeCompare(b));
+  // A reply goes to the person who added it (index.ts sets reply-to), so say so.
+  const extra = rows.some((r) => r.asker_email) ? `Reply to this email to answer ${partner} directly.` : null;
+  // The partner's page, Safety record tab (where Documents are).
+  const link = `${siteUrl}/admin/partner-documents/${rows[0].partner_id}#safety`;
+  const button = n === 1 ? "See it" : "See them";
+  const html = page(brand, subject, intro, lines, extra, button, link);
+  const text = [subject, "", intro, ...lines.map((l) => `- ${l}`), ...(extra ? ["", extra] : []), "", `${button}: ${link}`, ""].join("\n");
   return { subject, html, text };
 }
 

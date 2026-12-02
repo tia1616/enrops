@@ -2,7 +2,7 @@
 // (partner_marketing_notices_due, 20261125v).
 
 import { assertEquals, assert } from "https://deno.land/std@0.208.0/assert/mod.ts";
-import { itemsPhrase, typesText, askLine, mediaLine, renderAsk, renderMedia, groupKey, leadText, type NoticeRow } from "./noticeEmail.ts";
+import { itemsPhrase, typesText, askLine, mediaLine, renderAsk, renderMedia, renderDocument, documentLine, groupKey, leadText, type NoticeRow } from "./noticeEmail.ts";
 
 const brand = { org_name: "enrops", logo_url: null, primary_color: "#5847C9", page_bg_color: "#f5f3ee" };
 const base: NoticeRow = {
@@ -83,6 +83,35 @@ Deno.test("migration: nothing old is announced, nobody else can read the queue",
   assert(sql.includes("(pa.site_ids is null or r.location_id = any(pa.site_ids))"), "site-limited logins hear only their sites");
   assertEquals((sql.match(/> now\(\) - interval '2 days'/g) || []).length, 2, "nothing older than 2 days is announced");
   assertEquals((sql.match(/or min\(\w\.(updated_at|created_at)\) < now\(\) - interval '60 minutes'/g) || []).length, 2, "a busy group still goes within the hour");
+});
+
+// A partner adds a document to the provider's record (20261202s).
+Deno.test("document email to the provider", () => {
+  const doc: NoticeRow = { ...base, kind: "document", item_key: "agreement", media_id: "d1", class_title: "Winter 2027 site agreement",
+    site: null, to_emails: ["owner@j2s.org"], asker_email: "kacy@hv.org" };
+  assertEquals(documentLine(doc), "Partner agreement: Winter 2027 site agreement");
+  assertEquals(documentLine({ ...doc, item_key: "other", class_title: "  " }), "Other document");
+  const one = renderDocument(brand, [doc], "https://enrops.com");
+  assertEquals(one.subject, "Happy Valley Parks and Rec added a document to your record");
+  assert(one.text.includes("Only you and Happy Valley Parks and Rec can see it"));
+  assert(one.text.includes("https://enrops.com/admin/partner-documents/p#safety"));
+  assert(one.text.includes("Reply to this email to answer Happy Valley Parks and Rec directly."));
+  const two = renderDocument(brand, [doc, { ...doc, media_id: "d2", item_key: "other", class_title: "Facility use form", asker_email: null }], "https://enrops.com");
+  assertEquals(two.subject, "Happy Valley Parks and Rec added 2 documents to your record");
+  assert(!/[—–]/.test(one.subject + one.text + one.html + two.subject + two.text + two.html), "no em or en dashes");
+  // No one on file to reply to: no promise.
+  assert(!renderDocument(brand, [{ ...doc, asker_email: null }], "https://enrops.com").text.includes("Reply to this email"));
+  // Its own email, never folded into a flyer one.
+  assert(groupKey(doc) !== groupKey({ ...doc, kind: "ask" }));
+});
+
+Deno.test("migration 20261202s: documents use the same quiet window, cut-off and recipients", async () => {
+  const sql = await Deno.readTextFile(new URL("../../migrations/20261202s_partner_document_upload.sql", import.meta.url));
+  assert(sql.includes("having max(d.created_at) < now() - interval '10 minutes'"), "documents wait for a quiet 10 minutes");
+  assert(sql.includes("or min(d.created_at) < now() - interval '60 minutes'"), "a busy group still goes within the hour");
+  assert(sql.includes("d.created_at > now() - interval '2 days'"), "nothing older than 2 days is announced");
+  assert(sql.includes("where uploaded_by_partner_id is not null and provider_notified_at is null;"), "nothing old is announced");
+  assert(sql.includes("where d.uploaded_by_partner_id is not null and d.provider_notified_at is null;"), "only partner-added documents");
 });
 
 Deno.test("claims go in chunks and asks claim only the version read", async () => {

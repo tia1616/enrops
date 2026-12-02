@@ -7,6 +7,8 @@
 //   media -> the partner's logins whose sites cover the class, when the
 //            provider adds or replaces a file. A site-limited login hears only
 //            about its own sites' classes.
+//   document -> the provider's owners and admins, when a partner adds a
+//            document to the provider's record (20261202s).
 //
 // What is due, and who may be told, is decided in the database
 // (partner_marketing_notices_due). A burst is ONE email: a provider+partner
@@ -21,8 +23,8 @@
 //
 // Modes:
 //   cron: POST {}                         - everything due.
-//   test: POST { test_to }                - the first due group, sent ONLY to
-//         test_to, nothing marked done.
+//   test: POST { test_to, kind? }         - the first due group (of that kind),
+//         sent ONLY to test_to, nothing marked done.
 //
 // Not openly callable: requires MARKETING_NOTIFY_SECRET in x-cron-secret, fails closed.
 
@@ -32,7 +34,7 @@ import { loadOrgBrand, formatFromAddress } from "../_shared/orgBrand.ts";
 import { deliver } from "../_shared/claimThenSend.ts";
 import { isEmailAllowed } from "../_shared/emailGuard.ts";
 import { fetchWithRateLimitRetry, SINGLE_EMAIL_RETRY } from "../_shared/resendRateLimit.ts";
-import { renderAsk, renderMedia, groupKey, type NoticeRow } from "./noticeEmail.ts";
+import { renderAsk, renderMedia, renderDocument, groupKey, type NoticeRow } from "./noticeEmail.ts";
 import { renderWrapup, renderWrapupCopy, type WrapupRow } from "./wrapupEmail.ts";
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY")!;
@@ -87,7 +89,9 @@ serve(async (req) => {
 
   if (testTo) {
     // A test sends one sample, built from the first group that has someone to tell.
-    const first = [...groups.values()].find((rows) => rows.some((r) => r.to_emails?.length));
+    // Optional { kind } picks which kind of email to sample ("ask" | "media" | "document").
+    const testKind = typeof body?.kind === "string" ? body.kind : null;
+    const first = [...groups.values()].find((rows) => (!testKind || rows[0].kind === testKind) && rows.some((r) => r.to_emails?.length));
     if (first) {
       const mine = first.filter((r) => r.to_emails?.length);
       const id = await send(brand, mine, testTo);
@@ -281,22 +285,27 @@ async function sendRaw(brand: Brand, to: string, subject: string, html: string, 
 /** Claim one group's rows, email each recipient the lines that are theirs, confirm or release. */
 async function sendGroup(supabase: SupabaseClient, brand: Brand, rows: NoticeRow[]) {
   const kind = rows[0].kind;
-  // media: the provider's own reply address. ask (20261130a): the person at the
-  // partner who saved the ask, so the provider's reply reaches them, not the
-  // enrops inbox; null (no login found) falls back to the enrops inbox as before.
+  // media: the provider's own reply address. ask (20261130a) and document
+  // (20261202s): the person at the partner who did it, so the provider's reply
+  // reaches them, not the enrops inbox; null (no login found) falls back to
+  // the enrops inbox as before.
   const replyTo = kind === "media"
     ? (await loadOrgBrand(supabase, rows[0].organization_id)).tenant_reply_to
     : (rows.find((r) => r.asker_email)?.asker_email ?? null);
   // Media ids go in chunks: PostgREST's .in() fails past ~100 long keys
   // (reference_postgrest_in_url_ceiling), which would fail a big group forever.
+  // media and document claim by row id (media_id), each in its own table and column.
+  const byId = kind === "media" ? { table: "class_media", col: "partner_notified_at" }
+    : kind === "document" ? { table: "provider_documents", col: "provider_notified_at" }
+    : null;
   const claim = async (all: NoticeRow[]): Promise<NoticeRow[]> => {
     const now = new Date().toISOString();
-    if (kind === "media") {
+    if (byId) {
       const got = new Set<string>();
       for (const part of chunks(all.map((r) => r.media_id!), 50)) {
-        const { data, error } = await supabase.from("class_media")
-          .update({ partner_notified_at: now })
-          .in("id", part).is("partner_notified_at", null).select("id");
+        const { data, error } = await supabase.from(byId.table)
+          .update({ [byId.col]: now })
+          .in("id", part).is(byId.col, null).select("id");
         if (error) throw new Error(`claim failed: ${error.message}`);
         for (const d of (data ?? []) as { id: string }[]) got.add(d.id);
       }
@@ -317,9 +326,9 @@ async function sendGroup(supabase: SupabaseClient, brand: Brand, rows: NoticeRow
   };
   const release = async (mine: NoticeRow[]) => {
     const errors: string[] = [];
-    if (kind === "media") {
+    if (byId) {
       for (const part of chunks(mine.map((r) => r.media_id!), 50)) {
-        const { error } = await supabase.from("class_media").update({ partner_notified_at: null }).in("id", part);
+        const { error } = await supabase.from(byId.table).update({ [byId.col]: null }).in("id", part);
         if (error) errors.push(error.message);
       }
     } else {
@@ -374,9 +383,11 @@ async function send(brand: Brand, rows: NoticeRow[], to: string, replyTo: string
     console.log("[partner-marketing-notify-cron] held back by the staging allowlist");
     return null;
   }
-  const { subject, html, text } = rows[0].kind === "ask"
-    ? renderAsk(brand, rows, PUBLIC_SITE_URL)
+  const kind = rows[0].kind;
+  const { subject, html, text } = kind === "ask" ? renderAsk(brand, rows, PUBLIC_SITE_URL)
+    : kind === "document" ? renderDocument(brand, rows, PUBLIC_SITE_URL)
     : renderMedia(brand, rows, PUBLIC_SITE_URL);
+  const tag = kind === "ask" ? "partner_marketing_ask" : kind === "document" ? "partner_document_added" : "partner_marketing_media";
   try {
     const { res: resp } = await fetchWithRateLimitRetry(() => fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -387,7 +398,7 @@ async function send(brand: Brand, rows: NoticeRow[], to: string, replyTo: string
         // person at the partner who asked (20261130a). Otherwise the enrops
         // inbox (a real mailbox; mail.enrops.com has no MX).
         from: formatFromAddress(brand), to, reply_to: replyTo ?? brand.reply_to, subject, html, text,
-        tags: [{ name: "type", value: rows[0].kind === "ask" ? "partner_marketing_ask" : "partner_marketing_media" }],
+        tags: [{ name: "type", value: tag }],
       }),
     }), SINGLE_EMAIL_RETRY);
     if (resp.ok) return ((await resp.json().catch(() => ({}))) as { id?: string }).id ?? "unknown";
