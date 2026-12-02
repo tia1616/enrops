@@ -9,9 +9,11 @@
 // person's grants, provider_documents RLS only the documents shown to their
 // partner, and partner_portal_instructors() only that partner's instructors.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { useEnnieLift } from "../../lib/ennieLift.js";
+import EnropsWordmark from "../../components/EnropsWordmark.jsx";
+import { SIDE_NAV, sideNavItemStyle } from "../../components/nav/sideNav.js";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { myPartnerMemberships, sendPartnerSignInLink, getRequirementsControl, logPartnerPortalEvent } from "../../lib/partnerPortal.js";
 import { localDateOf } from "../../lib/partnerPortalLogic.js";
@@ -23,10 +25,13 @@ export function todayIso() {
 }
 
 // The partner menu (Jessica 2026-12-01: "i can't glance at it and know where to
-// find things"). Five places, named for what a park looks for, the way
-// Peachjar, Bloomz and ParentSquare lay out a host's side: across the top on a
-// computer, a tab bar along the bottom on a phone. One place for each thing:
-// classes, flyers, the safety record, and the one-time choices (Settings).
+// find things"; 2026-12-02: "vertically on the left like regular enrops").
+// Five places, named for what a park looks for. On a computer: a left menu
+// that looks exactly like the provider's admin menu (components/nav/sideNav.js,
+// shared). On a phone: the same five as a tab bar along the bottom, the phone
+// norm a non-technical person finds without a "Menu" button; Help sits in the
+// phone's top bar. One place for each thing: classes, flyers, the safety
+// record, and the one-time choices (Settings).
 export const PARTNER_NAV = [
   { to: "/partner", label: "Home", end: true },
   { to: "/partner/classes", label: "Classes" },
@@ -34,67 +39,145 @@ export const PARTNER_NAV = [
   { to: "/partner/safety", label: "Safety" },
   { to: "/partner/settings", label: "Settings" },
 ];
+export const PARTNER_HELP = { to: "/partner/help", label: "Help" };
+
+// Ask Ennie's first suggestions on partner pages. Each is answered by a real
+// partner guide section (p-roster, p-ask-flyers, p-status-words): change them
+// only alongside the guides.
+const PARTNER_STARTERS = [
+  "How do I open a class roster?",
+  "How do I ask a provider for flyers?",
+  "What does Expired or Missing mean?",
+];
+
+// Loaded after the page: the chat (and its markdown renderer) never delays a
+// partner page's first paint.
+const EnnieChat = lazy(() => import("../../components/ennie/EnnieChat.jsx"));
+
+// Ask Ennie is optional: if its file can't load (offline, a stale page after a
+// deploy) the page goes on without it, instead of the app-wide chunk error
+// replacing a roster the person is reading.
+class OptionalWidget extends Component {
+  constructor(props) { super(props); this.state = { failed: false }; }
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(err) { console.warn("Ask Ennie didn't load:", err?.message ?? err); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
 
 // A provider's own page (/partner/<partner id>) is reached from Home, so Home
 // stays lit there: the menu always says where you are.
-const MENU_PATHS = new Set(PARTNER_NAV.map((n) => n.to));
+const MENU_PATHS = new Set([...PARTNER_NAV, PARTNER_HELP].map((n) => n.to));
 const isProviderPage = (pathname) => pathname.startsWith("/partner/") && !MENU_PATHS.has(pathname.replace(/\/+$/, ""));
 
-function PartnerNavBar() {
-  const barRef = useRef(null);
+/** Lit = the page you're on (Home also on a provider's own page). */
+function useLit() {
   const { pathname } = useLocation();
-  // The "new version" notice sits above the phone bar, not under it.
-  useEnnieLift(barRef);
-  const lit = (n, isActive) => isActive || (n.to === "/partner" && isProviderPage(pathname));
-  const top = (n) => ({ isActive }) =>
-    `-mb-px whitespace-nowrap border-b-2 px-3 py-3 text-sm font-semibold ${
-      lit(n, isActive) ? "border-j2s-purple text-j2s-purple" : "border-transparent text-j2s-ink/60 hover:text-j2s-ink"}`;
-  const bottom = (n) => ({ isActive }) =>
-    `flex flex-1 flex-col items-center justify-center py-2.5 text-xs font-semibold ${
-      lit(n, isActive) ? "text-j2s-purple" : "text-j2s-ink/55"}`;
+  return (n, isActive) => isActive || (n.to === "/partner" && isProviderPage(pathname));
+}
+
+/** The computer's left menu: the admin menu's look, for a partner. */
+function PartnerSideNav({ partnerName, email, onSignOut }) {
+  const lit = useLit();
+  const { LAVENDER, RULE, MUTED, INK, BRIGHT, WIDTH } = SIDE_NAV;
+  const item = (n) => (
+    <NavLink key={n.to} to={n.to} end={n.end} style={({ isActive }) => sideNavItemStyle(lit(n, isActive))}>
+      {n.label}
+    </NavLink>
+  );
   return (
-    <>
-      <nav aria-label="Partner menu" className="mx-auto hidden max-w-6xl gap-1 px-2 sm:px-4 md:flex">
-        {PARTNER_NAV.map((n) => <NavLink key={n.to} to={n.to} end={n.end} className={top(n)}>{n.label}</NavLink>)}
+    <aside className="sticky top-0 hidden h-screen shrink-0 flex-col overflow-y-auto md:flex"
+      style={{ width: WIDTH, background: LAVENDER, borderRight: `1px solid ${RULE}`, padding: "20px 0" }}>
+      <div style={{ padding: "0 20px 18px", borderBottom: `1px solid ${RULE}` }}>
+        <Link to="/partner" aria-label="enrops, partner home"><EnropsWordmark height={26} /></Link>
+        <div style={{ fontSize: 12, color: MUTED, marginTop: 6, lineHeight: 1.4 }}>Partner · {partnerName}</div>
+      </div>
+      <nav aria-label="Partner menu" style={{ padding: "12px 8px", flex: 1 }}>
+        {PARTNER_NAV.map(item)}
+        <div aria-hidden="true" style={{ borderTop: `1px solid ${RULE}`, margin: "10px 4px" }} />
+        {item(PARTNER_HELP)}
       </nav>
-      <nav ref={barRef} aria-label="Partner menu"
-        className="fixed inset-x-0 bottom-0 z-40 flex border-t border-j2s-ink/10 bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
-        {PARTNER_NAV.map((n) => (
-          <NavLink key={n.to} to={n.to} end={n.end} className={bottom(n)}>
-            {({ isActive }) => (
-              <>
-                <span aria-hidden="true" className={`mb-1 h-1 w-6 rounded-full ${lit(n, isActive) ? "bg-j2s-purple" : "bg-transparent"}`} />
-                {n.label}
-              </>
-            )}
-          </NavLink>
-        ))}
-      </nav>
-    </>
+      <div style={{ padding: "12px 20px", borderTop: `1px solid ${RULE}`, fontSize: 12, color: MUTED }}>
+        {email && <div style={{ marginBottom: 10, color: INK, fontWeight: 500, overflowWrap: "anywhere" }}>{email}</div>}
+        <button type="button" onClick={onSignOut}
+          style={{ background: "transparent", color: BRIGHT, border: `1px solid ${BRIGHT}`, borderRadius: 8, padding: "5px 10px", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>
+          Sign out
+        </button>
+      </div>
+    </aside>
   );
 }
 
-/** `nav`: show the partner menu (signed in, with at least one provider). */
-export function PartnerShell({ children, onSignOut, feedbackOrg, nav = false }) {
+/** The phone's tab bar along the bottom. */
+function PartnerTabBar() {
+  const barRef = useRef(null);
+  const lit = useLit();
+  // Ask Ennie and the "new version" notice sit above the bar, not under it.
+  useEnnieLift(barRef);
+  const tab = (n) => ({ isActive }) =>
+    `flex flex-1 flex-col items-center justify-center py-2.5 text-xs font-semibold ${
+      lit(n, isActive) ? "text-j2s-purple" : "text-j2s-ink/55"}`;
   return (
-    <div className="brand-enrops-public min-h-screen bg-[#FBFBFB] font-poppins text-j2s-ink">
-      <header className="border-b border-j2s-ink/10 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
-          <Link to="/partner" className="text-lg font-bold tracking-tight text-j2s-purple">enrops</Link>
-          {onSignOut && (
-            <button type="button" onClick={onSignOut} className="text-sm font-semibold text-j2s-purple hover:underline">
-              Sign out
-            </button>
+    <nav ref={barRef} aria-label="Partner menu"
+      className="fixed inset-x-0 bottom-0 z-40 flex border-t border-j2s-ink/10 bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
+      {PARTNER_NAV.map((n) => (
+        <NavLink key={n.to} to={n.to} end={n.end} className={tab(n)}>
+          {({ isActive }) => (
+            <>
+              <span aria-hidden="true" className={`mb-1 h-1 w-6 rounded-full ${lit(n, isActive) ? "bg-j2s-purple" : "bg-transparent"}`} />
+              {n.label}
+            </>
           )}
-        </div>
-        {nav && <PartnerNavBar />}
-      </header>
-      {/* Room under the content for the phone tab bar. */}
-      <main className={`mx-auto max-w-6xl px-4 py-8 sm:px-6 ${nav ? "pb-24 md:pb-8" : ""}`}>
-        {children}
-        <HostFooter />
-        {feedbackOrg && <FeedbackWidget org={feedbackOrg} variant="inline" />}
-      </main>
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+/**
+ * Every partner page's frame. Signed out / loading / no access: a plain top bar.
+ * `menu` (signed in, at least one provider): { partnerName, email, ennieOrg }
+ * adds the left menu (computer), the tab bar (phone), Help and Ask Ennie.
+ */
+export function PartnerShell({ children, onSignOut, feedbackOrg, menu = null }) {
+  const { user } = useAuth();
+  const helpLit = useLocation().pathname.replace(/\/+$/, "") === PARTNER_HELP.to;
+  return (
+    <div className="brand-enrops-public min-h-screen bg-[#FBFBFB] font-poppins text-j2s-ink md:flex">
+      {menu && <PartnerSideNav partnerName={menu.partnerName} email={menu.email} onSignOut={onSignOut} />}
+      <div className="min-w-0 flex-1">
+        <header className={`border-b border-j2s-ink/10 bg-white ${menu ? "md:hidden" : ""}`}>
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+            <Link to="/partner" aria-label="enrops, partner home"><EnropsWordmark height={22} /></Link>
+            <div className="flex items-center gap-5">
+              {menu && (
+                <NavLink to={PARTNER_HELP.to}
+                  className={`text-sm font-semibold ${helpLit ? "text-j2s-purple underline" : "text-j2s-purple hover:underline"}`}>
+                  {PARTNER_HELP.label}
+                </NavLink>
+              )}
+              {onSignOut && (
+                <button type="button" onClick={onSignOut} className="text-sm font-semibold text-j2s-purple hover:underline">
+                  Sign out
+                </button>
+              )}
+            </div>
+          </div>
+        </header>
+        {/* Room under the content for the phone tab bar. */}
+        <main className={`mx-auto max-w-6xl px-4 py-8 sm:px-6 md:px-9 ${menu ? "pb-24 md:pb-8" : ""}`}>
+          {children}
+          <HostFooter />
+          {feedbackOrg && <FeedbackWidget org={feedbackOrg} variant="inline" />}
+        </main>
+      </div>
+      {menu && <PartnerTabBar />}
+      {menu?.ennieOrg && (
+        <OptionalWidget>
+          <Suspense fallback={null}>
+            <EnnieChat org={menu.ennieOrg} user={user} audience="partner" helpPath={PARTNER_HELP.to} starters={PARTNER_STARTERS} />
+          </Suspense>
+        </OptionalWidget>
+      )}
     </div>
   );
 }
@@ -121,8 +204,12 @@ export function PartnerPage({ children, loadingText = "Loading…" }) {
   if (memberships.length === 0) {
     return <PartnerShell onSignOut={signOut}><NoAccess email={user.email} onSignOut={signOut} />{error && <p className="error-text mt-3">{error}</p>}</PartnerShell>;
   }
+  // One provider's id stands for this login in Feedback and Ask Ennie: both are
+  // checked server-side against this login's own grant at that provider.
+  const asOrg = { id: memberships[0].organization_id };
   return (
-    <PartnerShell nav onSignOut={signOut} feedbackOrg={{ id: memberships[0].organization_id }}>
+    <PartnerShell onSignOut={signOut} feedbackOrg={asOrg}
+      menu={{ partnerName: partnerNamesOf(memberships), email: user.email, ennieOrg: asOrg }}>
       {children(memberships, user)}
     </PartnerShell>
   );

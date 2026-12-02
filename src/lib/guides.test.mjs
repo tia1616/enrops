@@ -88,5 +88,38 @@ ok(links > 0, "at least one \"?\" bubble links to a guide");
   ok(!built.text.includes("<!--"), "authoring notes never reach Ennie");
 }
 
+// --- the partner guides (src/content/partner-guides) -------------------------
+// Partners read their own Help page (/partner/help) and Ask Ennie answers them
+// from these files only. Same rules as the provider guides, plus: no id is
+// shared with a provider guide (an answer's link must open the right page).
+{
+  const pdir = join(here, "..", "content", "partner-guides");
+  const pfiles = readdirSync(pdir).filter((f) => f.endsWith(".md") && f !== "README.md");
+  ok(pfiles.length >= 2, "partner guides are present", `found ${pfiles.join(", ")}`);
+  const pids = new Set();
+  for (const f of pfiles) {
+    const raw = readFileSync(join(pdir, f), "utf8");
+    const g = parseGuide(raw, f);
+    ok(g.title !== "", `partner ${f}: has a title`);
+    ok(!/VERIFY/.test(raw), `partner ${f}: no unresolved VERIFY note`);
+    ok(!/[—–]/.test(raw), `partner ${f}: no em or en dashes`);
+    for (const s of g.sections) {
+      const isFaqGroup = g.stage == null && s.level === 2;
+      if (!isFaqGroup) ok(s.id !== null, `partner ${f}: heading "${s.title}" has an {#id}`);
+      if (s.id) {
+        ok(!pids.has(s.id), `partner ${f}: id ${s.id} is unique`);
+        ok(!ids.has(s.id), `partner ${f}: id ${s.id} is not also a provider guide id`, ids.has(s.id) ? `also in ${ids.get(s.id)}` : "");
+        pids.add(s.id);
+      }
+    }
+  }
+  const { generatePartner, PARTNER_OUT_FILE } = await import("../../scripts/build-ennie-guides.mjs");
+  const onDisk = readFileSync(PARTNER_OUT_FILE, "utf8").replace(/\r\n/g, "\n");
+  ok(onDisk === generatePartner(), "ennie-help/partnerGuides.generated.ts matches the partner guides", "run: node scripts/build-ennie-guides.mjs");
+  const { buildEnnieGuides, titleLabel } = await import("./ennieGuides.js");
+  const built = buildEnnieGuides(pfiles.map((name) => ({ name, text: readFileSync(join(pdir, name), "utf8") })), titleLabel);
+  ok(Object.keys(built.sections).length === pids.size, "every partner guide section is citable by Ennie");
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

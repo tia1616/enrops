@@ -82,14 +82,16 @@ Two weeks out, make sure families know what's coming and your school knows who's
 **Goal:** your school or park looks things up themselves (enrollment, rosters, your insurance, flyers) instead of emailing you for each one.
 
 **What they see when they sign in**
-A menu with five places (across the top on a computer, along the bottom on a phone):
+A menu with five places (down the left side on a computer, like your own menu, and along the bottom on a phone):
 - **Home:** classes running, upcoming and children enrolled, anything that needs their attention (a document missing or expired, a flyer that's late), and a **Message** button for each provider (see **Message a school partner**).
 - **Classes:** each class at their sites with enrollment as it happens, the roster with how each child goes home, and the session dates. Each open class has a share button, so they can send families straight to sign-up. Those sign-ups show as coming from that partner.
 - **Flyers:** every flyer, social graphic and image you've added, ready to view, share or download, and what's still to come.
 - **Safety:** your documents with the date each is good through, and your instructors' checks at their sites.
 - **Settings:** what they require from you, and the flyers they ask for, with their logo.
 
-Tapping your name opens your record with them: **Safety record** and **Emails sent** (every email enrops has sent them). The emails they get link straight to the right page: a new flyer opens **Flyers**, a class summary opens **Classes**.
+Tapping your name opens your record with them: **Safety record** and **Emails sent** (the reminders enrops sent you about the documents and checks they can see). The emails they get link straight to the right page: a new flyer opens **Flyers**, a class summary opens **Classes**.
+
+They also have **Help**, with short guides written for partners, and **Ask Ennie**, which answers their questions from those guides. Ennie never sees your account, and their questions aren't shown to you.
 
 **Steps**
 1. **Partner portal** in the menu, then open the partner. If they aren't in the list, pick them under **Set up another partner**. Not there either? Add them in **Locations** first.

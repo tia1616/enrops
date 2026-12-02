@@ -1,5 +1,16 @@
 import { assertEquals } from "https://deno.land/std@0.177.0/testing/asserts.ts";
 import { NO_ANSWER, shapeReply } from "./reply.ts";
+import { SECTIONS as PARTNER_SECTIONS } from "./partnerGuides.generated.ts";
+
+Deno.test("a partner answer cites only partner sections, never a provider one", () => {
+  const ok = shapeReply({ answered: true, answer: "Tap Classes.", sources: ["p-roster"] }, PARTNER_SECTIONS);
+  assertEquals(ok.answered, true);
+  assertEquals(ok.sources[0].id, "p-roster");
+  // A provider section id is unknown to the partner set: no link, so the person offer.
+  assertEquals(shapeReply({ answered: true, answer: "Go to Finances.", sources: ["how-you-get-paid"] }, PARTNER_SECTIONS).answered, false);
+  // And a partner id is unknown to the provider set.
+  assertEquals(shapeReply({ answered: true, answer: "Tap Classes.", sources: ["p-roster"] }).answered, false);
+});
 
 Deno.test("an answer with a real section passes through with its link data", () => {
   const r = shapeReply({ answered: true, answer: " Go to Finances. ", sources: ["how-you-get-paid"] });

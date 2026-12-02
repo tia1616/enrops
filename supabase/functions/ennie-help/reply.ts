@@ -12,7 +12,13 @@ export type Source = { id: string; title: string; guide: string; label: string }
 // Turn the model's JSON into what the page shows. An answer with no section we
 // can link is NOT an answer: the rule is that every answer names its guide
 // section, so it falls back to the person offer.
-export function shapeReply(raw: unknown): { answered: boolean; answer: string; sources: Source[] } {
+// `sections` = the guide set this answer may cite: SECTIONS (provider guides)
+// or the partner guides' table. A partner answer can never cite a provider
+// section, and the other way round.
+export function shapeReply(
+  raw: unknown,
+  sections: Record<string, { title: string; guide: string; label: string }> = SECTIONS,
+): { answered: boolean; answer: string; sources: Source[] } {
   const r = (raw ?? {}) as { answered?: unknown; answer?: unknown; sources?: unknown };
   const ids = Array.isArray(r.sources)
     ? [...new Set(
@@ -22,8 +28,8 @@ export function shapeReply(raw: unknown): { answered: boolean; answer: string; s
     )]
     : [];
   const sources = ids
-    .filter((id) => Object.prototype.hasOwnProperty.call(SECTIONS, id))
-    .map((id) => ({ id, ...SECTIONS[id] }));
+    .filter((id) => Object.prototype.hasOwnProperty.call(sections, id))
+    .map((id) => ({ id, ...sections[id] }));
   const text = typeof r.answer === "string" ? r.answer.trim() : "";
   const answered = r.answered === true && text.length > 0 && sources.length > 0;
   return { answered, answer: answered ? text : NO_ANSWER, sources: answered ? sources : [] };

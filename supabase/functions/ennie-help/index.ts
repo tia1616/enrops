@@ -10,11 +10,17 @@
 //     (the page then sends the chat through submit-feedback);
 //   - every question is logged in ennie_questions (answered or not).
 //
-// Input (POST JSON): { organization_id, conversation_id, question, page_path? }
+// Input (POST JSON): { organization_id, conversation_id, question, page_path?, audience? }
 // Auth: verify_jwt is on, but that is NOT authorization (the anon key passes it).
-// The caller must be an accepted member of organization_id, or a platform admin.
-// Earlier turns are loaded from ennie_questions by (caller, org, conversation),
-// never taken from the request body.
+//   audience "provider" (the default): the caller must be an accepted member of
+//     organization_id, or a platform admin. Answers from the provider guides.
+//   audience "partner" (the partner portal, Jessica 12/02): the caller must hold
+//     a live partner portal grant at organization_id (the same rule as
+//     private.current_partner_access), or be a platform admin. Answers ONLY from
+//     the partner guides (src/content/partner-guides), which never describe the
+//     provider's side of enrops.
+// Earlier turns are loaded from ennie_questions by (caller, org, audience,
+// conversation), never taken from the request body.
 //
 // Output: { id, answered, answer, sources: [{ id, title, guide, label }] }
 //         429 { error, limit: true } past the daily cap.
@@ -22,7 +28,8 @@
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.0";
 import Anthropic from "npm:@anthropic-ai/sdk@0.96.0";
-import { GUIDE_TEXT } from "./guides.generated.ts";
+import { GUIDE_TEXT, SECTIONS } from "./guides.generated.ts";
+import { GUIDE_TEXT as PARTNER_GUIDE_TEXT, SECTIONS as PARTNER_SECTIONS } from "./partnerGuides.generated.ts";
 import { NO_ANSWER, shapeReply, type Source } from "./reply.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -64,6 +71,28 @@ Answer ONLY from the guides below. They are the whole truth about enrops for you
 ${GUIDE_TEXT}
 </guides>`;
 
+// The partner portal's Ennie. Same rules, a different reader and a different
+// set of guides: a park, school or program that hosts providers' classes.
+const PARTNER_RULES = `You are Ennie, the helper inside enrops. You answer a question from a partner: someone at a park, school or community program that hosts classes run by outside providers. They use the enrops partner portal to see classes, rosters, flyers and each provider's safety record. You answer their question about how to use the partner portal.
+
+Answer ONLY from the guides below. They are the whole truth about the partner portal for you.
+- Never use outside knowledge about enrops or other software. Never guess a button name, a menu path, a number or a date that the guides do not state.
+- Never describe a feature, setting or step the guides do not describe. If the guides say something can't be done yet, say that plainly.
+- If the guides do not answer the question, set "answered" to false and leave "answer" empty. Do not answer partly from memory. A question that is not about using the partner portal (for example legal, insurance or hiring advice, or whether a provider is safe to hire) is not answered.
+- When you answer: plain, warm, short. Two to six sentences, or a short numbered list of the guide's own steps. Use the exact words on the screen as the guide gives them. Call the business that runs the classes "your provider". Lowercase "enrops". No em dashes. No markdown headings.
+- "sources" lists the id of every guide section your answer used: the text inside {#...} at the end of that section's heading, without the braces or #. At least one when answered is true.
+- You can't see their classes, providers, rosters or documents. If they ask about their own data, answer with the guide steps to find it themselves. If something looks wrong, tell them to ask their provider.
+
+<guides>
+${PARTNER_GUIDE_TEXT}
+</guides>`;
+
+const AUDIENCES = {
+  provider: { rules: RULES, sections: SECTIONS },
+  partner: { rules: PARTNER_RULES, sections: PARTNER_SECTIONS },
+} as const;
+type Audience = keyof typeof AUDIENCES;
+
 const OUTPUT_SCHEMA = {
   type: "object",
   properties: {
@@ -97,22 +126,14 @@ serve(async (req) => {
     const conversationId = String(body.conversation_id ?? "").trim();
     const question = String(body.question ?? "").trim();
     const pagePath = body.page_path ? String(body.page_path).slice(0, 500) : null;
+    // An unknown audience is refused, never quietly treated as a provider.
+    const audienceRaw = body.audience == null ? "provider" : String(body.audience);
+    if (!Object.prototype.hasOwnProperty.call(AUDIENCES, audienceRaw)) return json({ error: "Unknown audience" }, 400);
+    const audience = audienceRaw as Audience;
 
     if (!UUID.test(organizationId) || !UUID.test(conversationId)) return json({ error: "Missing organization" }, 400);
     if (!question) return json({ error: "Type a question first." }, 400);
     if (question.length > 1000) return json({ error: "That question is too long. Keep it under 1,000 characters." }, 400);
-
-    // Authorization: an accepted member of this org, or a platform admin. Read
-    // under the CALLER's JWT, so RLS decides; an error is a refusal (fail closed).
-    const [memberRes, adminRes] = await Promise.all([
-      userClient.rpc("is_org_member", { org_id: organizationId }),
-      userClient.rpc("is_platform_admin"),
-    ]);
-    if (memberRes.error || adminRes.error) {
-      console.error("ennie-help: membership check failed", memberRes.error?.message, adminRes.error?.message);
-      return json({ error: "Could not check your access. Try again." }, 500);
-    }
-    if (memberRes.data !== true && adminRes.data !== true) return json({ error: "Not allowed" }, 403);
 
     // SERVICE ROLE, narrow: ennie_questions has no authenticated INSERT (so a
     // provider can't forge "what Ennie said" into a later email to Jessica).
@@ -120,6 +141,46 @@ serve(async (req) => {
     const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
+
+    // Authorization, per audience; any error is a refusal (fail closed).
+    //   provider: an accepted member of this org. Read under the CALLER's JWT, so RLS decides.
+    //   partner: a live grant at this org, read with the service role pinned to the
+    //     verified userId. The same rule as private.current_partner_access (grant
+    //     claimed by this login, partner not inactive). Not partner_portal_memberships():
+    //     that also stamps last_signed_in_at, and a question is not a sign-in.
+    // A platform admin passes either (to try it).
+    const adminRes = await userClient.rpc("is_platform_admin");
+    let allowed = adminRes.data === true;
+    let checkErr = adminRes.error?.message ?? null;
+    if (!allowed && !checkErr) {
+      if (audience === "provider") {
+        const memberRes = await userClient.rpc("is_org_member", { org_id: organizationId });
+        checkErr = memberRes.error?.message ?? null;
+        allowed = memberRes.data === true;
+      } else {
+        const { data: grants, error: grantErr } = await admin
+          .from("partner_portal_access")
+          .select("partner_id")
+          .eq("auth_user_id", userId)
+          .eq("organization_id", organizationId);
+        checkErr = grantErr?.message ?? null;
+        const partnerIds = [...new Set((grants ?? []).map((g: { partner_id: string }) => g.partner_id))];
+        if (!checkErr && partnerIds.length) {
+          const { data: live, error: liveErr } = await admin
+            .from("partners")
+            .select("id")
+            .in("id", partnerIds)
+            .or("inactive.is.null,inactive.eq.false");
+          checkErr = liveErr?.message ?? null;
+          allowed = (live ?? []).length > 0;
+        }
+      }
+    }
+    if (checkErr) {
+      console.error("ennie-help: access check failed", audience, checkErr);
+      return json({ error: "Could not check your access. Try again." }, 500);
+    }
+    if (!allowed) return json({ error: "Not allowed" }, 403);
 
     // Daily cap. A failed count fails CLOSED: an unknown count could be over.
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -146,6 +207,7 @@ serve(async (req) => {
       .select("question, answer, answered, sources")
       .eq("auth_user_id", userId)
       .eq("organization_id", organizationId)
+      .eq("audience", audience)
       .eq("conversation_id", conversationId)
       .order("created_at", { ascending: false })
       .limit(HISTORY_TURNS);
@@ -173,7 +235,7 @@ serve(async (req) => {
         model: MODEL,
         max_tokens: 4000,
         output_config: { effort: "low", format: { type: "json_schema", schema: OUTPUT_SCHEMA } },
-        system: [{ type: "text", text: RULES, cache_control: { type: "ephemeral" } }],
+        system: [{ type: "text", text: AUDIENCES[audience].rules, cache_control: { type: "ephemeral" } }],
         messages,
       };
       const res: Anthropic.Message = await client.messages.create(params);
@@ -183,7 +245,7 @@ serve(async (req) => {
         let text = "";
         for (const b of res.content) if (b.type === "text") text += b.text;
         try {
-          reply = shapeReply(JSON.parse(text));
+          reply = shapeReply(JSON.parse(text), AUDIENCES[audience].sections);
         } catch {
           console.error("ennie-help: model output was not JSON");
         }
@@ -204,6 +266,7 @@ serve(async (req) => {
         organization_id: organizationId,
         auth_user_id: userId,
         conversation_id: conversationId,
+        audience,
         question,
         answer: reply.answer,
         answered: reply.answered,

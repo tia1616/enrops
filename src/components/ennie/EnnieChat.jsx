@@ -96,7 +96,11 @@ const primaryBtn = {
   fontFamily: "inherit", fontSize: 13.5, fontWeight: 600, cursor: "pointer",
 };
 
-export default function EnnieChat({ org, user }) {
+// The partner portal's Ennie (Jessica 12/02): `audience="partner"` answers from
+// the partner guides, links to /partner/help, and starts with the partner
+// starters (pages/partner/partnerShared.jsx). The server checks the login's
+// partner grant at `org`.
+export default function EnnieChat({ org, user, audience = "provider", helpPath = "/admin/help", starters = STARTERS }) {
   const orgId = org?.id ?? null;
   const phone = usePhone();
   const [open, setOpen] = useState(false);
@@ -169,6 +173,7 @@ export default function EnnieChat({ org, user }) {
         conversation_id: conversationId,
         question,
         page_path: window.location.pathname,
+        audience,
       });
       setTurns((ts) => ts.map((t) => (t.key === key ? { ...t, status: "done", reply } : t)));
     } catch (e) {
@@ -338,7 +343,7 @@ export default function EnnieChat({ org, user }) {
                       Hi, I'm Ennie. What can I help you with?
                     </p>
                     <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
-                      {STARTERS.map((s) => (
+                      {starters.map((s) => (
                         <button
                           key={s}
                           type="button"
@@ -399,7 +404,7 @@ export default function EnnieChat({ org, user }) {
                             {t.reply.sources.map((s, i) => (
                               <span key={s.id}>
                                 {i > 0 && ", "}
-                                <a href={`/admin/help#${encodeURIComponent(s.id)}`} target="_blank" rel="noopener noreferrer" style={{ color: BRIGHT, fontWeight: 600 }}>
+                                <a href={`${helpPath}#${encodeURIComponent(s.id)}`} target="_blank" rel="noopener noreferrer" style={{ color: BRIGHT, fontWeight: 600 }}>
                                   {s.label} · {s.title}
                                 </a>
                               </span>
