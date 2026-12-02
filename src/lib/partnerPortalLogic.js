@@ -285,8 +285,11 @@ export function requiredKeys(rows) {
 }
 
 /** "as of" and source for a provider document (spec v3 display rules). */
-export function documentProvenance(doc, orgName) {
-  const by = `entered by ${(orgName || "").trim() || "the provider"}`;
+export function documentProvenance(doc, orgName, partnerName) {
+  // A document the partner uploaded itself (20261202s) says so.
+  const by = doc?.uploaded_by_partner_id
+    ? `uploaded by ${(partnerName || "").trim() || "the partner"}`
+    : `entered by ${(orgName || "").trim() || "the provider"}`;
   return provenance(doc?.updated_at ? String(doc.updated_at).slice(0, 10) : null, by);
 }
 

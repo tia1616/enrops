@@ -21,7 +21,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { listPartnerInstructors, listPartnerRequirements, logPartnerPortalEvent } from "../../lib/partnerPortal.js";
-import { listProviderDocuments, openDocumentInNewTab } from "../../lib/providerDocuments.js";
+import {
+  listProviderDocuments, openDocumentInNewTab, partnerAddDocument, partnerUpdateDocument, partnerRemoveDocument,
+} from "../../lib/providerDocuments.js";
+import ModalShell from "../../components/ModalShell.jsx";
+import ProviderDocumentForm from "../admin/ProviderDocumentForm.jsx";
 import { providerSummary, requiredKeys } from "../../lib/partnerPortalLogic.js";
 import { PartnerShell, PartnerSignIn, NoAccess, useMemberships, todayIso, useRequirementsControl, settingsHref, partnerNamesOf } from "./partnerShared.jsx";
 import { DocumentsTable, InstructorGrid, RecordSummary, RegistrationLine, RequirementsList } from "./ProviderRecord.jsx";
@@ -75,16 +79,36 @@ export default function PartnerProviderDetail() {
   const [decision, setDecision] = useState(null);
   // What this login may change (20261119p); the changing itself is in Settings.
   const reqControl = useRequirementsControl(m?.partner_id ?? null);
+  // The same admin may upload documents to this provider (20261202s: the
+  // database's gate is requirements_editor, the rule can_edit reports).
+  const canUpload = !!reqControl?.can_edit;
+  const [form, setForm] = useState(null); // null | { editing: row | null }
+  const [notice, setNotice] = useState("");
+  // The record on screen, so a reload that finishes after a switch is dropped.
+  const shownPartner = useRef(null);
+  shownPartner.current = m?.partner_id ?? null;
+  const ownDocs = (list, partnerId) => list.filter((x) => !x.partner_id || x.partner_id === partnerId);
+
+  async function reloadDocs() {
+    const pid = m?.partner_id;
+    if (!pid) return;
+    try {
+      const d = await listProviderDocuments(m.organization_id);
+      if (shownPartner.current === pid) setDocs(ownDocs(d, pid));
+    } catch (err) {
+      if (shownPartner.current === pid) setLoadError(`Couldn't load documents: ${err?.message ?? "unknown error"}`);
+    }
+  }
 
   useEffect(() => {
     setDocs(null); setInstructors(null); setRequirements(undefined); setLoadError("");
-    setEmailCount(null); setDecision(null);
+    setEmailCount(null); setDecision(null); setForm(null); setNotice("");
     if (!m) return;
     let cancelled = false;
     // The view log: this partner opened this provider's record.
     logPartnerPortalEvent(m.partner_id, "portal_viewed");
     listProviderDocuments(m.organization_id)
-      .then((d) => { if (!cancelled) setDocs(d.filter((x) => !x.partner_id || x.partner_id === m.partner_id)); })
+      .then((d) => { if (!cancelled) setDocs(ownDocs(d, m.partner_id)); })
       .catch((err) => { if (!cancelled) { setDocs([]); setLoadError(`Couldn't load documents: ${err?.message ?? "unknown error"}`); } });
     listPartnerInstructors(m.partner_id)
       .then((r) => { if (!cancelled) setInstructors(r); })
@@ -130,6 +154,33 @@ export default function PartnerProviderDetail() {
       opening.current = false;
     }
   }
+
+  // The form's own errors show inside it; these close it and say what happened.
+  async function saveDoc(draft, file) {
+    const thisForm = form;
+    if (thisForm?.editing) await partnerUpdateDocument(thisForm.editing, draft, file);
+    else await partnerAddDocument(m.partner_id, m.organization_id, draft, file);
+    setForm((current) => (current === thisForm ? null : current));
+    setNotice(thisForm?.editing ? "Saved." : `Added. ${orgName || "The provider"} sees it in their documents and gets an email about it.`);
+    await reloadDocs();
+  }
+
+  async function removeDoc(row) {
+    const thisForm = form;
+    await partnerRemoveDocument(row);
+    setForm((current) => (current === thisForm ? null : current));
+    setNotice("Removed.");
+    await reloadDocs();
+  }
+
+  const docActions = ({ d }) => d && (
+    <span className="inline-flex gap-3.5">
+      <button type="button" onClick={() => open(d)} className="font-semibold text-j2s-purple hover:underline">View</button>
+      {canUpload && d.uploaded_by_partner_id === m.partner_id && (
+        <button type="button" onClick={() => { setNotice(""); setForm({ editing: d }); }} className="font-semibold text-j2s-purple hover:underline">Manage</button>
+      )}
+    </span>
+  );
 
   return (
     <PartnerShell onSignOut={signOut} feedbackOrg={{ id: m.organization_id }}
@@ -195,7 +246,16 @@ export default function PartnerProviderDetail() {
                   Change what you require →
                 </Link>
               )}
-              <DocumentsTable s={s} orgName={orgName} today={today} onOpen={open} />
+              <DocumentsTable s={s} orgName={orgName} today={today} onOpen={open} partnerName={m.partner_name} renderActions={docActions} />
+              {notice && <p role="status" className="mt-2 text-sm font-semibold text-emerald-700">{notice}</p>}
+              {canUpload && (
+                <div className="mt-2.5 flex justify-end">
+                  <button type="button" onClick={() => { setNotice(""); setForm({ editing: null }); }}
+                    className="rounded-lg bg-j2s-purple px-4 py-2 text-sm font-semibold text-white hover:brightness-110">
+                    Add a document
+                  </button>
+                </div>
+              )}
             </RecordSection>
             <RecordSection id="instructors">
               {/* Keyed on the partner: a picked cell must never carry over to
@@ -211,6 +271,16 @@ export default function PartnerProviderDetail() {
             <EmailsSent key={`emails:${m.partner_id}`} partnerId={m.partner_id} orgName={orgName} onCount={setEmailCount} />
           </RecordTabPanel>
         </>
+      )}
+
+      {form && (
+        <ModalShell title={form.editing ? "Manage document" : `Add a document for ${orgName || "this provider"}`} onClose={() => setForm(null)} maxWidth={560}>
+          <ProviderDocumentForm
+            asPartner providerName={orgName}
+            partner={{ id: m.partner_id, partner_name: m.partner_name }} editing={form.editing} kind={null}
+            onCancel={() => setForm(null)} onSave={saveDoc} onRemove={removeDoc}
+          />
+        </ModalShell>
       )}
     </PartnerShell>
   );

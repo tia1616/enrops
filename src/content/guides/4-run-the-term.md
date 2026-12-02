@@ -115,6 +115,7 @@ They also have **Help**, with short guides written for partners, and **Ask Ennie
 **Ennie's advice**
 - A document shared with every partner shows on each partner's page. Upload it once.
 - **What they require** is the list the partner set. **Decision** is whether they've accepted your record.
+- A partner can add a document to your record itself, such as their agreement, a scope of work or a form to fill in. You and your other admins get an email when they do (reply to it to answer them). It shows under **Documents** marked **From** and the partner's name, counts toward what they require, and gets the usual expiry reminders. You can **Manage** it like your own.
 
 ## Message a school partner {#partner-message}
 

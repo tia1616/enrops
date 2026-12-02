@@ -270,6 +270,17 @@ import { decisionRecordedLine, decisionProblem, localDateOf, DECISIONS } from '.
   eq('registration unset', registrationLabel(null), null);
 }
 
+// --- a partner's own upload (20261202s) --------------------------------------
+{
+  const { documentProvenance, providerSummary } = await import('./partnerPortalLogic.js');
+  const mine = { id: 'd1', doc_type: 'agreement', partner_id: 'p', uploaded_by_partner_id: 'p', updated_at: '2026-12-02T18:00:00Z', expiry_status: 'no_expiry', expires_on: null };
+  eq('a partner upload names the partner', documentProvenance(mine, 'J2S', 'Happy Valley'), 'as of Dec 2, 2026 · Source: uploaded by Happy Valley');
+  eq('a provider upload still names the provider', documentProvenance({ ...mine, uploaded_by_partner_id: null }, 'J2S', 'Happy Valley'), 'as of Dec 2, 2026 · Source: entered by J2S');
+  eq('no partner name falls back', documentProvenance(mine, 'J2S', ''), 'as of Dec 2, 2026 · Source: uploaded by the partner');
+  const s = providerSummary({ docs: [mine], instructors: [], partnerId: 'p', orgName: 'J2S', today: '2026-12-02', required: new Set(['partner_agreement']) });
+  eq('a partner-uploaded agreement meets the agreement requirement', s.business.find((b) => b.key === 'partner_agreement')?.docs.length, 1);
+}
+
 // --- adoption view (Jessica 2026-11-25) -------------------------------------
 {
   const { loginAdoption, adoptionText } = await import('./partnerPortalLogic.js');

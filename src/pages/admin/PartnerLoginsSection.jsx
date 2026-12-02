@@ -340,6 +340,17 @@ export default function PartnerLoginsSection({ org, partner, canManage, onMessag
   );
 }
 
+// A partner's own document on your record (20261202s), in words.
+const PARTNER_DOC_VERB = {
+  partner_document_added: "added",
+  partner_document_updated: "updated",
+  partner_document_removed: "removed",
+};
+const partnerDocLine = (ev) => {
+  const title = ev.after?.title || ev.before?.title;
+  return `${PARTNER_DOC_VERB[ev.action]} ${title ? `"${title}"` : "a document"}`;
+};
+
 // The view log: who at this partner opened the portal or a document, newest
 // first. Read straight from audit_events (append-only; owner/admin may read their own).
 function PartnerActivity({ org, partner, grants }) {
@@ -355,13 +366,16 @@ function PartnerActivity({ org, partner, grants }) {
       const [{ data: events, error: e1 }, docs] = await Promise.all([
         supabase
           .from("audit_events")
-          .select("id, occurred_at, actor_user_id, actor_role, partner_id, action, subject_type, subject_id, after")
+          .select("id, occurred_at, actor_user_id, actor_role, partner_id, action, subject_type, subject_id, before, after")
           .eq("organization_id", org.id)
           .eq("partner_id", partner.id)
           // roster_opened: a partner opened a class roster (20261119a).
           // partner_requirement_*: the partner changed its own list (20261119p);
           // the provider's own changes are not "their activity", hence actor_role.
-          .in("action", ["portal_viewed", "document_opened", "roster_opened", "partner_requirement_changed", "partner_requirement_detail_set"])
+          // partner_document_*: the partner added, changed or removed a document
+          // on your record (20261202s).
+          .in("action", ["portal_viewed", "document_opened", "roster_opened", "partner_requirement_changed", "partner_requirement_detail_set",
+            ...Object.keys(PARTNER_DOC_VERB)])
           .in("actor_role", ["partner", "host_admin"])
           .order("occurred_at", { ascending: false })
           .limit(25),
@@ -398,7 +412,8 @@ function PartnerActivity({ org, partner, grants }) {
         {ev.action === "document_opened" ? "opened a document"
           : ev.action === "roster_opened" ? "opened a roster"
             : ev.action.startsWith("partner_requirement") ? "changed what they require"
-              : "viewed your records"}
+              : PARTNER_DOC_VERB[ev.action] ? partnerDocLine(ev)
+                : "viewed your records"}
         {" · "}{new Date(ev.occurred_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
         {" · "}
         <button type="button" style={linkBtn} onClick={() => setOpen(true)}>See recent activity</button>
@@ -431,7 +446,9 @@ function PartnerActivity({ org, partner, grants }) {
                     ? <>{ev.after?.required ? "now requires" : "no longer requires"} {REQUIREMENT_NAME[ev.after?.key] ?? "an item"}</>
                     : ev.action === "partner_requirement_detail_set"
                       ? <>updated what they require for {REQUIREMENT_NAME[ev.after?.key] ?? "an item"}</>
-                      : "viewed your records"}
+                      : PARTNER_DOC_VERB[ev.action]
+                        ? partnerDocLine(ev)
+                        : "viewed your records"}
               <span style={{ color: MUTED }}> · {new Date(ev.occurred_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
             </div>
           ))
