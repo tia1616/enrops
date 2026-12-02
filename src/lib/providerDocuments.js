@@ -193,9 +193,9 @@ export async function partnerUpdateDocument(row, draft, file) {
 export async function partnerRemoveDocument(row) {
   const { data, error } = await supabase.rpc("partner_remove_document", { p_id: row.id });
   if (error) throw error;
-  for (const path of data ?? []) {
-    await supabase.storage.from(DOCUMENT_BUCKET).remove([path]);
-  }
+  // A version the provider uploaded is not this login's to delete; removeFile
+  // logs it and it stays, readable only to the provider's own admins.
+  for (const path of data ?? []) await removeFile(path);
 }
 
 /**

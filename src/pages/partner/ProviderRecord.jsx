@@ -193,7 +193,7 @@ export function DocumentsTable({ s, orgName, today, onOpen, viewer = "partner", 
                     {/* Uploaded by the partner itself (20261202s). */}
                     {d?.uploaded_by_partner_id && (
                       <div className="text-xs font-semibold text-j2s-purple">
-                        {viewer === "provider" ? `From ${partnerName || "the partner"}` : "Uploaded by you"}
+                        {viewer === "provider" ? `From ${partnerName || "the partner"}` : "Added by your team"}
                       </div>
                     )}
                     {/* The provider is told when one file is in EVERY partner's

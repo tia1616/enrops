@@ -140,7 +140,9 @@ begin
   if p_doc_type is null or p_doc_type not in ('agreement', 'other') then
     raise exception 'Choose agreement or other' using errcode = '22023';
   end if;
-  if not private.own_document_upload(p_storage_path) then
+  -- A fresh upload only (see partner_update_document).
+  if not private.own_document_upload(p_storage_path)
+     or exists (select 1 from public.provider_document_versions v where v.storage_path = p_storage_path) then
     raise exception 'Upload the file first' using errcode = '22023';
   end if;
 
@@ -153,8 +155,8 @@ begin
   )
   returning id into v_id;
 
-  insert into public.audit_events (organization_id, actor_user_id, actor_role, action, subject_type, subject_id, after)
-  values (v_org, auth.uid(), 'host_admin', 'partner_document_added', 'provider_document', v_id,
+  insert into public.audit_events (organization_id, partner_id, actor_user_id, actor_role, action, subject_type, subject_id, after)
+  values (v_org, p_partner_id, auth.uid(), 'host_admin', 'partner_document_added', 'provider_document', v_id,
           jsonb_build_object('partner_id', p_partner_id, 'doc_type', p_doc_type, 'title', btrim(coalesce(p_title, '')),
                              'expires_on', p_expires_on));
   return v_id;
@@ -187,7 +189,10 @@ begin
     raise exception 'Only an admin at the partner that added it can change it' using errcode = '42501';
   end if;
   v_new_file := p_storage_path is not null and p_storage_path is distinct from v_row.storage_path;
-  if v_new_file and not private.own_document_upload(p_storage_path) then
+  -- A fresh upload only: never a file already in some document's history,
+  -- which removing that document would delete from under this one.
+  if v_new_file and (not private.own_document_upload(p_storage_path)
+       or exists (select 1 from public.provider_document_versions v where v.storage_path = p_storage_path)) then
     raise exception 'Upload the file first' using errcode = '22023';
   end if;
 
@@ -198,8 +203,8 @@ begin
     original_filename = case when v_new_file then nullif(btrim(coalesce(p_filename, '')), '') else d.original_filename end
   where d.id = p_id;
 
-  insert into public.audit_events (organization_id, actor_user_id, actor_role, action, subject_type, subject_id, before, after)
-  values (v_row.organization_id, auth.uid(), 'host_admin', 'partner_document_updated', 'provider_document', p_id,
+  insert into public.audit_events (organization_id, partner_id, actor_user_id, actor_role, action, subject_type, subject_id, before, after)
+  values (v_row.organization_id, v_row.uploaded_by_partner_id, auth.uid(), 'host_admin', 'partner_document_updated', 'provider_document', p_id,
           jsonb_build_object('title', v_row.title, 'expires_on', v_row.expires_on),
           jsonb_build_object('title', btrim(coalesce(p_title, '')), 'expires_on', p_expires_on, 'new_file', v_new_file));
   return true;
@@ -229,8 +234,8 @@ begin
   v_paths := array[v_row.storage_path]
     || coalesce((select array_agg(v.storage_path) from public.provider_document_versions v where v.document_id = p_id), '{}');
   delete from public.provider_documents d where d.id = p_id;
-  insert into public.audit_events (organization_id, actor_user_id, actor_role, action, subject_type, subject_id, before)
-  values (v_row.organization_id, auth.uid(), 'host_admin', 'partner_document_removed', 'provider_document', p_id,
+  insert into public.audit_events (organization_id, partner_id, actor_user_id, actor_role, action, subject_type, subject_id, before)
+  values (v_row.organization_id, v_row.uploaded_by_partner_id, auth.uid(), 'host_admin', 'partner_document_removed', 'provider_document', p_id,
           jsonb_build_object('partner_id', v_row.partner_id, 'doc_type', v_row.doc_type, 'title', v_row.title,
                              'expires_on', v_row.expires_on));
   return v_paths;

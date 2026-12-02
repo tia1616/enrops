@@ -633,6 +633,14 @@ try {
       ok('the old file is kept under Earlier versions', hist.some((v) => v.storage_path === path1), `${hist.length} version(s)`);
       const oHist = await call(`/rest/v1/provider_document_versions?select=storage_path&document_id=eq.${id}`, { token: o.token });
       ok(`${o.email} sees none of its history`, gotNothing(oHist), `${rows(oHist).length} row(s)`);
+      // A file already in a document's history is never reused (removing that
+      // document would delete it from under this one).
+      const reuse = await rpcAs(w.token, 'partner_update_document', { p_id: id, p_title: 'Probe', p_expires_on: null, p_storage_path: path1, p_filename: null });
+      ok(`${w.email} cannot point it back at a file in its history (22023)`, reuse.json?.code === '22023', `status ${reuse.status} ${reuse.json?.code ?? ''}`);
+      // The provider's activity list reads audit rows BY partner.
+      const audit = rows(await asService(`/rest/v1/audit_events?select=action,partner_id&subject_id=eq.${id}`));
+      ok('its audit rows name the partner (so the provider sees the activity)',
+        audit.length >= 2 && audit.every((a) => a.partner_id === P), audit.map((a) => `${a.action}:${(a.partner_id ?? 'null').slice(0, 8)}`).join(', '));
 
       const rm = await rpcAs(w.token, 'partner_remove_document', { p_id: id });
       ok(`CONTROL: ${w.email} removes it, and gets both files back to delete`, Array.isArray(rm.json) && rm.json.includes(path1) && rm.json.includes(path2), `got ${rm.text.slice(0, 80)}`);
