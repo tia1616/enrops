@@ -16,6 +16,7 @@ import { Link, useParams, useOutletContext, useSearchParams } from "react-router
 import { safeReturnPath } from "../../../lib/returnPath.js";
 import { supabase } from "../../../lib/supabase.js";
 import { dismissalSummary } from "../../../lib/dismissal.js";
+import { ROSTER_PAIR_COLS, stayAllDayRole } from "../../../lib/stayAllDay.js";
 import { roomDisplay } from "../../../lib/roomLabel.js";
 import { sortRosterRows, isOnRoster } from "../../../lib/rosterOrder.js";
 import { formatDayLabel } from "../../../lib/programSchedule.js";
@@ -148,7 +149,7 @@ export default function ProgramRoster() {
           .from("registrations")
           .select(`
             id, status, payment_status, ach_payment_state, authorized_pickup_contacts, custom_field_values,
-            photo_release_consent, photo_release_consent_at, registered_at,
+            photo_release_consent, photo_release_consent_at, registered_at, ${ROSTER_PAIR_COLS},
             student:students (
               id, first_name, last_name, grade, pronouns, birthdate,
               allergies, dietary_restrictions, medical_notes, medical_conditions,
@@ -280,7 +281,8 @@ export default function ProgramRoster() {
         contactsFor(sid, "guardian"),
         s.emergency_contact_name ?? "",
         s.emergency_contact_phone ?? "",
-        dismissalSummary(s) || "",
+        // Same rule as the card: a Stay All Day child stays for the afternoon.
+        stayAllDayRole(r)?.dismissal || dismissalSummary(s) || "",
         contactsFor(sid, "authorized_pickup") || (r.authorized_pickup_contacts ?? ""),
         contactsFor(sid, "do_not_release"),
         r.photo_release_consent ? "OK" : "No",
@@ -497,6 +499,8 @@ function StudentCard({ reg, contacts = [] }) {
   // instructor should have been seeing prominently all along.
   const hasMedCond = (s.medical_notes ?? "").trim().length > 0;
   const flagged = hasAllergy || s.epipen_required || hasMedCond;
+  // Half of a Stay All Day booking (src/lib/stayAllDay.js).
+  const sad = stayAllDayRole(reg);
 
   // Secondary safety facts (shown but not red-flagged).
   const secondary = [
@@ -523,6 +527,7 @@ function StudentCard({ reg, contacts = [] }) {
           {s.pronouns && <span style={{ color: MUTED, fontWeight: 400, fontSize: 12, marginLeft: 8 }}>({s.pronouns})</span>}
         </div>
         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+          {sad && <Badge color="#9a3412">{sad.badge}</Badge>}
           {s.epipen_required && <Badge color={RED}>EpiPen</Badge>}
           <Badge color={reg.photo_release_consent ? OK_GREEN : MUTED}>
             {reg.photo_release_consent ? "Photo OK" : "No photo"}
@@ -575,7 +580,11 @@ function StudentCard({ reg, contacts = [] }) {
             ? <>{s.emergency_contact_name}{s.emergency_contact_phone ? <div><Tel phone={s.emergency_contact_phone} /></div> : null}</>
             : <Muted>none on file</Muted>}
         </Field>
-        {s.dismissal_method && (
+        {sad?.arrival && <Field label="Arrival">{sad.arrival}</Field>}
+        {/* A Stay All Day child does not go home after the morning camp. */}
+        {sad?.dismissal ? (
+          <Field label="Dismissal">{sad.dismissal}</Field>
+        ) : s.dismissal_method && (
           <Field label="Dismissal">{dismissalSummary(s)}</Field>
         )}
         <Field label="Authorized pickup">

@@ -62,6 +62,39 @@ export function stayAllDayOffer(item, timeZone = 'UTC') {
   };
 }
 
+// ---------------------------------------------------------------------------
+// ROSTERS. A Stay All Day child is an ordinary registration in each camp,
+// carrying program_pair_id. Every roster adds these columns to its registration
+// read (one string, so the four screens can't drift) and asks stayAllDayRole
+// what to show: a badge on both halves; on the MORNING camp the child does not
+// go home at noon, they stay for the afternoon camp; on the AFTERNOON camp they
+// arrive from the morning camp. TWIN: supabase/functions/email-program-roster
+// (the PDF).
+// ---------------------------------------------------------------------------
+export const ROSTER_PAIR_COLS =
+  'program_id, program_pair_id, program_pair:program_pairs ( am_program_id, pm_program_id, am:programs!program_pairs_am_program_id_fkey ( curriculum ), pm:programs!program_pairs_pm_program_id_fkey ( curriculum ) )';
+
+export function stayAllDayRole(registration) {
+  const pair = registration?.program_pair;
+  if (!registration?.program_pair_id || !pair) return null;
+  const pid = registration.program_id;
+  if (pid && pid === pair.am_program_id) {
+    const pm = pair.pm?.curriculum || 'the afternoon camp';
+    return {
+      half: 'am',
+      badge: 'Stay All Day',
+      dismissal: `Stays for the afternoon camp (${pm})`,
+      handoffName: `Stay All Day: ${pm}`,
+      arrival: null,
+    };
+  }
+  if (pid && pid === pair.pm_program_id) {
+    const am = pair.am?.curriculum || 'the morning camp';
+    return { half: 'pm', badge: 'Stay All Day', dismissal: null, handoffName: null, arrival: `Comes from the morning camp (${am})` };
+  }
+  return { half: null, badge: 'Stay All Day', dismissal: null, handoffName: null, arrival: null };
+}
+
 // "Ages 7 to 10": the overlap of the two camps' ranges, in the catalog's own
 // wording (audienceLabel). Falls back to the morning camp's label when the two
 // aren't stated the same way.

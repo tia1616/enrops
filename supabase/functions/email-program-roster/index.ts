@@ -226,6 +226,7 @@ serve(async (req: Request) => {
       .from('registrations')
       .select(`
         id, status, payment_status, ach_payment_state, registered_at,
+        program_pair_id, program_pair:program_pairs ( am_program_id ),
         student:students ( id, first_name, last_name, grade, homeroom_teacher, dismissal_method, aftercare_provider )
       `)
       .eq('program_id', program.id)
@@ -597,7 +598,17 @@ async function buildRosterPdf(params: {
       const homeroom = (s.homeroom_teacher ?? '').trim() || '—';
 
       page.drawLine({ start: { x: MARGIN_X, y: y - 0.5 }, end: { x: MARGIN_X + TABLE_W, y: y - 0.5 }, thickness: 0.5, color: rgb(border.r, border.g, border.b) });
-      const values: Record<string, string> = { name, grade, homeroom, dismissal: dismissalCell(s) };
+      // Stay All Day (20261202a): on the MORNING camp the child stays for the
+      // afternoon one, and both halves are marked. Same words as the screens
+      // (src/lib/stayAllDay.js stayAllDayRole).
+      const pair = (reg as { program_pair_id?: string | null; program_pair?: { am_program_id?: string } | null });
+      const isSad = !!pair.program_pair_id;
+      const sadAm = isSad && pair.program_pair?.am_program_id === program.id;
+      const values: Record<string, string> = {
+        name: isSad ? `${name} (Stay All Day)` : name,
+        grade, homeroom,
+        dismissal: sadAm ? 'Stays for the afternoon camp' : dismissalCell(s),
+      };
       let xc = MARGIN_X;
       for (const col of COLS) {
         // Every cell through pdfSafe: names and homerooms are free text too, and
