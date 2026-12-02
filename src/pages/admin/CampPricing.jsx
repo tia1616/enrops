@@ -129,20 +129,28 @@ function StayAllDayPairs({ org, programs, narrow, onSaved }) {
     setPairs(p ?? []);
     setSchedules(s ?? []);
     // KIDS BOOKED per week (the camp model's check-ins ask for "the Stay All
-    // Day count"): distinct children with a live registration on the pair that
-    // has a place - the roster rule (isOnRoster), cancelled and waitlist out.
+    // Day count"): distinct children with a live place (the roster rule,
+    // isOnRoster; cancelled and waitlist out) in BOTH halves. A child whose
+    // other half was cancelled is no longer staying all day.
     const ids = (p ?? []).map((x) => x.id);
     if (ids.length) {
       const { data: regs, error: re } = await supabase.from("registrations")
-        .select("program_pair_id, student_id, status, payment_status, ach_payment_state, cancelled_at")
+        .select("program_pair_id, program_id, student_id, status, payment_status, ach_payment_state, cancelled_at")
         .in("program_pair_id", ids);
       if (!re) {
-        const kids = {};
+        const halves = {}; // "pair|student" -> Set of program ids live
         for (const r of regs ?? []) {
           if (r.cancelled_at || r.status === "cancelled" || r.status === "waitlist" || !isOnRoster(r)) continue;
-          (kids[r.program_pair_id] ||= new Set()).add(r.student_id);
+          (halves[`${r.program_pair_id}|${r.student_id}`] ||= new Set()).add(r.program_id);
         }
-        setBooked(Object.fromEntries(Object.entries(kids).map(([k, v]) => [k, v.size])));
+        const kids = {};
+        for (const pair of p ?? []) {
+          kids[pair.id] = 0;
+          for (const [key, progs] of Object.entries(halves)) {
+            if (key.startsWith(`${pair.id}|`) && progs.has(pair.am_program_id) && progs.has(pair.pm_program_id)) kids[pair.id] += 1;
+          }
+        }
+        setBooked(kids);
       } else {
         setBooked(null);
       }

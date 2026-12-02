@@ -1906,13 +1906,19 @@ async function resolveCampProgramWelcome(
   eventRegistrationId: string | null,
   nextTermAvailable: boolean,
 ): Promise<AudienceEntry[]> {
+  // FAIL SAFE on a database without 20261202a: probe the Stay All Day column
+  // once, and if it isn't there, read without it. A missing column must cost
+  // only the Stay All Day lines, never every camp welcome in the run.
+  const { error: sadProbeErr } = await supabase.from("registrations").select("program_pair_id").limit(1);
+  if (sadProbeErr) console.error("[camp welcome] Stay All Day columns unreadable, sending without them:", sadProbeErr.message);
+  const sadCols = sadProbeErr ? "" : `,
+      program_pair_id,
+      program_pair:program_pairs ( am_program_id, pm_program_id, am:programs!program_pairs_am_program_id_fkey ( curriculum, start_time ), pm:programs!program_pairs_pm_program_id_fkey ( curriculum, end_time ), registrations ( student_id, program_id, status, payment_status, ach_payment_state, cancelled_at ) )`;
   const campProgramSelect = `
       id, parent_id, registered_at,
       students!inner ( id, first_name ),
       parents!inner ( id, first_name, email ),
-      programs!inner ( id, curriculum, runs_own_registration, day_of_week, class_days, first_session_date, end_date, start_time, end_time, program_location_id, curriculum_id, room, program_locations ( name, parent_arrival_instructions, parent_dismissal_instructions, room_number ), curricula ( final_showcase, mid_term_skills, final_recap_skills ) ),
-      program_pair_id,
-      program_pair:program_pairs ( am_program_id, pm_program_id, am:programs!program_pairs_am_program_id_fkey ( curriculum, start_time ), pm:programs!program_pairs_pm_program_id_fkey ( curriculum, end_time ), registrations ( student_id, program_id, status, payment_status, ach_payment_state, cancelled_at ) )
+      programs!inner ( id, curriculum, runs_own_registration, day_of_week, class_days, first_session_date, end_date, start_time, end_time, program_location_id, curriculum_id, room, program_locations ( name, parent_arrival_instructions, parent_dismissal_instructions, room_number ), curricula ( final_showcase, mid_term_skills, final_recap_skills ) )${sadCols}
     `;
   const base = () => supabase
     .from("registrations")
@@ -1945,7 +1951,10 @@ async function resolveCampProgramWelcome(
   if (onTimeRes.error) throw onTimeRes.error;
   if (lateRes.error) throw lateRes.error;
   const mergedById = new Map<string, any>();
-  for (const r of [...(onTimeRes.data ?? []), ...(lateRes.data ?? [])]) mergedById.set(r.id, r);
+  // `any`: the select string is assembled at run time (the Stay All Day
+  // columns are optional), so the client can't type the rows from it.
+  // deno-lint-ignore no-explicit-any
+  for (const r of [...(onTimeRes.data ?? []), ...(lateRes.data ?? [])] as any[]) mergedById.set(r.id, r);
 
   // Narrowed BEFORE the per-program RPC, same order as the afterschool branch,
   // so a partner-run camp costs neither an email nor a derive call.
