@@ -333,6 +333,10 @@ export function stayAllDayPriceNow(sad, timeZone = 'UTC', today = new Date()) {
   return {
     price_cents: step.price_cents,
     separate_cents: separate,
+    // Each camp alone today, so a screen can show the all-in (fee-included)
+    // comparison line by line: the fee is per registration.
+    am_alone_cents: amAlone,
+    pm_alone_cents: pmAlone,
     savings_cents: Math.max(0, separate - step.price_cents),
     leg_cents: stayAllDayLegPrices(step.price_cents, amAlone, pmAlone),
     sibling_allowed: step.at_full_price,

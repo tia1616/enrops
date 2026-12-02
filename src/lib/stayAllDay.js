@@ -1,0 +1,80 @@
+// Stay All Day (migration 20261202a): an AM camp + a PM camp at one site, the
+// same week, booked together with a supervised lunch at the pair's own price.
+// ONE place for "is this camp half of a pair, and what does the pair cost",
+// shared by the catalog card and the register page so the two can never offer
+// different things. The price itself comes from pricing.js stayAllDayPriceNow,
+// the twin of what create-registration charges.
+
+import { stayAllDayPriceNow } from './pricing.js';
+import { audienceLabel } from './grades.js';
+
+// Every pair of this business, with its price steps. Readable signed-out
+// (program_pairs + the schedules pairs use are public, 20261202a).
+export async function loadStayAllDayPairs(supabase, orgId) {
+  if (!orgId) return [];
+  const { data, error } = await supabase
+    .from('program_pairs')
+    .select('id, am_program_id, pm_program_id, price_schedules ( steps )')
+    .eq('organization_id', orgId);
+  if (error) return [];
+  return (data || [])
+    .map((p) => ({
+      id: p.id,
+      am_program_id: p.am_program_id,
+      pm_program_id: p.pm_program_id,
+      steps: Array.isArray(p.price_schedules?.steps) ? p.price_schedules.steps : [],
+    }))
+    .filter((p) => p.steps.length > 0);
+}
+
+// The pair a camp belongs to, or null.
+export function pairForProgram(pairs, programId) {
+  if (!programId || !Array.isArray(pairs)) return null;
+  return pairs.find((p) => p.am_program_id === programId || p.pm_program_id === programId) || null;
+}
+
+// The cart item that books the pair, or null when it can't be offered: both
+// camps must be in `programs` (the open, sellable list the page loaded) and
+// neither full. `isFull(program)` is the page's own full test.
+export function stayAllDayItem(pair, programs, { isFull = () => false } = {}) {
+  if (!pair) return null;
+  const am = (programs || []).find((p) => p.id === pair.am_program_id);
+  const pm = (programs || []).find((p) => p.id === pair.pm_program_id);
+  if (!am || !pm || isFull(am) || isFull(pm)) return null;
+  return {
+    program: am,
+    isVip: false,
+    isStayAllDay: true,
+    stayAllDay: { pair_id: pair.id, am, pm, steps: pair.steps },
+  };
+}
+
+// The offer in a family's words: price now, what the two camps cost apart,
+// the saving, who can book it (a child must fit BOTH camps), the hours.
+export function stayAllDayOffer(item, timeZone = 'UTC') {
+  if (!item?.stayAllDay) return null;
+  const { am, pm } = item.stayAllDay;
+  const price = stayAllDayPriceNow(item.stayAllDay, timeZone);
+  return {
+    ...price,
+    who: bothFitLabel(am, pm),
+    hours: am.start_time && pm.end_time ? `${am.start_time} to ${pm.end_time}` : '',
+  };
+}
+
+// "Ages 7 to 10": the overlap of the two camps' ranges, in the catalog's own
+// wording (audienceLabel). Falls back to the morning camp's label when the two
+// aren't stated the same way.
+export function bothFitLabel(am, pm) {
+  const ages = (p) => p?.age_format === 'age' || (p?.age_min != null || p?.age_max != null);
+  if (ages(am) && ages(pm)) {
+    const lo = Math.max(...[am.age_min, pm.age_min].filter((v) => v != null).map(Number), -Infinity);
+    const hi = Math.min(...[am.age_max, pm.age_max].filter((v) => v != null).map(Number), Infinity);
+    return audienceLabel({
+      age_format: 'age',
+      age_min: Number.isFinite(lo) ? lo : null,
+      age_max: Number.isFinite(hi) ? hi : null,
+    });
+  }
+  return audienceLabel(am);
+}
