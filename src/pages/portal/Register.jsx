@@ -2,7 +2,7 @@ import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams, useOutletContext } from 'react-router-dom';
 import { supabase, API_BASE } from '../../lib/supabase.js';
 import { advanceProblem } from '../../lib/registerAdvance.js';
-import { VIP_PRICE_PER_TERM_CENTS, INSTALLMENT_MIN_CENTS } from '../../lib/pricing.js';
+import { VIP_PRICE_PER_TERM_CENTS, INSTALLMENT_MIN_CENTS, promoProblemFor } from '../../lib/pricing.js';
 import { schoolYearTermsForFall } from '../../lib/terms.js';
 import { spreadCreditAcrossLines } from '../../lib/creditSpread.js';
 import { isCampProgram } from '../../lib/programSchedule.js';
@@ -20,6 +20,8 @@ import { renderWaiverText } from '../../lib/waiverText.js';
 import { vipBundleAllowed, fetchVipOfferingPublic } from '../../lib/vipOffering.js';
 import { readAttribution } from '../../lib/attribution.js';
 import { fetchPrereqMap } from '../../lib/curriculumPrereqs.js';
+import { loadStayAllDayPairs, loadPairFullFlags, pairForProgram, stayAllDayItem } from '../../lib/stayAllDay.js';
+import StayAllDayOffer from '../../components/StayAllDayOffer.jsx';
 
 // Tenant resolution: `org` (id, slug, name, ...) is provided by PublicLayout
 // via Outlet context — see src/layouts/PublicLayout.jsx. No more hardcoded
@@ -56,6 +58,11 @@ export default function Register() {
   const [step, setStep] = useState(0);
   const [schools, setSchools] = useState([]);
   const [programs, setPrograms] = useState([]);
+  // Stay All Day pairs of this business (src/lib/stayAllDay.js). Loaded with
+  // the programs; [] until then and if the read fails (then no offer is shown).
+  const [sadPairs, setSadPairs] = useState([]);
+  const [sadFull, setSadFull] = useState({}); // { programId: true } for full paired camps
+  const [sadLoaded, setSadLoaded] = useState(false);
   // curriculum_id -> prerequisite text, loaded fresh on every visit. The review
   // screen looks each cart line up here by its curriculum_id, so a cart restored
   // from sessionStorage still shows the CURRENT text (never a frozen copy).
@@ -276,8 +283,46 @@ export default function Register() {
   // the product says is too small, AND had their account credit withheld on
   // both screens with nothing explaining why. create-checkout enforces no
   // minimum of its own, so this was the only gate.
+  // Stay All Day is paid in full (Jessica 11/27); create-registration and
+  // create-checkout both refuse a plan for it, so it is never offered.
+  const cartHasStayAllDay = cart.children.some((c) => c.items.some((it) => it.isStayAllDay));
+  // A SAVED Stay All Day booking is re-read against today's offer once it has
+  // loaded: a week switched off, no longer valid, or with a full camp falls back
+  // to the single camp; one still offered gets today's prices and camp rows. A
+  // saved cart otherwise kept yesterday's steps and was refused at checkout on
+  // every retry.
+  useEffect(() => {
+    if (!sadLoaded) return;
+    const it = activeChild?.items?.[0];
+    if (!it?.isStayAllDay || !it.stayAllDay) return;
+    const pair = sadPairs.find((p) => p.id === it.stayAllDay.pair_id);
+    const fresh = pair ? stayAllDayItem(pair, programs, { isFull: (p) => !!sadFull[p.id] }) : null;
+    if (!fresh) {
+      const named = searchParams.get('program');
+      const { am, pm } = it.stayAllDay;
+      setActiveChildItem({ program: named === pm?.id ? pm : am, isVip: false });
+      return;
+    }
+    if (JSON.stringify(fresh.stayAllDay.steps) !== JSON.stringify(it.stayAllDay.steps)
+        || fresh.stayAllDay.am !== it.stayAllDay.am || fresh.stayAllDay.pm !== it.stayAllDay.pm) {
+      setActiveChildItem(fresh);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sadLoaded, sadPairs, programs, sadFull, activeChild?.child_index]);
+
+  // The Stay All Day card on step 0: this child's one item is Stay All Day
+  // (chosen), or a camp that is half of an offerable pair.
+  const sadChoice = (() => {
+    const items = activeChild?.items ?? [];
+    if (items.length !== 1) return null;
+    const it = items[0];
+    if (it.isStayAllDay && it.stayAllDay) return { chosen: true, item: it };
+    if (it.isVip || !it.program || !isCampProgram(it.program)) return null;
+    const sadItem = stayAllDayItem(pairForProgram(sadPairs, it.program.id), programs, { isFull: (p) => !!sadFull[p.id] });
+    return sadItem ? { chosen: false, item: sadItem } : null;
+  })();
   const canOfferPaymentPlan =
-    !!installmentSchedule && (pricing?.total_cents ?? 0) >= INSTALLMENT_MIN_CENTS;
+    !!installmentSchedule && !cartHasStayAllDay && (pricing?.total_cents ?? 0) >= INSTALLMENT_MIN_CENTS;
   const usingPaymentPlan = canOfferPaymentPlan && !!cart.payment_plan;
 
   useEffect(() => {
@@ -298,6 +343,17 @@ export default function Register() {
     if (step === 3) refreshFamilyCredit();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
+
+  // A code accepted earlier can stop applying when the cart changes (the class
+  // it discounted was removed, leaving only early-step camps). Drop it and say
+  // why, rather than show a $0 code that create-registration then refuses.
+  const stalePromoProblem = cart.promo ? promoProblemFor(cart, cart.promo) : null;
+  useEffect(() => {
+    if (!stalePromoProblem) return;
+    setPromo(null);
+    setPromoError(stalePromoProblem);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stalePromoProblem]);
 
   // /register requires a ?program= param. School + program selection lives on
   // /j2s — anyone landing here without a program (including browser-back from
@@ -379,6 +435,17 @@ export default function Register() {
     // VIP button on a camp, so ?vip=1 should never arrive with one - but the
     // flag comes from the URL, and this is the checkout path, so it fails closed
     // here too rather than trusting the page that sent them.
+    // STAY ALL DAY: ?stay=1 on either camp of a pair books both
+    // (src/lib/stayAllDay.js). If the pair can't be offered (a camp is full or
+    // no longer open) it falls back to the camp the link named.
+    if (searchParams.get('stay') === '1' && isCampProgram(program)) {
+      const sadItem = stayAllDayItem(pairForProgram(sadPairs, program.id), programs, { isFull: (p) => !!sadFull[p.id] });
+      if (sadItem) {
+        setActiveChildItem(sadItem);
+        return;
+      }
+    }
+
     if (!vipFromUrl || isCampProgram(program)) {
       setActiveChildItem({ program, isVip: false });
       return;
@@ -456,6 +523,14 @@ export default function Register() {
   }, [programs, schools]);
 
   async function load() {
+    // Started alongside the rest and SET BEFORE the programs: the ?stay=1 link
+    // is read the moment programs arrive, and must find the pairs already there.
+    // The full flags ride along so a pair with a full camp is never offered
+    // (the catalog does the same; the server's capacity check is the gate).
+    const sadPairsPromise = loadStayAllDayPairs(supabase, ORG_ID).then(async (pairs) => ({
+      pairs,
+      full: await loadPairFullFlags(supabase, ORG_ID, pairs),
+    }));
     const [schoolsRes, programsRes, waiversRes, regFieldsRes, feeRes, cancelPolicyRes, prereqs, sessionsRes] = await Promise.all([
       // program_locations_public, NOT the base table. The old comment below said
       // "Anon-safe: public_read_program_locations allows anon reads" - true, but
@@ -528,6 +603,10 @@ export default function Register() {
     ]);
 
     const sessionsById = new Map((sessionsRes?.error ? [] : (sessionsRes?.data || [])).map((r) => [r.program_id, r]));
+    const sad = await sadPairsPromise;
+    setSadPairs(sad.pairs);
+    setSadFull(sad.full);
+    setSadLoaded(true);
     setSchools(schoolsRes.data || []);
     setPrereqMap(prereqs);
     setPrograms((programsRes.data || []).map((p) => {
@@ -1046,6 +1125,30 @@ export default function Register() {
         )}
 
         <div className="animate-slide-up">
+          {/* STAY ALL DAY: offered when this child is booking ONE camp that is
+              half of a pair, and shown (with the way back) once chosen. */}
+          {step === 0 && sadChoice && (
+            <div className="mb-6">
+              <StayAllDayOffer
+                item={sadChoice.item}
+                feeConfig={feeConfig}
+                timeZone={cart.timezone || 'UTC'}
+                chosen={sadChoice.chosen}
+                onChoose={() => setActiveChildItem(sadChoice.item)}
+                onUndo={() => {
+                  const named = searchParams.get('program');
+                  const { am, pm } = sadChoice.item.stayAllDay;
+                  const back = named === pm.id ? pm : am;
+                  setActiveChildItem({ program: back, isVip: false });
+                }}
+                undoLabel={(() => {
+                  const named = searchParams.get('program');
+                  const { am, pm } = sadChoice.item.stayAllDay;
+                  return `Book only ${(named === pm.id ? pm : am).curriculum} instead`;
+                })()}
+              />
+            </div>
+          )}
           {step === 0 && (
             <StepStudent
               student={activeChild.student}
@@ -1103,12 +1206,22 @@ export default function Register() {
                   .eq('code', code.trim().toUpperCase())
                   .eq('active', true)
                   .maybeSingle();
-                if (data) {
-                  setPromo({
-                    code: data.code,
-                    discount_type: data.discount_type,
-                    discount_value: data.discount_value,
-                  });
+                // The same checks create-registration makes before it charges
+                // (promoProblemFor), so a code accepted here is not refused at
+                // Pay - e.g. a camp still on an early schedule step takes no code.
+                const promoRow = data ? {
+                  code: data.code,
+                  discount_type: data.discount_type,
+                  discount_value: data.discount_value,
+                  scope_program_ids: data.scope_program_ids ?? null,
+                  min_subtotal_cents: data.min_subtotal_cents ?? null,
+                } : null;
+                const problem = promoRow ? promoProblemFor(cart, promoRow) : null;
+                if (promoRow && problem) {
+                  setPromo(null);
+                  setPromoError(problem);
+                } else if (promoRow) {
+                  setPromo(promoRow);
                   setPromoError('');
                 } else {
                   setPromo(null);

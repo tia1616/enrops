@@ -264,10 +264,16 @@ serve(async (req) => {
       // (organization_id, parent_id), and the parent whose balance is about to
       // be spent must come from the registration rows the server holds, never
       // from anything the browser sent.
-      .select('id, amount_cents, organization_id, parent_id')
+      // program_pair_id: Stay All Day is paid in full (Jessica 11/27 "Stay All
+      // Day pay-in-full only") - its two halves' amounts must never be revised
+      // after payment, and a plan can't be unwound for one half (20261202a).
+      .select('id, amount_cents, organization_id, parent_id, program_pair_id')
       .in('id', registration_ids);
     if (regAmtErr) return json({ error: 'Could not verify the order total. Please try again.' }, 500);
     const serverSum = (regAmtRows || []).reduce((s, r) => s + (r.amount_cents || 0), 0);
+    if (use_installments && (regAmtRows || []).some((r) => r.program_pair_id)) {
+      return json({ error: 'Stay All Day is paid in full. Please turn off the payment plan and try again.' }, 400);
+    }
 
     // --- Scholarship fund gift ------------------------------------------------
     // Validated BEFORE the comp branch below, so a gift can never be silently

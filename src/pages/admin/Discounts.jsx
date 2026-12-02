@@ -16,7 +16,7 @@
 // no-duplicate-active-code at the DB; we surface its error in plain language.
 
 import { useEffect, useMemo, useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import { supabase } from "../../lib/supabase.js";
 import { usePermissions } from "../../lib/permissions.js";
 import { useAdminNarrow } from "../../lib/adminViewport.js";
@@ -164,7 +164,11 @@ export default function Discounts() {
         // dry run answers -- otherwise the fallback rows and the real rows label
         // the same class two different ways half a second apart. The relation is
         // already read this way on the Programs calendar; no new grant.
-        supabase.from("programs").select("id, curriculum, term, price_cents, early_bird_price_cents, early_bird_deadline, program_locations(name)").eq("organization_id", org.id).order("term"),
+        // class_days/status/first_session_date/price_schedule_id: the camp price
+        // schedules section (which programs are camps, and which schedule each
+        // follows). A scheduled camp is left out of the term early-bird cards,
+        // the same way apply_term_early_bird leaves it out (20261201a).
+        supabase.from("programs").select(DISCOUNTS_PROGRAM_COLS).eq("organization_id", org.id).order("term"),
         supabase.from("organizations").select("sibling_discount_pct").eq("id", org.id).single(),
       ]);
       if (cancelled) return;
@@ -428,7 +432,16 @@ export default function Discounts() {
           discounts and promo codes; term-wide early-bird pricing is gated out
           rather than shown as something they can set. Hidden, not disabled — a
           greyed-out control still reads as a feature you have. */}
-      {!isLean && <EarlyBirdSection programs={programs} offers={offers} onRun={runTermEarlyBird} />}
+      {!isLean && <EarlyBirdSection programs={programs.filter((p) => !p.price_schedule_id)} offers={offers} onRun={runTermEarlyBird} />}
+
+      {/* Camp price schedules and Stay All Day moved to their own Money tab
+          (Jessica 12/2). A pointer, so nobody hunts for them here. */}
+      {!isLean && (
+        <p style={{ margin: "0 0 20px", fontSize: 13, color: MUTED }}>
+          Camp prices that go up by date, and Stay All Day, are in{" "}
+          <Link to="/admin/camp-pricing" style={{ color: BRIGHT, fontWeight: 600 }}>Camp pricing</Link>.
+        </p>
+      )}
 
       {/* Promo codes */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
@@ -898,6 +911,13 @@ function Field({ label, children }) {
     </div>
   );
 }
+
+// The program columns this page reads, in ONE place: price_schedule_id because
+// a scheduled camp is left out of the term early-bird cards, the same way
+// apply_term_early_bird leaves it out (20261201a). Camp schedules themselves
+// live on Money > Camp pricing (CampPricing.jsx).
+const DISCOUNTS_PROGRAM_COLS =
+  "id, curriculum, term, price_cents, early_bird_price_cents, early_bird_deadline, class_days, status, first_session_date, end_date, start_time, end_time, program_location_id, price_schedule_id, program_locations(name)";
 
 const card = { background: PANEL, border: `1px solid ${RULE}`, borderRadius: 12, padding: 18 };
 const cardTitle = { fontSize: 15, fontWeight: 700, color: PURPLE, marginBottom: 4 };

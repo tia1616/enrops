@@ -77,6 +77,7 @@ const ClassReports = lazy(() => import('./pages/admin/ClassReports.jsx'));
 const Finances = lazy(() => import('./pages/admin/Finances.jsx'));
 const Payouts = lazy(() => import('./pages/admin/Payouts.jsx'));
 const Discounts = lazy(() => import('./pages/admin/Discounts.jsx'));
+const CampPricing = lazy(() => import('./pages/admin/CampPricing.jsx'));
 const TeamPage = lazy(() => import('./pages/admin/team/TeamPage.jsx'));
 const HelpPage = lazy(() => import('./pages/admin/HelpPage.jsx'));
 const AdminSettings = lazy(() => import('./pages/admin/AdminSettings.jsx'));
@@ -425,6 +426,7 @@ export default function App() {
             entitled. */}
         <Route path="payouts" element={<InstructorRoute><Payouts /></InstructorRoute>} />
         <Route path="discounts" element={<Discounts />} />
+        <Route path="camp-pricing" element={<CampPricing />} />
         <Route path="team" element={<TeamPage />} />
         <Route path="help" element={<HelpPage />} />
         <Route path="time-saved" element={<TimeSavedPage />} />

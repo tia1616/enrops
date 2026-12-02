@@ -43,6 +43,7 @@ import { earlyReleaseLine, formatTimeText } from "../../lib/timeText.js";
 import { linkifyText } from "../../lib/linkifyText.jsx";
 import { WAITLIST_STATUS } from "../../lib/waitlistState.js";
 import PwaInstallButton from "../../components/pwa/PwaInstallButton.jsx";
+import { ROSTER_PAIR_COLS, stayAllDayRole, markLiveHalves } from "../../lib/stayAllDay.js";
 import {
   readAuthRedirectError,
   clearAuthRedirectError,
@@ -4303,7 +4304,7 @@ function RosterSection({ campSessionId, programId, enrollment, startsOn, noun = 
         const { data, error } = await supabase
           .from("registrations")
           .select(`
-            id, status, payment_status, ach_payment_state, registered_at, notes,
+            id, status, payment_status, ach_payment_state, registered_at, notes, ${ROSTER_PAIR_COLS},
             authorized_pickup_contacts, photo_release_consent, custom_field_values,
             student:students (
               id, first_name, last_name, grade, birthdate, pronouns, homeroom_teacher,
@@ -4348,7 +4349,10 @@ function RosterSection({ campSessionId, programId, enrollment, startsOn, noun = 
         // its Deno twin, which email-program-roster imports). Deliberately AFTER
         // the cancelled/waitlist filters in the query rather than folded into
         // them: those say the row is dead, this says the child has no place.
-        const withPlace = (data ?? []).filter(isOnRoster);
+        // Stay All Day: which halves still have a live other half (a database
+        // function, since this instructor can't read the other camp's rows).
+        const withPlace = (await markLiveHalves(supabase, data ?? [])).filter(isOnRoster);
+        if (cancelled) return;
         // How many live rows the query returned before the payment filter, so
         // the empty state can tell "nobody has registered" apart from "everyone
         // who registered abandoned checkout". Never rendered as a roster - the
@@ -4541,6 +4545,8 @@ function CamperRow({ registration, contacts = [], canRecord = false, orgAsksDism
   const guardians = contacts.filter((c) => c.role === "guardian");
   const pickups = contacts.filter((c) => c.role === "authorized_pickup");
   const doNotRelease = contacts.filter((c) => c.role === "do_not_release");
+  // Half of a Stay All Day booking (src/lib/stayAllDay.js).
+  const sad = stayAllDayRole(registration);
 
   return (
     <div
@@ -4556,6 +4562,11 @@ function CamperRow({ registration, contacts = [], canRecord = false, orgAsksDism
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 14, fontWeight: 600, color: INK }}>
             {displayName}
+            {sad && (
+              <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: "#9a3412", background: "#ffedd5", padding: "1px 6px", borderRadius: 9, textTransform: "uppercase", letterSpacing: 0.3 }}>
+                {sad.badge}
+              </span>
+            )}
             {s.pronouns && (
               <span style={{ color: MUTED, fontSize: 11, marginLeft: 6, fontWeight: 500 }}>
                 ({s.pronouns})
@@ -4650,7 +4661,17 @@ function CamperRow({ registration, contacts = [], canRecord = false, orgAsksDism
         </div>
       )}
 
-      {s.dismissal_method && (
+      {sad?.arrival && (
+        <div style={{ marginTop: 6, fontSize: 12, color: INK }}>
+          <strong>Arrival:</strong> {sad.arrival}
+        </div>
+      )}
+      {/* A Stay All Day child does not go home after the morning camp. */}
+      {sad?.dismissal ? (
+        <div style={{ marginTop: 6, fontSize: 12, color: INK }}>
+          <strong>Dismissal:</strong> {sad.dismissal}
+        </div>
+      ) : s.dismissal_method && (
         <div style={{ marginTop: 6, fontSize: 12, color: INK }}>
           <strong>Dismissal:</strong> {dismissalSummary(s)}
         </div>
@@ -4698,6 +4719,9 @@ function CamperRow({ registration, contacts = [], canRecord = false, orgAsksDism
           // reads "Aftercare: Champions", but this is the control the instructor
           // actually operates, and on a phone the two are rarely on screen together.
           aftercareProvider={s.aftercare_provider}
+          // Morning half of Stay All Day: the release is a handoff to the
+          // afternoon camp, offered first (AttendanceControls).
+          stayAllDayHandoff={sad?.handoffName || null}
           parent={p}
           orgAsksDismissal={orgAsksDismissal}
           attRecord={attRecord}
@@ -4735,7 +4759,7 @@ function CamperRow({ registration, contacts = [], canRecord = false, orgAsksDism
 // the person is added to the authorized list (parent portal / admin roster editor)
 // before they become selectable. That keeps the authorized list the single source
 // of truth and makes the log trustworthy.
-function AttendanceControls({ pickups = [], guardians = [], doNotRelease = [], dismissalMethod, aftercareProvider, parent, orgAsksDismissal = false, attRecord, saving, onSave }) {
+function AttendanceControls({ pickups = [], guardians = [], doNotRelease = [], dismissalMethod, aftercareProvider, stayAllDayHandoff = null, parent, orgAsksDismissal = false, attRecord, saving, onSave }) {
   const [pickValue, setPickValue] = useState(""); // controlled dismissal <select>
 
   // Canonical name match: lowercase, collapse all whitespace to one space,
@@ -4803,6 +4827,20 @@ function AttendanceControls({ pickups = [], guardians = [], doNotRelease = [], d
     if (!v) return;
     if (v === "__walk__") {
       onSave({ dismissal_kind: "walked_or_biked", released_to_contact_id: null, released_to_name: "Walked / biked home", released_at: new Date().toISOString(), notes: null });
+      return;
+    }
+    if (v === "__stay_all_day__" && stayAllDayHandoff) {
+      // A Stay All Day child going from the morning camp to the afternoon one:
+      // handed to a program, collected by nobody - the same shape as aftercare,
+      // so Class Reports reads it as a normal release (released_to_adult with
+      // no contact row would flag it as unauthorized). The name says where.
+      onSave({
+        dismissal_kind: DISMISSAL_KIND_AFTERCARE,
+        released_to_contact_id: null,
+        released_to_name: stayAllDayHandoff,
+        released_at: new Date().toISOString(),
+        notes: null,
+      });
       return;
     }
     if (v === "__aftercare__") {
@@ -4884,6 +4922,7 @@ function AttendanceControls({ pickups = [], guardians = [], doNotRelease = [], d
             style={{ fontSize: 12, fontFamily: "inherit", color: INK, border: `1px solid ${RULE}`, borderRadius: 6, padding: "5px 6px", background: "#fff", maxWidth: 260 }}
           >
             <option value="" disabled>Released to…</option>
+            {stayAllDayHandoff && <option value="__stay_all_day__">Stayed for the afternoon camp</option>}
             {releaseOptions.map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}

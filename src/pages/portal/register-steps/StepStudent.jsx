@@ -1,7 +1,7 @@
 import React from 'react';
 import { PickupDismissalSection, CustomQuestionsSection, hasPickupSection } from './RegExtraFields.jsx';
-import { GRADE_OPTIONS_LONG, gradeFitProblem } from '../../../lib/grades.js';
-import { programsForChild } from '../../../lib/cartPrograms.js';
+import { GRADE_OPTIONS_LONG, gradeFitProblem, ageFitProblem } from '../../../lib/grades.js';
+import { programsForChild, childNeedsGrade } from '../../../lib/cartPrograms.js';
 import { needsAftercareProvider } from '../../../lib/dismissal.js';
 // The referral answers, incl. the tenant-derived "<provider> email" option, live
 // in src/lib/referral.js so no tenant's channel can be written into this file
@@ -44,9 +44,24 @@ export default function StepStudent({ student, onUpdate, childIndex, regFields =
   // same string rather than two that can drift.
   const gradeWarnings = [...new Set(
     programsForChild(child)
-      .map((program) => gradeFitProblem(program, student.grade, orgName)?.message)
+      .map((program) => (gradeFitProblem(program, student.grade, orgName)
+        || ageFitProblem(program, student.birthdate, orgName))?.message)
       .filter(Boolean),
   )];
+  const asksGrade = childNeedsGrade(child);
+  const warningBoxes = gradeWarnings.map((message, i) => (
+    <div
+      key={message}
+      // Indexed, because more than one of these can render and a repeated
+      // id is invalid HTML that resolves to the first match - the same
+      // trap RegExtraFields already documents for its per-child inputs.
+      id={`student-grade-problem-${childIndex}-${i}`}
+      role="alert"
+      className="mt-2 rounded-lg border-2 border-j2s-orange-dark/30 bg-j2s-orange-dark/5 px-4 py-3 text-sm text-j2s-orange-dark"
+    >
+      {message}
+    </div>
+  ));
   return (
     <div>
       <h1 className="font-titan text-3xl text-j2s-ink sm:text-4xl">
@@ -103,6 +118,9 @@ export default function StepStudent({ student, onUpdate, childIndex, regFields =
 
             The asterisk follows the real rule rather than being decorative, so it
             is unconditional now that the rule is. */}
+        {/* Not asked when every program in the cart is an age-based camp
+            (cartPrograms childNeedsGrade): the birth date below answers it. */}
+        {asksGrade && (
         <div data-reg-field="student_grade">
           {/* htmlFor/id because the label was naming nothing: a screen reader
               announced this only as "Select...". */}
@@ -140,20 +158,9 @@ export default function StepStudent({ student, onUpdate, childIndex, regFields =
               role="alert" and aria-invalid, both upgraded from the warning
               version for the same reason: the value now IS refused, and a screen
               reader that says otherwise would contradict the Continue button. */}
-          {gradeWarnings.map((message, i) => (
-            <div
-              key={message}
-              // Indexed, because more than one of these can render and a repeated
-              // id is invalid HTML that resolves to the first match - the same
-              // trap RegExtraFields already documents for its per-child inputs.
-              id={`student-grade-problem-${childIndex}-${i}`}
-              role="alert"
-              className="mt-2 rounded-lg border-2 border-j2s-orange-dark/30 bg-j2s-orange-dark/5 px-4 py-3 text-sm text-j2s-orange-dark"
-            >
-              {message}
-            </div>
-          ))}
+          {warningBoxes}
         </div>
+        )}
         <div data-reg-field="student_birthdate">
           <label className="label-field" htmlFor={`student-birthdate-${childIndex}`}>Birth date *</label>
           <input
@@ -184,6 +191,8 @@ export default function StepStudent({ student, onUpdate, childIndex, regFields =
               {dobProblem.message}
             </div>
           )}
+          {/* With no grade question, the age mismatch shows here instead. */}
+          {!asksGrade && warningBoxes}
         </div>
         {/* A NORMAL CONFIGURABLE QUESTION as of 2026-08-31, not a hardcoded one.
             This used to be `{!lean && ...}`, where `lean` is

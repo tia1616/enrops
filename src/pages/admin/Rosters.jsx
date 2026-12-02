@@ -51,6 +51,7 @@ import MoveRegistrationDrawer from "../../components/MoveRegistrationDrawer";
 import { rosterClassLabel } from "../../lib/rosterActions";
 import Chevron from "../../components/Chevron.jsx";
 import { formatDayLabel } from "../../lib/programSchedule.js";
+import { ROSTER_PAIR_COLS, stayAllDayRole, markLiveHalves } from "../../lib/stayAllDay.js";
 import {
   FIELD_DEFS,
   autoMap,
@@ -517,7 +518,7 @@ function RosterEditor({ target, orgId, onChanged, refreshToken, excludeCancelled
       .select(`
         id, status, notes, authorized_pickup_contacts, photo_release_consent, custom_field_values,
         payment_status, amount_cents, stripe_payment_intent_id, organization_id, cancelled_at,
-        ach_payment_state,
+        ach_payment_state, ${ROSTER_PAIR_COLS},
         student:students (
           id, first_name, last_name, grade, birthdate, pronouns,
           allergies, dietary_restrictions, medical_notes, medical_conditions,
@@ -536,13 +537,16 @@ function RosterEditor({ target, orgId, onChanged, refreshToken, excludeCancelled
     // loader feeds the roster list and the roster email, and neither should reach a
     // family who does not have a place yet.
     q = q.neq("status", WAITLIST_STATUS);
-    const { data, error } = await q.order("registered_at", { ascending: true });
+    const { data: rawData, error } = await q.order("registered_at", { ascending: true });
     if (error) {
       console.error("[RosterEditor] load failed", error);
       setErr("Couldn't load the roster. Refresh.");
       setCampers([]);
       return;
     }
+    // Stay All Day: mark which halves still have a live other half, so the
+    // row says "stays for the afternoon camp" only when that is true.
+    const data = await markLiveHalves(supabase, rawData);
     // A CHILD WHOSE CHECKOUT NEVER COMPLETED IS NOT ON THE ROSTER. Until
     // 2026-09-09 this list applied no payment test at all, so an abandoned
     // Stripe session rendered as an ordinary roster row - same weight, same
@@ -756,6 +760,9 @@ function CamperEditableRow({ registration, contacts = [], contactsLoaded = false
     .map(([k, v]) => [k, Array.isArray(v) ? v.join(", ") : v === true ? "Yes" : v === false ? "No" : v])
     .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== "");
   const displayName = `${s.first_name ?? ""} ${s.last_name ?? ""}`.trim() || "Unnamed";
+  // Half of a Stay All Day booking (src/lib/stayAllDay.js): badge, and on the
+  // morning camp the child stays for the afternoon instead of going home.
+  const sad = stayAllDayRole(registration);
   const hasAllergies = (s.allergies ?? "").trim().length > 0;
   const flagged = hasAllergies || s.epipen_required;
   // A registration has money on it once it's paid or carries a Stripe charge.
@@ -789,6 +796,11 @@ function CamperEditableRow({ registration, contacts = [], contactsLoaded = false
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 600, color: INK }}>
               {displayName}
+              {sad && (
+                <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: "#9a3412", background: "#ffedd5", padding: "1px 6px", borderRadius: 9, textTransform: "uppercase", letterSpacing: 0.3 }}>
+                  {sad.badge}
+                </span>
+              )}
               {/* GRADE, which this row has been fetching and throwing away.
                   Jeff, 2026-09-14: "Would it be possible to have a grade show
                   up in the class rosters when we do a drop down with student
@@ -840,9 +852,15 @@ function CamperEditableRow({ registration, contacts = [], contactsLoaded = false
                 : <em>no emergency contact</em>
               )}
             </div>
-            {(s.dismissal_method || guardians.length > 0 || pickups.length > 0 || doNotRelease.length > 0) && (
+            {(s.dismissal_method || sad?.dismissal || sad?.arrival || guardians.length > 0 || pickups.length > 0 || doNotRelease.length > 0) && (
               <div style={{ fontSize: 11, color: MUTED, marginTop: 3, lineHeight: 1.55 }}>
-                {s.dismissal_method && (
+                {sad?.arrival && (
+                  <div><strong style={{ color: INK }}>Arrival:</strong> {sad.arrival}</div>
+                )}
+                {/* A Stay All Day child does not go home after the morning camp. */}
+                {sad?.dismissal ? (
+                  <div><strong style={{ color: INK }}>Dismissal:</strong> {sad.dismissal}</div>
+                ) : s.dismissal_method && (
                   <div><strong style={{ color: INK }}>Dismissal:</strong> {dismissalSummary(s)}</div>
                 )}
                 {guardians.length > 0 && (

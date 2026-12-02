@@ -1858,6 +1858,44 @@ async function resolveCampSessionWelcome(
 // a port of the legacy camp resolver above. A camp-as-program is ONE row, so the
 // camp-run grouping has nothing to collapse, and standing up a second resolver
 // for it would be the parallel-path mistake the camps build spent days undoing.
+// STAY ALL DAY in the camp welcome (20261202a). Only while THIS child's other
+// half is still live and has a place (the roster rule) - a cancelled half must
+// not tell a family their child stays all day. Both strings empty otherwise.
+// deno-lint-ignore no-explicit-any
+function stayAllDayNotes(r: any): { arrival: string; dismissal: string } {
+  const pp = r?.program_pair;
+  const pid = r?.programs?.id;
+  const sid = r?.students?.id;
+  if (!r?.program_pair_id || !pp || !pid || !sid) return { arrival: "", dismissal: "" };
+  const isAm = pid === pp.am_program_id;
+  const isPm = pid === pp.pm_program_id;
+  if (!isAm && !isPm) return { arrival: "", dismissal: "" };
+  const other = isAm ? pp.pm_program_id : pp.am_program_id;
+  // deno-lint-ignore no-explicit-any
+  const live = (pp.registrations ?? []).some((o: any) => o.student_id === sid && o.program_id === other
+    && !o.cancelled_at && o.status !== "cancelled" && o.status !== "waitlist"
+    && (o.payment_status === "paid" || o.status === "confirmed" || o.ach_payment_state === "processing"));
+  if (!live) return { arrival: "", dismissal: "" };
+  const child = r.students?.first_name || "Your child";
+  if (isAm) {
+    const pm = pp.pm?.curriculum || "the afternoon camp";
+    const end = pp.pm?.end_time ? ` at ${pp.pm.end_time}` : "";
+    return {
+      arrival: `Stay All Day: please pack a lunch for ${child}.`,
+      dismissal: `Stay All Day: ${child} stays for a supervised lunch and the afternoon camp (${pm}). Pick up from the afternoon camp${end}, not at the end of this one.`,
+    };
+  }
+  const am = pp.am?.curriculum || "the morning camp";
+  return {
+    arrival: `Stay All Day: ${child} comes straight from the morning camp (${am}) after lunch. No separate drop-off.`,
+    dismissal: "",
+  };
+}
+
+function joinNotes(note: string, site: string): string {
+  return [note, site].map((s) => (s ?? "").trim()).filter(Boolean).join(" ");
+}
+
 async function resolveCampProgramWelcome(
   supabase: SupabaseClient,
   a: AutomationRow,
@@ -1868,11 +1906,19 @@ async function resolveCampProgramWelcome(
   eventRegistrationId: string | null,
   nextTermAvailable: boolean,
 ): Promise<AudienceEntry[]> {
+  // FAIL SAFE on a database without 20261202a: probe the Stay All Day column
+  // once, and if it isn't there, read without it. A missing column must cost
+  // only the Stay All Day lines, never every camp welcome in the run.
+  const { error: sadProbeErr } = await supabase.from("registrations").select("program_pair_id").limit(1);
+  if (sadProbeErr) console.error("[camp welcome] Stay All Day columns unreadable, sending without them:", sadProbeErr.message);
+  const sadCols = sadProbeErr ? "" : `,
+      program_pair_id,
+      program_pair:program_pairs ( am_program_id, pm_program_id, am:programs!program_pairs_am_program_id_fkey ( curriculum, start_time ), pm:programs!program_pairs_pm_program_id_fkey ( curriculum, end_time ), registrations ( student_id, program_id, status, payment_status, ach_payment_state, cancelled_at ) )`;
   const campProgramSelect = `
       id, parent_id, registered_at,
       students!inner ( id, first_name ),
       parents!inner ( id, first_name, email ),
-      programs!inner ( id, curriculum, runs_own_registration, day_of_week, class_days, first_session_date, end_date, start_time, end_time, program_location_id, curriculum_id, room, program_locations ( name, parent_arrival_instructions, parent_dismissal_instructions, room_number ), curricula ( final_showcase, mid_term_skills, final_recap_skills ) )
+      programs!inner ( id, curriculum, runs_own_registration, day_of_week, class_days, first_session_date, end_date, start_time, end_time, program_location_id, curriculum_id, room, program_locations ( name, parent_arrival_instructions, parent_dismissal_instructions, room_number ), curricula ( final_showcase, mid_term_skills, final_recap_skills ) )${sadCols}
     `;
   const base = () => supabase
     .from("registrations")
@@ -1905,7 +1951,10 @@ async function resolveCampProgramWelcome(
   if (onTimeRes.error) throw onTimeRes.error;
   if (lateRes.error) throw lateRes.error;
   const mergedById = new Map<string, any>();
-  for (const r of [...(onTimeRes.data ?? []), ...(lateRes.data ?? [])]) mergedById.set(r.id, r);
+  // `any`: the select string is assembled at run time (the Stay All Day
+  // columns are optional), so the client can't type the rows from it.
+  // deno-lint-ignore no-explicit-any
+  for (const r of [...(onTimeRes.data ?? []), ...(lateRes.data ?? [])] as any[]) mergedById.set(r.id, r);
 
   // Narrowed BEFORE the per-program RPC, same order as the afterschool branch,
   // so a partner-run camp costs neither an email nor a derive call.
@@ -1973,8 +2022,11 @@ async function resolveCampProgramWelcome(
       final_showcase_raw: r.programs.curricula?.final_showcase ?? "",
       mid_term_skills_raw: (r.programs.curricula?.mid_term_skills as string[] | null) ?? [],
       final_recap_skills_raw: (r.programs.curricula?.final_recap_skills as string[] | null) ?? [],
-      arrival_instructions_raw: r.programs.program_locations?.parent_arrival_instructions ?? "",
-      dismissal_instructions_raw: r.programs.program_locations?.parent_dismissal_instructions ?? "",
+      // Stay All Day (20261202a): the morning camp's email says lunch + pick up
+      // from the afternoon camp; the afternoon camp's says no separate drop-off.
+      // Ahead of the site's own instructions, which still follow.
+      arrival_instructions_raw: joinNotes(stayAllDayNotes(r).arrival, r.programs.program_locations?.parent_arrival_instructions ?? ""),
+      dismissal_instructions_raw: joinNotes(stayAllDayNotes(r).dismissal, r.programs.program_locations?.parent_dismissal_instructions ?? ""),
       // Only the days this family still gets — a mid-camp joiner is never shown
       // a date that has passed.
       session_dates_raw: sessionsOnOrAfter(sessions, today),
@@ -2307,7 +2359,7 @@ async function resolveNotifyCampsAudience(
   // is only a pre-narrow - campKind (isCampProgram) decides, because '{}' is a class.
   const progRows = await paged(() => supabase
     .from("programs")
-    .select("id, curriculum, short_description, class_days, day_of_week, first_session_date, end_date, start_time, end_time, runs_own_registration, age_format, age_min, age_max, grade_min, grade_max, price_cents, early_bird_price_cents, early_bird_deadline, program_locations ( name )")
+    .select("id, curriculum, short_description, class_days, day_of_week, first_session_date, end_date, start_time, end_time, runs_own_registration, age_format, age_min, age_max, grade_min, grade_max, price_cents, early_bird_price_cents, early_bird_deadline, price_schedule_step, program_locations ( name )")
     .eq("organization_id", orgId)
     .eq("status", "open")
     .not("class_days", "is", null)
@@ -2481,7 +2533,14 @@ function notifyCampLine(p: any, catalogBase: string, now: Date, timeZone: string
     location: String(p?.program_locations?.name ?? "").trim(),
     when: programScheduleLabel(p),
     time: timeClause(p?.start_time, p?.end_time, true),
-    early_bird: earlyBirdLive ? `Early bird pricing ends ${formatDate(String(p.early_bird_deadline).slice(0, 10))}` : "",
+    // A camp past its price schedule's FIRST step (20261201a) is not on an
+    // early bird: $265 from Feb 22 is the price until it goes up. Same sentence
+    // as the catalog card (src/lib/pricing.js price_note); this email's dates
+    // carry the weekday ("Friday, April 16"), as every date in it does.
+    early_bird: !earlyBirdLive ? ""
+      : Number(p?.price_schedule_step) >= 2
+        ? `Prices go up ${formatDate(dayAfterIso(String(p.early_bird_deadline).slice(0, 10)))}`
+        : `Early bird pricing ends ${formatDate(String(p.early_bird_deadline).slice(0, 10))}`,
     // The catalog deep link: the same URL ShareProgram.jsx hands out for a camp.
     url: `${catalogBase}?program=${encodeURIComponent(p.id)}`,
   };
@@ -5021,6 +5080,13 @@ function recurringDayLabel(day: string | null | undefined): string {
   const d = (day ?? "").trim();
   if (!d) return "";
   return d.endsWith("s") ? d : `${d}s`;
+}
+
+// 'YYYY-MM-DD' -> the next calendar day. A price's deadline is its LAST day, so
+// the price changes the day after. Twin of src/lib/pricing.js dayAfter.
+function dayAfterIso(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
 }
 
 function formatDate(iso: string): string {

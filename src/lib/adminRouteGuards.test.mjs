@@ -85,7 +85,7 @@ const BARE_ROUTES = new Set([
   '/admin', 'programs/new',
   // Money + settings. Role is gated by AdminLayout's `gate`/`match` guard, which
   // is a ROLE check (viewMoney / settings), not an entitlement one.
-  'finances', 'discounts', 'team', 'time-saved', 'settings', 'survey-settings',
+  'finances', 'discounts', 'camp-pricing', 'team', 'time-saved', 'settings', 'survey-settings',
   'registration-questions', 'waivers', 'email-sender',
   'background-checks', 'training', 'branding',
   // partner-documents (2026-10-12): every provider with a partner needs it, so

@@ -523,6 +523,9 @@ export default function Dashboard() {
       }
 
       // 2a. Afterschool registrations
+      // program_pair_id (20261202a) is asked for separately in a second, tiny
+      // read below: if this page ever runs against a database without the
+      // column, the classes list must not vanish with it (fail safe).
       const { data: asRegs } = await supabase
         .from('registrations')
         .select(`id, status, registered_at, program_id,
@@ -624,6 +627,29 @@ export default function Dashboard() {
       }
       apply(() => setIncompleteStudents(incomplete));
 
+      // Stay All Day halves (20261202a). Separate read so a failure costs only
+      // the badge. A half is badged only while THE SAME CHILD's other half is
+      // still confirmed here (asRegs is confirmed rows only): a cancelled
+      // afternoon must not leave the morning card saying "pack a lunch".
+      const sadLive = new Set();
+      if ((asRegs || []).length) {
+        const { data: pairRows, error: pairErr } = await supabase
+          .from('registrations').select('id, program_pair_id')
+          .in('id', asRegs.map((r) => r.id))
+          .not('program_pair_id', 'is', null);
+        if (!pairErr) {
+          const pairOf = new Map((pairRows || []).map((x) => [x.id, x.program_pair_id]));
+          for (const r of asRegs) {
+            const pair = pairOf.get(r.id);
+            if (!pair) continue;
+            if (asRegs.some((o) => o.id !== r.id && pairOf.get(o.id) === pair
+              && o.students?.id && o.students.id === r.students?.id && o.program_id !== r.program_id)) {
+              sadLive.add(r.id);
+            }
+          }
+        }
+      }
+
       // 3. Normalize + cap sessions at program.session_count
       const merged = [];
       const programIdsForDates = [];
@@ -640,6 +666,9 @@ export default function Dashboard() {
 
         const entry = {
           id: r.id, type: 'afterschool',
+          // Half of a Stay All Day booking (20261202a): badged on the card so
+          // the two camps read as one booking. Both halves live (sadLive above).
+          stayAllDay: sadLive.has(r.id),
           student: r.students,
           name: pr?.curriculum || 'Class',
           // Parents kept emailing to ask which room, because the room was typed
@@ -1399,7 +1428,17 @@ function ClassCard({ enrollment: e, expanded, onToggle }) {
   return (
     <div className="rounded-2xl border border-j2s-purple/10 bg-white shadow-card overflow-hidden">
       <div className="p-4">
-        <p className="font-semibold text-j2s-purple">{e.name}</p>
+        <p className="font-semibold text-j2s-purple">
+          {e.name}
+          {e.stayAllDay && (
+            <span className="ml-2 rounded-full bg-j2s-orange/15 px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-j2s-orange-dark">
+              Stay All Day
+            </span>
+          )}
+        </p>
+        {e.stayAllDay && (
+          <p className="mt-1 text-xs text-j2s-ink/60">Both camps plus a supervised lunch. Pack a lunch each day.</p>
+        )}
         <div className="mt-1 space-y-0.5 text-sm text-j2s-ink/60">
           {e.venue && <p>at {e.venue}</p>}
           {e.day && <p>{e.day}s, {fmtTime(e.startTime)}{e.endTime ? `–${fmtTime(e.endTime)}` : ''}</p>}

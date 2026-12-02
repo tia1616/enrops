@@ -29,6 +29,8 @@ import { isGroupingDistrict } from '../../lib/districts.js';
 import { vipBundleAllowed, fetchVipOfferingPublic } from '../../lib/vipOffering.js';
 import { fetchPrereqMap, withPrerequisites, prereqsOncePerBundle } from '../../lib/curriculumPrereqs.js';
 import PrereqLine from '../../components/PrereqLine.jsx';
+import StayAllDayOffer from '../../components/StayAllDayOffer.jsx';
+import { loadStayAllDayPairs, pairForProgram, stayAllDayItem } from '../../lib/stayAllDay.js';
 
 // Tenant resolution: `org` (id, slug, name, active_registration_term, ...) is
 // provided by PublicLayout via Outlet context (from the public_org_directory
@@ -200,6 +202,7 @@ export default function Home() {
   // That is the deliberate direction: while this is loading, or if it fails, families are
   // offered Register. Offering a waitlist for a class with room is the worse mistake.
   const [fullFlags, setFullFlags] = useState({});
+  const [sadPairs, setSadPairs] = useState([]);
   // The program whose waitlist form is open, or null. Shared by both catalog trees.
   const [waitlistFor, setWaitlistFor] = useState(null);
   const [vipBundles, setVipBundles] = useState({}); // fallProgramId -> { winter, spring }
@@ -324,6 +327,10 @@ export default function Home() {
       .invoke('org-fee-config', { body: { slug: org.slug } })
       .then(({ data }) => setFeeConfig(data || null))
       .catch(() => setFeeConfig(null));
+    // Stay All Day pairs (src/lib/stayAllDay.js): same reasoning - started
+    // now, not awaited, so the cards never wait on it; the offer appears when
+    // it lands. [] on failure = no offer.
+    loadStayAllDayPairs(supabase, org.id).then(setSadPairs).catch(() => setSadPairs([]));
 
     // The picker belongs to the org we are ABOUT to load, so clear it here.
     // This component does NOT remount when the :slug route param changes - that
@@ -818,11 +825,13 @@ export default function Home() {
     // card exists and never again.
   }, [highlightProgram, finderListed]);
 
-  function startRegistration(programId, isVip = false) {
+  function startRegistration(programId, isVip = false, stayAllDay = false) {
     if (!keepCart) clearCart();
     const params = new URLSearchParams({ school: selectedSchool });
     if (programId) params.set('program', programId);
     if (isVip) params.set('vip', '1');
+    // Register reads ?stay=1 and books the camp's whole Stay All Day pair.
+    if (stayAllDay) params.set('stay', '1');
     // Carry embed mode into the registration steps so the family never sees our
     // header/footer appear mid-flow inside the operator's own page.
     if (isEmbed) params.set('embed', '1');
@@ -1742,7 +1751,7 @@ export default function Home() {
                               {/* #8: Early-bird on both cards */}
                               {fallShowsEarlyBird && fallEarlyBirdLabel && (
                                 <p className="mt-2 text-xs font-semibold text-j2s-orange-dark">
-                                  Early-bird pricing ends {fallEarlyBirdLabel}
+                                  {fallPricing.price_note || `Early-bird pricing ends ${fallEarlyBirdLabel}`}
                                 </p>
                               )}
                               {/* #6: "Your child's full school year:" */}
@@ -1863,7 +1872,7 @@ export default function Home() {
                             {/* #8: Early-bird on both cards */}
                             {fallShowsEarlyBird && fallEarlyBirdLabel && (
                               <p className="mt-2 text-xs font-semibold text-j2s-orange-dark">
-                                Early-bird pricing ends {fallEarlyBirdLabel}
+                                {fallPricing.price_note || `Early-bird pricing ends ${fallEarlyBirdLabel}`}
                               </p>
                             )}
                             {/* #9: Fall = outline/secondary button, unless the class is
@@ -1890,6 +1899,26 @@ export default function Home() {
                                     : (vipEligible ? 'Register for this term only' : 'Register')}
                               </button>
                             )}
+                            {/* STAY ALL DAY: this camp is half of a pair and both
+                                halves have seats (src/lib/stayAllDay.js). One button
+                                books both. Not offered when either camp is full. */}
+                            {(() => {
+                              if (!isCampProgram(p)) return null;
+                              const sadItem = stayAllDayItem(pairForProgram(sadPairs, p.id), programs, {
+                                isFull: (x) => !!fullFlags[x.id],
+                              });
+                              return sadItem ? (
+                                <div className="mt-3">
+                                  <StayAllDayOffer
+                                    item={sadItem}
+                                    feeConfig={feeConfig}
+                                    timeZone={org?.timezone || 'UTC'}
+                                    compact
+                                    onChoose={() => startRegistration(p.id, false, true)}
+                                  />
+                                </div>
+                              ) : null;
+                            })()}
                           </div>
                         </div>
                       </div>
