@@ -62,18 +62,6 @@ begin
   select * into a from programs where id = p_am;
   select * into b from programs where id = p_pm;
   if a.id is null or b.id is null then return 'One of those camps no longer exists.'; end if;
-  -- Answers describe a business's camps (site, dates, times, drafts), so only
-  -- that business's editors - or checkout and the trigger running as the
-  -- service role - may ask. Any signed-in parent could otherwise probe any
-  -- two program ids across tenants.
-  -- session_user, not current_user: inside SECURITY DEFINER current_user is
-  -- always the owner. A direct database session (a migration, an operator's
-  -- SQL) is 'postgres'; API callers arrive as 'authenticator'.
-  if session_user <> 'postgres'
-     and coalesce(auth.role(), '') <> 'service_role'
-     and not (can_edit_org(a.organization_id) or is_platform_admin()) then
-    return 'You can''t pair these camps.';
-  end if;
   if a.organization_id is distinct from b.organization_id then return 'Both camps must belong to the same business.'; end if;
   if coalesce(cardinality(a.class_days), 0) = 0 or coalesce(cardinality(b.class_days), 0) = 0 then
     return 'Both have to be camps (they run on consecutive days).';
@@ -99,8 +87,15 @@ begin
 end;
 $$;
 
-revoke all on function public.program_pair_problem(uuid, uuid) from public, anon;
-grant execute on function public.program_pair_problem(uuid, uuid) to authenticated, service_role;
+-- WHO MAY ASK: only checkout (the service role) and the database itself (the
+-- pair trigger and sync_program_pairs, which run as the owner). Its answers
+-- describe a business's camps - site, dates, times, drafts - so no signed-in
+-- user may call it: any parent could otherwise probe any two program ids
+-- across tenants. There is deliberately NO per-user test inside it: the
+-- automatic matching runs inside whoever edited a camp, and a test there would
+-- make a non-editor's edit wrongly drop valid pairs.
+revoke all on function public.program_pair_problem(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.program_pair_problem(uuid, uuid) to service_role;
 revoke all on function public.camp_clock_time(text) from public, anon;
 grant execute on function public.camp_clock_time(text) to authenticated, service_role;
 
