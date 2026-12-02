@@ -94,5 +94,24 @@ eq('red before amber', todo.findIndex((t) => t.tone === 'warn') > todo.findLastI
 
 eq('nothing loaded: empty', partnerTodo({ s: null, instructors: [], orgName: '', today: TODAY }), []);
 
+// Sent for signature (20261203a): an unsigned required agreement is not met and is a red to-do.
+{
+  const agr = { id: 'a1', partner_id: P, doc_type: 'agreement', title: 'Site agreement', expiry_status: 'no_expiry', expires_on: null,
+    uploaded_by_partner_id: P, signature_requested_at: '2026-12-02T18:00:00Z', signed_at: null };
+  const other = { ...agr, id: 'o1', doc_type: 'other', title: 'Facility form' };
+  const req = requiredKeys([{ requirement_key: 'partner_agreement', required: true }]);
+  const sp = providerSummary({ docs: [agr, other], instructors: [], partnerId: P, orgName: 'J2S', today: TODAY, required: req });
+  eq('unsigned agreement: not met', sp.met, 0);
+  eq('unsigned agreement: Needs signature chip', sp.business[0].badge.label, 'Needs signature');
+  const items = partnerTodo({ s: sp, instructors: [], orgName: 'J2S', today: TODAY, partnerName: 'Happy Valley' });
+  const sign = items.filter((i) => i.action.type === 'sign');
+  eq('both to sign', sign.map((i) => [i.key, i.tone]), [['sign:a1', 'bad'], ['sign:o1', 'warn']]);
+  eq('worded for the provider', sign[0].text, 'Happy Valley sent "Site agreement" for you to sign.');
+  const signed = { ...agr, signed_at: '2026-12-03T22:00:00Z', signed_by_name: 'J V' };
+  const ss = providerSummary({ docs: [signed], instructors: [], partnerId: P, orgName: 'J2S', today: TODAY, required: req });
+  eq('signed: met', ss.met, 1);
+  eq('signed: nothing to do', partnerTodo({ s: ss, instructors: [], orgName: 'J2S', today: TODAY }).filter((i) => i.action.type === 'sign'), []);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

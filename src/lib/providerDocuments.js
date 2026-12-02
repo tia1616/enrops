@@ -9,7 +9,7 @@ export const DOCUMENT_BUCKET = "provider-documents";
 const SIGNED_URL_TTL = 60 * 10;
 
 const LIST_COLUMNS =
-  "id, organization_id, partner_id, doc_type, title, received_on, effective_on, expires_on, storage_path, original_filename, updated_at, expiry_status, uploaded_by_partner_id";
+  "id, organization_id, partner_id, doc_type, title, received_on, effective_on, expires_on, storage_path, original_filename, updated_at, expiry_status, uploaded_by_partner_id, signature_requested_at, signed_at, signed_by_name";
 
 /**
  * Every document this provider has on file, with its expiry status. Each
@@ -161,6 +161,7 @@ export async function partnerAddDocument(partnerId, orgId, draft, file) {
     p_expires_on: row.expires_on,
     p_storage_path: path,
     p_filename: file.name || null,
+    p_needs_signature: !!draft.needs_signature,
   });
   if (error) {
     await removeFile(path);
@@ -178,11 +179,41 @@ export async function partnerUpdateDocument(row, draft, file) {
     p_expires_on: patch.expires_on,
     p_storage_path: newPath,
     p_filename: file ? file.name || null : null,
+    p_needs_signature: !!draft.needs_signature,
   });
   if (error) {
     if (newPath) await removeFile(newPath);
     throw error;
   }
+}
+
+// What each refusal from sign-provider-document means, for the signer.
+const SIGN_ERRORS = {
+  changed: "A new version of this document was just uploaded. Close this, open the new one, and sign that.",
+  already_signed: "This document is already signed.",
+  not_requested: "This document no longer needs a signature.",
+  not_found: "This document isn't available to you. Only an owner or admin can sign.",
+  pdf_locked: "This PDF is locked, so a signature page can't be added to it. Ask the partner for an unlocked copy.",
+  pdf_unreadable: "This file couldn't be opened as a PDF. Ask the partner to upload it again.",
+  name_required: "Type your full name.",
+  agree_required: "Tick the box to agree.",
+};
+
+/**
+ * The provider signs a document the partner sent for signature (20261203a).
+ * The server adds the signature page and makes the signed copy the current
+ * file. Throws an Error whose message is a sentence for the signer.
+ */
+export async function signProviderDocument(row, signerName) {
+  const { data, error } = await supabase.functions.invoke("sign-provider-document", {
+    body: { document_id: row.id, expected_path: row.storage_path, signer_name: signerName, agree: true },
+  });
+  if (!error && data?.ok) return data;
+  let code = data?.error;
+  if (!code && error?.context?.json) {
+    try { code = (await error.context.json())?.error; } catch { /* not JSON */ }
+  }
+  throw new Error(SIGN_ERRORS[code] ?? "Couldn't sign it just now. Please try again.");
 }
 
 /**

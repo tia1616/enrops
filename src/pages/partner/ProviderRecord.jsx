@@ -14,10 +14,10 @@ import { useEffect, useState } from "react";
 import DocumentStatusBadge from "../../components/DocumentStatusBadge.jsx";
 import {
   instructorChecklist, documentProvenance, worstBadge, REQUIREMENTS,
-  GRID_DATE, gridCellText, instructorCellDate, registrationLabel, localDateOf,
+  GRID_DATE, gridCellText, instructorCellDate, registrationLabel, localDateOf, documentBadge,
 } from "../../lib/partnerPortalLogic.js";
 import { getRecordSettings } from "../../lib/partnerPortal.js";
-import { formatDate, compareByExpiry } from "../../lib/providerDocumentLogic.js";
+import { formatDate, compareByExpiry, signaturePending } from "../../lib/providerDocumentLogic.js";
 import { telHref } from "../../lib/telHref.js";
 
 // Short column headers; the full names live in REQUIREMENTS.
@@ -196,6 +196,17 @@ export function DocumentsTable({ s, orgName, today, onOpen, viewer = "partner", 
                         {viewer === "provider" ? `From ${partnerName || "the partner"}` : "Added by your team"}
                       </div>
                     )}
+                    {/* Sent for signature (20261203a): waiting, or who signed and when. */}
+                    {signaturePending(d) && (
+                      <div className="text-xs font-semibold text-amber-800">
+                        {viewer === "provider" ? "Needs your signature" : `Waiting for ${orgName || "the provider"} to sign`}
+                      </div>
+                    )}
+                    {d?.signed_at && (
+                      <div className="text-xs text-emerald-700">
+                        Signed by {d.signed_by_name} on {formatDate(localDateOf(d.signed_at))}
+                      </div>
+                    )}
                     {/* The provider is told when one file is in EVERY partner's
                         packet, so changing it here isn't a surprise elsewhere. */}
                     {viewer === "provider" && d && !d.partner_id && <div className="text-xs text-j2s-ink/50">Shared with every partner</div>}
@@ -225,7 +236,7 @@ export function DocumentsTable({ s, orgName, today, onOpen, viewer = "partner", 
                     )}
                   </td>
                   <td className={TD}>
-                    {d ? <DocumentStatusBadge status={d.expiry_status} /> : <DocumentStatusBadge badge={badge} />}
+                    {d ? <DocumentStatusBadge badge={documentBadge(d)} /> : <DocumentStatusBadge badge={badge} />}
                     {extra && <div className="mt-1 text-xs text-j2s-ink/50">Not required</div>}
                   </td>
                   <td className={`${TD} whitespace-nowrap text-j2s-ink/75`}>{d ? expiresText(d) : "Not on file yet"}</td>

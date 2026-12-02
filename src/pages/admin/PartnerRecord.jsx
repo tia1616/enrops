@@ -61,6 +61,8 @@ import {
   listProviderDocuments, getPartner, createProviderDocument, updateProviderDocument,
   deleteProviderDocument, openDocumentInNewTab,
 } from "../../lib/providerDocuments.js";
+import { signaturePending } from "../../lib/providerDocumentLogic.js";
+import SignDocumentModal from "./SignDocumentModal.jsx";
 
 const PURPLE = "#1C004F";
 const BRIGHT = "#5847C9";
@@ -88,6 +90,7 @@ export default function PartnerRecord() {
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [form, setForm] = useState(null); // null | { editing: row|null, kind: string|null }
+  const [signing, setSigning] = useState(null); // a document the partner sent for signature (20261203a)
   const opening = useRef(false);
   const [tab, setTab] = useRecordTab(PROVIDER_TABS, PROVIDER_TAB_ALIASES,
     !!partner && docs !== null && instructors !== null && requirements !== undefined);
@@ -203,6 +206,7 @@ export default function PartnerRecord() {
     if (d) {
       return (
         <span style={{ display: "inline-flex", gap: 14 }}>
+          {canManage && signaturePending(d) && <button type="button" style={linkBtn} onClick={() => setSigning(d)}>Sign</button>}
           <button type="button" style={linkBtn} onClick={() => open(d)}>View</button>
           {canManage && <button type="button" style={linkBtn} onClick={() => setForm({ editing: d, kind: null })}>Manage</button>}
         </span>
@@ -260,6 +264,7 @@ export default function PartnerRecord() {
             requirementsUnknown={requirements === null || requirements?.length === 0}
             onUpload={(key) => setForm({ editing: null, kind: DOC_FOR[key] })}
             onRenew={(doc) => setForm({ editing: doc, kind: null })}
+            onSign={setSigning}
             instructorPortalUrl={`${window.location.origin}/${org?.slug}/instructor`}
             onTab={setTab} limit={3}
           />
@@ -357,6 +362,18 @@ export default function PartnerRecord() {
             onCancel={() => setForm(null)} onSave={save} onRemove={remove}
           />
         </ModalShell>
+      )}
+
+      {signing && (
+        <SignDocumentModal
+          doc={signing} orgName={orgName} partnerName={partner.partner_name}
+          onOpen={open} onClose={() => setSigning(null)}
+          onSigned={async () => {
+            setSigning(null);
+            flash(`Signed. ${partner.partner_name} sees the signed copy and gets an email.`);
+            await loadDocs();
+          }}
+        />
       )}
     </div>
   );

@@ -2,7 +2,7 @@
 // (partner_marketing_notices_due, 20261125v).
 
 import { assertEquals, assert } from "https://deno.land/std@0.208.0/assert/mod.ts";
-import { itemsPhrase, typesText, askLine, mediaLine, renderAsk, renderMedia, renderDocument, documentLine, groupKey, leadText, type NoticeRow } from "./noticeEmail.ts";
+import { itemsPhrase, typesText, askLine, mediaLine, renderAsk, renderMedia, renderDocument, renderSigned, documentLine, groupKey, leadText, type NoticeRow } from "./noticeEmail.ts";
 
 const brand = { org_name: "enrops", logo_url: null, primary_color: "#5847C9", page_bg_color: "#f5f3ee" };
 const base: NoticeRow = {
@@ -118,4 +118,36 @@ Deno.test("claims go in chunks and asks claim only the version read", async () =
   const src = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
   assert(src.includes('chunks(all.map((r) => r.media_id!), 50)'));
   assert(src.includes('.lte("updated_at", r.updated_at!)'));
+});
+
+// The partner asked for a signature, and the provider signed (20261203a).
+Deno.test("documents to sign, and the signed email to the partner", () => {
+  const doc: NoticeRow = { ...base, kind: "document", item_key: "agreement", media_id: "d1", class_title: "Winter 2027 site agreement",
+    site: null, note: "sign", to_emails: ["owner@j2s.org"], asker_email: "kacy@hv.org" };
+  assertEquals(documentLine(doc), "Partner agreement: Winter 2027 site agreement (needs your signature)");
+  const one = renderDocument(brand, [doc], "https://enrops.com");
+  assertEquals(one.subject, "Happy Valley Parks and Rec sent a document for you to sign");
+  assert(one.text.includes("Sign it: https://enrops.com/admin/partner-documents/p#safety"));
+  assert(one.text.includes("type your name and tick one box"));
+  const two = renderDocument(brand, [doc, { ...doc, media_id: "d2", note: null, class_title: "Facility use form", item_key: "other" }], "https://enrops.com");
+  assertEquals(two.subject, "Happy Valley Parks and Rec added 2 documents to your record, 1 to sign");
+
+  const signed: NoticeRow = { ...doc, kind: "signed", media_id: "s1", note: "Jessica Vorster", to_emails: ["kacy@hv.org"], asker_email: null };
+  // "(needs your signature)" belongs to the provider's email only.
+  assertEquals(documentLine(signed), "Partner agreement: Winter 2027 site agreement");
+  const s = renderSigned(brand, [signed], "https://enrops.com");
+  assert(s.subject.endsWith('signed "Winter 2027 site agreement"'));
+  assert(s.text.includes("Partner agreement: Winter 2027 site agreement, signed by Jessica Vorster"));
+  assert(s.text.includes("See the signed copy: https://enrops.com/partner/p#safety"));
+  assert(!/[—–]/.test(one.subject + one.text + one.html + two.text + s.subject + s.text + s.html), "no em or en dashes");
+  assert(groupKey(signed) !== groupKey(doc));
+});
+
+Deno.test("migration 20261203a: who hears about a signature", async () => {
+  const sql = await Deno.readTextFile(new URL("../../migrations/20261203a_partner_document_signature.sql", import.meta.url));
+  assert(sql.includes("case when d.signature_requested_at is not null then 'sign' end"), "the provider is told it needs signing");
+  assert(sql.includes("where pa.auth_user_id = s.requested_by and pa.partner_id = s.partner_id"), "the login who asked is told");
+  assert(sql.includes("and pa.auth_user_id is not null and pa.site_ids is null"), "else every-site logins only");
+  assert(sql.includes("s.signed_at > now() - interval '2 days'"), "nothing older than 2 days is announced");
+  assert(sql.includes("where s.partner_notified_at is null;"), "claimed once");
 });

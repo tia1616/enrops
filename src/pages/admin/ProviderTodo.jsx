@@ -20,7 +20,7 @@ const actionBtn = { background: "none", border: "none", padding: 0, color: BRIGH
  * instructor signs in at, for the share items. `canManage` hides the document
  * buttons for roles that can't upload (the links still show where to go).
  */
-export default function ProviderTodo({ items, partnerName, onUpload, onRenew, instructorPortalUrl, canManage, requirementsUnknown = false, onTab, limit = Infinity }) {
+export default function ProviderTodo({ items, partnerName, onUpload, onRenew, onSign, instructorPortalUrl, canManage, requirementsUnknown = false, onTab, limit = Infinity }) {
   const [copied, setCopied] = useState("");
   // A box above the tabs (Jessica 2026-11-25: "put 'to do' as a box on the
   // top instead of a tab"): the first few, worst first, then "Show all".
@@ -73,6 +73,9 @@ export default function ProviderTodo({ items, partnerName, onUpload, onRenew, in
                   {(it.action.type === "upload" || it.action.type === "renew") && !canManage && (
                     <span style={{ fontSize: 12.5, color: MUTED }}>An owner or admin can upload this.</span>
                   )}
+                  {it.action.type === "sign" && (canManage && onSign
+                    ? <button type="button" style={actionBtn} onClick={() => onSign(it.action.doc)}>Review and sign</button>
+                    : <span style={{ fontSize: 12.5, color: MUTED }}>An owner or admin can sign this.</span>)}
                   {it.action.type === "instructor" && (
                     <Link
                       to={`/admin/instructors?instructor=${it.action.instructorId}${it.action.upload ? `&upload=${it.action.upload}` : ""}`}

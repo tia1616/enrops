@@ -5,26 +5,33 @@
 //   ask      -> the provider's owners and admins: "<partner> asked for flyers"
 //   media    -> the partner's logins: "<provider> added 3 flyers for your classes"
 //   document -> the provider's owners and admins: "<partner> added a document
-//               to your record" (20261202s)
+//               to your record" (20261202s), or "sent a document for you to
+//               sign" when it asked for a signature (20261203a)
+//   signed   -> the partner login who asked: "<provider> signed <title>"
+//               (20261203a)
 
 import { esc } from "../_shared/escapeHtml.ts";
 
 export interface NoticeRow {
-  kind: "ask" | "media" | "document";
+  kind: "ask" | "media" | "document" | "signed";
   organization_id: string;
   provider_name: string;
   partner_id: string | null;
   partner_name: string | null;
   // document: the doc_type ("agreement" | "other").
   item_key: "flyer" | "social_graphic" | "image" | "agreement" | "other";
-  media_id: string | null; // media: the class_media id; document: the provider_documents id (the claim key)
-  class_title: string | null; // document: its title
+  // The claim key. media: the class_media id; document: the provider_documents
+  // id; signed: the provider_document_signatures id.
+  media_id: string | null;
+  class_title: string | null; // document / signed: the document's title
   site: string | null;
   file_types: string[] | null;
   needs_logo: boolean | null;
   needs_accessible: boolean | null;
+  // ask: the partner's note; document: "sign" when it asked for a signature;
+  // signed: the name the signer typed.
   note: string | null;
-  updated_at: string | null; // ask: the version read, for the claim; document: when it was added
+  updated_at: string | null; // ask: the version read, for the claim; document: when it was added; signed: when
   to_emails: string[];
   lead_weeks?: number | null;  // ask only (20261130a): weeks before each class starts
   asker_email?: string | null; // ask / document: who at the partner did it, for reply-to
@@ -38,7 +45,8 @@ const DOC_KIND: Record<string, string> = { agreement: "Partner agreement", other
 export function documentLine(r: NoticeRow): string {
   const kind = DOC_KIND[r.item_key] ?? "Document";
   const title = (r.class_title ?? "").trim();
-  return title ? `${kind}: ${title}` : kind;
+  const line = title ? `${kind}: ${title}` : kind;
+  return r.kind === "document" && r.note === "sign" ? `${line} (needs your signature)` : line;
 }
 
 const ITEM = {
@@ -155,20 +163,49 @@ export function renderMedia(brand: Brand, rows: NoticeRow[], siteUrl: string) {
 export function renderDocument(brand: Brand, rows: NoticeRow[], siteUrl: string) {
   const partner = rows[0].partner_name || "A partner";
   const n = rows.length;
+  // Asked for a signature (20261203a): the email says so and the button signs.
+  const toSign = rows.filter((r) => r.note === "sign").length;
   const subject = n === 1
-    ? `${partner} added a document to your record`
-    : `${partner} added ${n} documents to your record`;
+    ? (toSign ? `${partner} sent a document for you to sign` : `${partner} added a document to your record`)
+    : `${partner} added ${n} documents to your record${toSign ? `, ${toSign} to sign` : ""}`;
   const intro = n === 1
-    ? `${partner} added this to your documents. Only you and ${partner} can see it:`
+    ? (toSign
+      ? `${partner} added this to your documents and asked you to sign it. Only you and ${partner} can see it:`
+      : `${partner} added this to your documents. Only you and ${partner} can see it:`)
     : `${partner} added these to your documents. Only you and ${partner} can see them:`;
   const lines = rows.map(documentLine).sort((a, b) => a.localeCompare(b));
+  const how = toSign ? "To sign, open it, type your name and tick one box. The signed copy goes back to them." : "";
   // A reply goes to the person who added it (index.ts sets reply-to), so say so.
-  const extra = rows.some((r) => r.asker_email) ? `Reply to this email to answer ${partner} directly.` : null;
+  const reply = rows.some((r) => r.asker_email) ? `Reply to this email to answer ${partner} directly.` : "";
+  const extra = [how, reply].filter(Boolean).join(" ") || null;
   // The partner's page, Safety record tab (where Documents are).
   const link = `${siteUrl}/admin/partner-documents/${rows[0].partner_id}#safety`;
-  const button = n === 1 ? "See it" : "See them";
+  const button = n === 1 ? (toSign ? "Sign it" : "See it") : "See them";
   const html = page(brand, subject, intro, lines, extra, button, link);
   const text = [subject, "", intro, ...lines.map((l) => `- ${l}`), ...(extra ? ["", extra] : []), "", `${button}: ${link}`, ""].join("\n");
+  return { subject, html, text };
+}
+
+/** To the partner: the provider signed what it sent. `rows` = one provider + one partner, kind 'signed'. */
+export function renderSigned(brand: Brand, rows: NoticeRow[], siteUrl: string) {
+  const provider = rows[0].provider_name || "Your provider";
+  const n = rows.length;
+  const title = (rows[0].class_title ?? "").trim();
+  const subject = n === 1
+    ? `${provider} signed ${title ? `"${title}"` : "your document"}`
+    : `${provider} signed ${n} documents you sent`;
+  const intro = n === 1
+    ? `${provider} signed the document you sent for signature:`
+    : `${provider} signed the documents you sent for signature:`;
+  const lines = rows.map((r) => {
+    const who = (r.note ?? "").trim();
+    return who ? `${documentLine(r)}, signed by ${who}` : documentLine(r);
+  }).sort((a, b) => a.localeCompare(b));
+  const extra = "The signed copy, with a signature page added at the end, is in their record. The file you sent stays there under Earlier versions.";
+  const link = `${siteUrl}/partner/${rows[0].partner_id}#safety`;
+  const button = n === 1 ? "See the signed copy" : "See them";
+  const html = page(brand, subject, intro, lines, extra, button, link);
+  const text = [subject, "", intro, ...lines.map((l) => `- ${l}`), "", extra, "", `${button}: ${link}`, ""].join("\n");
   return { subject, html, text };
 }
 
