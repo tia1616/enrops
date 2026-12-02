@@ -4,8 +4,10 @@
 -- so I don't have to go one by one". A schedule may carry a rule: a term plus
 -- a camp length (half-day, full-day or any). Every camp CREATED afterwards in
 -- that term, running 2+ days, at that length, with no schedule of its own,
--- starts on the schedule. Builders, "copy to another term" and imports all
--- insert, so one database rule covers every way a camp is made.
+-- starts on the schedule. It is a database rule so every way a camp is
+-- created gets it. One exception: duplicate_program ("copy to another term")
+-- does not copy class_days, so a copy arrives as a class and is skipped; it
+-- keeps the price it was copied at until she puts it on a schedule.
 --
 -- What it never does:
 --   * touch an existing camp (INSERT only; the editor ticks the existing ones

@@ -3184,6 +3184,11 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
               style={expandInputStyle}
             >
               <option value="">None, I'll type a price</option>
+              {/* The list failed to load: keep the camp's real schedule as the
+                  selected option rather than showing "None" for a scheduled camp. */}
+              {program.price_schedule_id && !priceSchedules.some((s) => s.id === program.price_schedule_id) && (
+                <option value={program.price_schedule_id}>Its current schedule</option>
+              )}
               {priceSchedules.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </ExpandField>

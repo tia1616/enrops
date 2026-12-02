@@ -264,12 +264,19 @@ export default function QuickProgramBuilder() {
   // "" = whatever her rule says, "none" = type a price, else a schedule id.
   const [priceSchedules, setPriceSchedules] = useState([]);
   const [pickedScheduleId, setPickedScheduleId] = useState("");
+  // The read failed: the form can't say whether a schedule rule will set this
+  // camp's price, and the database rule still runs, so it says so.
+  const [schedulesFailed, setSchedulesFailed] = useState(false);
   useEffect(() => {
     if (!org?.id || org?.instructor_pay_model === "enrops_platform") return;
     let off = false;
     supabase.from("price_schedules").select("id, name, steps, auto_term, auto_camp_length")
       .eq("organization_id", org.id).order("name")
-      .then(({ data }) => { if (!off) setPriceSchedules(data ?? []); });
+      .then(({ data, error }) => {
+        if (off) return;
+        setPriceSchedules(data ?? []);
+        setSchedulesFailed(!!error);
+      });
     return () => { off = true; };
   }, [org?.id, org?.instructor_pay_model]);
   // A CAMP'S SEASON COMES FROM ITS DATES. Nothing to ask.
@@ -2216,6 +2223,11 @@ export default function QuickProgramBuilder() {
                   feeConfig={feeConfig}
                   style={{ color: INK }}
                 />
+                {scheduleTier && schedulesFailed && (
+                  <div style={helpStyle}>
+                    Couldn't check your camp price schedules. If one is set to take camps like this, it will set the price.
+                  </div>
+                )}
               </>
             )}
             {!isLean && (

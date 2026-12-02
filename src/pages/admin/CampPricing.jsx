@@ -309,14 +309,25 @@ function CampPriceSchedules({ org, programs, narrow, onSaved }) {
   // length, ticks the EXISTING camps it matches that have no schedule yet, on
   // screen, so she sees them and can untick before saving. The database rule
   // itself only ever touches camps created later.
+  // The ticks the RULE added are remembered (ruleAdded) and taken back when the
+  // rule changes or is turned off, so switching half-day -> full-day, or one
+  // season to another, never leaves the first choice's camps ticked and saved.
+  // A camp she ticked herself is never in ruleAdded, so it is never untouched.
   function withAutoRule(next) {
-    if (!next.auto || !next.autoTerm) return next;
-    const rule = { auto_term: next.autoTerm, auto_camp_length: next.autoLength };
     const campIds = new Set(next.campIds);
-    for (const p of camps) {
-      if (!p.price_schedule_id && p.status !== "cancelled" && autoRuleMatches(rule, p)) campIds.add(p.id);
+    for (const id of next.ruleAdded ?? []) campIds.delete(id);
+    const ruleAdded = new Set();
+    if (next.auto && next.autoTerm) {
+      const rule = { auto_term: next.autoTerm, auto_camp_length: next.autoLength };
+      for (const p of camps) {
+        if (!p.price_schedule_id && p.status !== "cancelled" && !campIds.has(p.id) && autoRuleMatches(rule, p)) {
+          campIds.add(p.id);
+          ruleAdded.add(p.id);
+        }
+      }
+      return { ...next, campIds, ruleAdded, term: next.autoTerm };
     }
-    return { ...next, campIds, term: next.autoTerm };
+    return { ...next, campIds, ruleAdded };
   }
   // Seasons the rule can name: every season the business has programs in, plus
   // the next four, so a schedule can be set up BEFORE its camps exist.
@@ -326,7 +337,8 @@ function CampPriceSchedules({ org, programs, narrow, onSaved }) {
     const startMonth = { WI: 0, SP: 2, SU: 5, FA: 8 };
     let y = now.getFullYear();
     let i = order.findLastIndex((s) => startMonth[s] <= now.getMonth());
-    const upcoming = [];
+    // The season we're in, then the next four.
+    const upcoming = [`${order[i]}${String(y % 100).padStart(2, "0")}`];
     for (let k = 0; k < 4; k++) {
       i += 1;
       if (i === order.length) { i = 0; y += 1; }
@@ -582,9 +594,12 @@ function CampPriceSchedules({ org, programs, narrow, onSaved }) {
                         onChange={(e) => {
                           const next = new Set(editing.campIds);
                           if (e.target.checked) next.add(p.id); else next.delete(p.id);
+                          // Her own tick or untick: the rule no longer owns it.
+                          const ruleAdded = new Set(editing.ruleAdded ?? []);
+                          ruleAdded.delete(p.id);
                           // Pin the season on screen, so unticking its last
                           // camp doesn't re-derive the view to another season.
-                          setEditing({ ...editing, campIds: next, term: shownTerm });
+                          setEditing({ ...editing, campIds: next, ruleAdded, term: shownTerm });
                         }} />
                       <span>
                         {p.program_locations?.name ? `${p.program_locations.name} · ` : ""}{p.curriculum}
