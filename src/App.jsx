@@ -95,6 +95,7 @@ const PartnerClasses = lazy(() => import('./pages/partner/PartnerClasses.jsx'));
 const PartnerFlyers = lazy(() => import('./pages/partner/PartnerFlyers.jsx'));
 const PartnerSafety = lazy(() => import('./pages/partner/PartnerSafety.jsx'));
 const PartnerSettings = lazy(() => import('./pages/partner/PartnerSettings.jsx'));
+const PartnerHelp = lazy(() => import('./pages/partner/PartnerHelp.jsx'));
 const InviteAccept = lazy(() => import('./pages/partner/InviteAccept.jsx'));
 const InstructorDocuments = lazy(() => import('./pages/admin/InstructorDocuments.jsx'));
 const TrainingSettings = lazy(() => import('./pages/admin/TrainingSettings.jsx'));
@@ -239,6 +240,7 @@ export default function App() {
       <Route path="/partner/flyers" element={<PartnerFlyers />} />
       <Route path="/partner/safety" element={<PartnerSafety />} />
       <Route path="/partner/settings" element={<PartnerSettings />} />
+      <Route path="/partner/help" element={<PartnerHelp />} />
       <Route path="/partner/:partnerId" element={<PartnerProviderDetail />} />
       {/* A provider answers a host's invitation (spec v3 P1; off until invites open). */}
       <Route path="/invite/:token" element={<InviteAccept />} />

@@ -18,6 +18,7 @@ import PortalSwitcher from "../components/PortalSwitcher.jsx";
 import RouteFallback from "../components/RouteFallback.jsx";
 import TabStrip from "../components/TabStrip.jsx";
 import { ADMIN_MOBILE_MAX } from "../lib/adminViewport.js";
+import { sideNavItemStyle } from "../components/nav/sideNav.js";
 import { setOrgGroup } from "../lib/analytics";
 import { PLATFORM_LEGAL_LINKS } from "../lib/policies.js";
 import {
@@ -975,23 +976,8 @@ export default function AdminLayout() {
                   // phone the menu hides the page, so re-tapping where you
                   // already are is a normal thing to do, and it read as dead.
                   onClick={() => setNavOpen(false)}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    padding: "9px 12px",
-                    margin: "2px 0",
-                    borderRadius: 8,
-                    borderLeft: active ? `3px solid ${BRIGHT}` : "3px solid transparent",
-                    fontSize: 14,
-                    fontWeight: active ? 600 : 500,
-                    color: active ? BRIGHT : (item.soon ? MUTED : INK),
-                    background: active ? "#fff" : "transparent",
-                    boxShadow: active ? "0 1px 3px rgba(28, 0, 79, 0.08)" : "none",
-                    textDecoration: "none",
-                    cursor: item.soon ? "default" : "pointer",
-                    pointerEvents: item.soon ? "none" : "auto",
-                  }}
+                  // The one menu-item look, shared with the partner portal.
+                  style={sideNavItemStyle(active, item.soon)}
                 >
                   <span>{label}</span>
                   {item.soon && (

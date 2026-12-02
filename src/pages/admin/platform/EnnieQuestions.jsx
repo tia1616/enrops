@@ -75,7 +75,7 @@ export default function EnnieQuestions() {
     (async () => {
       const { data, error } = await supabase
         .from("ennie_questions")
-        .select("id, organization_id, question, answer, answered, sources, rating, page_path, created_at")
+        .select("id, organization_id, audience, question, answer, answered, sources, rating, page_path, created_at")
         .order("created_at", { ascending: false })
         .limit(LIMIT);
       if (error) {
@@ -128,8 +128,8 @@ export default function EnnieQuestions() {
     <div style={{ maxWidth: 900 }}>
       <h1 style={{ color: PURPLE, margin: "0 0 4px", fontSize: 24 }}>Questions asked to Ennie</h1>
       <p style={{ color: MUTED, fontSize: 14, margin: "0 0 16px", maxWidth: 700 }}>
-        Every question a provider asked Ennie, newest first. "Couldn't answer" means the Help
-        guides had nothing on it, so it's a good candidate for a new guide.
+        Every question a provider or a partner asked Ennie, newest first. "Couldn't answer" means
+        the Help guides had nothing on it, so it's a good candidate for a new guide.
       </p>
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
@@ -163,7 +163,15 @@ export default function EnnieQuestions() {
             return (
               <div key={r.id} style={{ background: PANEL, border: `1px solid ${RULE}`, borderRadius: 8, padding: 14 }}>
                 <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8, fontSize: 12, color: MUTED, marginBottom: 6 }}>
-                  <span>{orgNames[r.organization_id] || "A business"}{r.page_path ? ` · asked on ${r.page_path}` : ""}</span>
+                  {/* A partner (a park, a school) asks about the partner portal and is
+                      answered from the partner guides; organization_id is the provider
+                      whose partner they are (20261202p). */}
+                  <span>
+                    {r.audience === "partner"
+                      ? `A partner of ${orgNames[r.organization_id] || "a business"}`
+                      : (orgNames[r.organization_id] || "A business")}
+                    {r.page_path ? ` · asked on ${r.page_path}` : ""}
+                  </span>
                   <span>{fmtWhen(r.created_at)}</span>
                 </div>
                 <div style={{ color: INK, fontSize: 15, fontWeight: 600, marginBottom: 6, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{r.question}</div>

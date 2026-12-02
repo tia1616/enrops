@@ -23,7 +23,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { listPartnerInstructors, listPartnerRequirements, logPartnerPortalEvent } from "../../lib/partnerPortal.js";
 import { listProviderDocuments, openDocumentInNewTab } from "../../lib/providerDocuments.js";
 import { providerSummary, requiredKeys } from "../../lib/partnerPortalLogic.js";
-import { PartnerShell, PartnerSignIn, NoAccess, useMemberships, todayIso, useRequirementsControl, settingsHref } from "./partnerShared.jsx";
+import { PartnerShell, PartnerSignIn, NoAccess, useMemberships, todayIso, useRequirementsControl, settingsHref, partnerNamesOf } from "./partnerShared.jsx";
 import { DocumentsTable, InstructorGrid, RecordSummary, RegistrationLine, RequirementsList } from "./ProviderRecord.jsx";
 import PartnerDecision from "./PartnerDecision.jsx";
 import EmailsSent from "./EmailsSent.jsx";
@@ -132,7 +132,8 @@ export default function PartnerProviderDetail() {
   }
 
   return (
-    <PartnerShell nav onSignOut={signOut} feedbackOrg={{ id: m.organization_id }}>
+    <PartnerShell onSignOut={signOut} feedbackOrg={{ id: m.organization_id }}
+      menu={{ partnerName: partnerNamesOf(memberships), email: user.email, ennieOrg: { id: m.organization_id } }}>
       <Link to="/partner" className="text-sm text-j2s-ink/60 hover:underline">← Home</Link>
       <div className="mt-2 text-sm font-semibold uppercase tracking-wide text-j2s-ink/50">{m.partner_name}</div>
       {/* Message button beside the name (20261130a): where a vendor profile puts "Send message". */}
