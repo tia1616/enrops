@@ -265,6 +265,25 @@ import { decisionRecordedLine, decisionProblem, localDateOf, DECISIONS } from '.
   const withPepper = instructorChecklist({ ...base, clearances: [pepper] }, 'J2S', '2026-11-03');
   ok('a training is its own line, never a background-check stand-in', withPepper[0].badge.label === 'Expired or Missing' && withPepper.some((l) => l.key === 'clearance:c9' && l.badge.label === 'Current'));
 
+  // A partner's own check (Host-run, 20261202r).
+  const { isMet, HOST_RUN, gridCellText } = await import('./partnerPortalLogic.js');
+  const host = { ...dcyf, id: 'h1', clearance_body: 'host_run', partner_id: 'p', host_name: 'Happy Valley Parks and Rec', status: 'current' };
+  eq('host-run label names the partner', clearanceLabel(host), 'Background check run by Happy Valley Parks and Rec');
+  eq('host-run fingerprinting label', clearanceLabel({ ...host, check_type: 'fingerprint_clearance' }), 'Fingerprint clearance run by Happy Valley Parks and Rec');
+  const withHost = instructorChecklist({ ...base, clearances: [host] }, 'J2S', '2026-11-03');
+  eq('an in-date host-run check stands in as Host-run', withHost[0].badge.label, 'Host-run');
+  ok('host-run provenance names the partner, not the provider', withHost[0].meta.includes('entered by Happy Valley Parks and Rec') && !withHost[0].meta.includes('J2S'));
+  eq('Host-run is the spec word exactly', HOST_RUN.label, 'Host-run');
+  ok('Host-run meets the item', isMet(HOST_RUN));
+  ok('In review does not meet the item', !isMet({ label: 'In review', tone: 'review' }));
+  eq('grid cell reads Host-run', gridCellText(HOST_RUN, '2027-09-01'), 'Host-run');
+  const expiredHost = instructorChecklist({ ...base, clearances: [{ ...host, status: 'expired' }] }, 'J2S', '2026-11-03');
+  eq('an expired host-run check is Expired or Missing, never Host-run', expiredHost[0].badge.label, 'Expired or Missing');
+  ok('an expired host-run check stays visible as its own line', expiredHost.some((l) => l.key === 'clearance:h1' && l.badge.label === 'Expired or Missing'));
+  const hs = providerSummary({ docs: [], instructors: [{ ...base, clearances: [host] }], partnerId: 'p', orgName: 'J2S', today: '2026-11-03', required: new Set(['background_check', 'training']) });
+  eq('a Host-run instructor counts as all met', `${hs.instructors.current} of ${hs.instructors.total}`, '1 of 1');
+  eq('the line carries the partner that may remove it', withHost[0].hostPartnerId ?? instructorChecklist({ ...base, background_check_status: 'current', clearances: [host] }, 'J2S', '2026-11-03').find((l) => l.key === 'clearance:h1').hostPartnerId, 'p');
+
   eq('registration label', registrationLabel({ registration_system: 'jackrabbit' }), 'Jackrabbit');
   eq('registration other uses the typed name', registrationLabel({ registration_system: 'other', registration_system_other: 'Sports Engine' }), 'Sports Engine');
   eq('registration unset', registrationLabel(null), null);

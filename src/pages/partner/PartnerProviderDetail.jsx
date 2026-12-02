@@ -20,7 +20,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { listPartnerInstructors, listPartnerRequirements, logPartnerPortalEvent } from "../../lib/partnerPortal.js";
+import { canAddHostChecks, listPartnerInstructors, listPartnerRequirements, logPartnerPortalEvent } from "../../lib/partnerPortal.js";
 import { listProviderDocuments, openDocumentInNewTab } from "../../lib/providerDocuments.js";
 import { providerSummary, requiredKeys } from "../../lib/partnerPortalLogic.js";
 import { PartnerShell, PartnerSignIn, NoAccess, useMemberships, todayIso, useRequirementsControl, settingsHref, partnerNamesOf } from "./partnerShared.jsx";
@@ -75,6 +75,24 @@ export default function PartnerProviderDetail() {
   const [decision, setDecision] = useState(null);
   // What this login may change (20261119p); the changing itself is in Settings.
   const reqControl = useRequirementsControl(m?.partner_id ?? null);
+  // A partner admin may enter checks it ran itself (Host-run, 20261202r).
+  const [canAddChecks, setCanAddChecks] = useState(false);
+  useEffect(() => {
+    setCanAddChecks(false);
+    if (!m) return;
+    let cancelled = false;
+    canAddHostChecks(m.partner_id).then((ok) => { if (!cancelled) setCanAddChecks(ok); });
+    return () => { cancelled = true; };
+  }, [m]);
+  // After a check is added or removed: re-read the instructors (and their checks).
+  async function reloadInstructors() {
+    if (!m) return;
+    try {
+      setInstructors(await listPartnerInstructors(m.partner_id));
+    } catch (err) {
+      setLoadError(`Couldn't load instructors: ${err?.message ?? "unknown error"}`);
+    }
+  }
 
   useEffect(() => {
     setDocs(null); setInstructors(null); setRequirements(undefined); setLoadError("");
@@ -200,7 +218,10 @@ export default function PartnerProviderDetail() {
             <RecordSection id="instructors">
               {/* Keyed on the partner: a picked cell must never carry over to
                   another provider's record. */}
-              <InstructorGrid key={m.partner_id} s={s} instructors={instructors} orgName={orgName} today={today} />
+              <InstructorGrid
+                key={m.partner_id} s={s} instructors={instructors} orgName={orgName} today={today}
+                hostChecks={canAddChecks ? { partnerId: m.partner_id, onChanged: reloadInstructors } : null}
+              />
             </RecordSection>
             <RecordSection id="decision">
               <PartnerDecision key={`decision:${m.partner_id}`} partnerId={m.partner_id} onLatest={setDecision} />

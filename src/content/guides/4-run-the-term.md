@@ -115,6 +115,7 @@ They also have **Help**, with short guides written for partners, and **Ask Ennie
 **Ennie's advice**
 - A document shared with every partner shows on each partner's page. Upload it once.
 - **What they require** is the list the partner set. **Decision** is whether they've accepted your record.
+- Some partners run their own background checks. When they enter one, the instructor's row reads **Host-run** on that partner's page, and the instructor's record shows "run by" that partner. Only that partner can remove it, and other partners don't see it.
 
 ## Message a school partner {#partner-message}
 

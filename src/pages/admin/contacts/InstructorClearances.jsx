@@ -103,16 +103,24 @@ export default function InstructorClearances({ instructorId }) {
   return (
     <div>
       {list.length === 0 && !form && <div style={{ color: MUTED, fontStyle: "italic" }}>none entered</div>}
-      {list.map((c) => (
-        <div key={c.id} style={{ marginBottom: 4 }}>
-          {clearanceLabel(c)}
-          <div style={{ color: MUTED, fontSize: 12 }}>
-            Completed {formatDate(c.completed_on)}{c.expires_on ? ` · Renews ${formatDate(c.expires_on)}` : " · No expiry"}
-            {c.scope ? ` · ${c.scope}` : ""}
-            {canManage && <> · <button type="button" style={linkBtn} onClick={() => remove(c)}>Remove</button></>}
+      {list.map((c) => {
+        // A check a partner ran itself (20261202r): theirs to remove, not ours,
+        // and only that partner sees it.
+        const hostRun = c.clearance_body === "host_run";
+        const row = hostRun ? { ...c, host_name: c.host?.partner_name } : c;
+        return (
+          <div key={c.id} style={{ marginBottom: 4 }}>
+            {clearanceLabel(row)}
+            <div style={{ color: MUTED, fontSize: 12 }}>
+              Completed {formatDate(c.completed_on)}{c.expires_on ? ` · Renews ${formatDate(c.expires_on)}` : " · No expiry"}
+              {c.scope ? ` · ${c.scope}` : ""}
+              {hostRun
+                ? ` · Entered by ${row.host_name || "the partner"}, shown only to them`
+                : canManage && <> · <button type="button" style={linkBtn} onClick={() => remove(c)}>Remove</button></>}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
 
       {form ? (
         <div style={{ display: "grid", gap: 6, marginTop: 6, padding: 10, border: `1px solid ${RULE}`, borderRadius: 8, background: "#fff" }}>
