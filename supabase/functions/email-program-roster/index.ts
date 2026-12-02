@@ -226,7 +226,8 @@ serve(async (req: Request) => {
       .from('registrations')
       .select(`
         id, status, payment_status, ach_payment_state, registered_at,
-        program_pair_id, program_pair:program_pairs ( am_program_id ),
+        student_id, program_pair_id,
+        program_pair:program_pairs ( am_program_id, pm_program_id, registrations ( student_id, program_id, status, payment_status, ach_payment_state, cancelled_at ) ),
         student:students ( id, first_name, last_name, grade, homeroom_teacher, dismissal_method, aftercare_provider )
       `)
       .eq('program_id', program.id)
@@ -601,9 +602,19 @@ async function buildRosterPdf(params: {
       // Stay All Day (20261202a): on the MORNING camp the child stays for the
       // afternoon one, and both halves are marked. Same words as the screens
       // (src/lib/stayAllDay.js stayAllDayRole).
-      const pair = (reg as { program_pair_id?: string | null; program_pair?: { am_program_id?: string } | null });
-      const isSad = !!pair.program_pair_id;
-      const sadAm = isSad && pair.program_pair?.am_program_id === program.id;
+      // Shown only while THIS child's registration in the OTHER camp is still
+      // live and on its roster - a cancelled, refunded or moved half must not
+      // leave "stays for the afternoon camp" on the morning sheet (twin of
+      // src/lib/stayAllDay.js stayAllDayRole / otherHalfLive).
+      type PairReg = { student_id: string; program_id: string; status: string | null; payment_status: string | null; ach_payment_state: string | null; cancelled_at: string | null };
+      const pair = (reg as { student_id?: string; program_pair_id?: string | null; program_pair?: { am_program_id?: string; pm_program_id?: string; registrations?: PairReg[] } | null });
+      const pp = pair.program_pair;
+      const inPair = !!pair.program_pair_id && !!pp && (program.id === pp.am_program_id || program.id === pp.pm_program_id);
+      const otherId = inPair ? (program.id === pp!.am_program_id ? pp!.pm_program_id : pp!.am_program_id) : null;
+      const isSad = inPair && (pp!.registrations ?? []).some((r) => r.student_id === pair.student_id && r.program_id === otherId
+        && !r.cancelled_at && r.status !== 'cancelled' && r.status !== 'waitlist'
+        && (r.payment_status === 'paid' || r.status === 'confirmed' || r.ach_payment_state === 'processing'));
+      const sadAm = isSad && pp!.am_program_id === program.id;
       const values: Record<string, string> = {
         name: isSad ? `${name} (Stay All Day)` : name,
         grade, homeroom,

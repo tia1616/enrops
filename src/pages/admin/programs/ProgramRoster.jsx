@@ -16,7 +16,7 @@ import { Link, useParams, useOutletContext, useSearchParams } from "react-router
 import { safeReturnPath } from "../../../lib/returnPath.js";
 import { supabase } from "../../../lib/supabase.js";
 import { dismissalSummary } from "../../../lib/dismissal.js";
-import { ROSTER_PAIR_COLS, stayAllDayRole } from "../../../lib/stayAllDay.js";
+import { ROSTER_PAIR_COLS, stayAllDayRole, markLiveHalves } from "../../../lib/stayAllDay.js";
 import { roomDisplay } from "../../../lib/roomLabel.js";
 import { sortRosterRows, isOnRoster } from "../../../lib/rosterOrder.js";
 import { formatDayLabel } from "../../../lib/programSchedule.js";
@@ -182,9 +182,12 @@ export default function ProgramRoster() {
           for (const c of contacts ?? []) (contactMap[c.student_id] ||= []).push(c);
         }
 
+        // Stay All Day: which halves still have a live other half.
+        const markedRows = await markLiveHalves(supabase, regRows ?? []);
+
         if (mounted) {
           setProgram(prog);
-          setRows(regRows ?? []);
+          setRows(markedRows);
 
           // Waiting families, in line order. Only the light fields exist for these:
           // a waitlist join collects child name + grade and parent contact, and NOT

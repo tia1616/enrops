@@ -43,7 +43,7 @@ import { earlyReleaseLine, formatTimeText } from "../../lib/timeText.js";
 import { linkifyText } from "../../lib/linkifyText.jsx";
 import { WAITLIST_STATUS } from "../../lib/waitlistState.js";
 import PwaInstallButton from "../../components/pwa/PwaInstallButton.jsx";
-import { ROSTER_PAIR_COLS, stayAllDayRole } from "../../lib/stayAllDay.js";
+import { ROSTER_PAIR_COLS, stayAllDayRole, markLiveHalves } from "../../lib/stayAllDay.js";
 import {
   readAuthRedirectError,
   clearAuthRedirectError,
@@ -4349,7 +4349,10 @@ function RosterSection({ campSessionId, programId, enrollment, startsOn, noun = 
         // its Deno twin, which email-program-roster imports). Deliberately AFTER
         // the cancelled/waitlist filters in the query rather than folded into
         // them: those say the row is dead, this says the child has no place.
-        const withPlace = (data ?? []).filter(isOnRoster);
+        // Stay All Day: which halves still have a live other half (a database
+        // function, since this instructor can't read the other camp's rows).
+        const withPlace = (await markLiveHalves(supabase, data ?? [])).filter(isOnRoster);
+        if (cancelled) return;
         // How many live rows the query returned before the payment filter, so
         // the empty state can tell "nobody has registered" apart from "everyone
         // who registered abandoned checkout". Never rendered as a roster - the

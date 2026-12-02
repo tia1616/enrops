@@ -290,7 +290,10 @@ export function ageFitProblem(program, birthdate, providerName, today = new Date
   if (!program || typeof birthdate !== 'string' || birthdate.trim() === '') return null;
   if (audienceMode(program, { defaultMode: null }) !== 'ages') return null;
   if (rangeBackwards(program.age_min, program.age_max)) return null;
-  const age = ageOnDate(birthdate, program.first_session_date || today.toISOString().slice(0, 10));
+  // The LOCAL date when the class has no start date (the server uses the
+  // business's local date; UTC would be tomorrow every evening in Oregon).
+  const localToday = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const age = ageOnDate(birthdate, program.first_session_date || localToday);
   if (age == null) return null;
   const lo = isUnset(program.age_min) ? null : Number(program.age_min);
   const hi = isUnset(program.age_max) ? null : Number(program.age_max);

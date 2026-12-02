@@ -51,6 +51,18 @@ begin
   select * into a from programs where id = p_am;
   select * into b from programs where id = p_pm;
   if a.id is null or b.id is null then return 'One of those camps no longer exists.'; end if;
+  -- Answers describe a business's camps (site, dates, times, drafts), so only
+  -- that business's editors - or checkout and the trigger running as the
+  -- service role - may ask. Any signed-in parent could otherwise probe any
+  -- two program ids across tenants.
+  -- session_user, not current_user: inside SECURITY DEFINER current_user is
+  -- always the owner. A direct database session (a migration, an operator's
+  -- SQL) is 'postgres'; API callers arrive as 'authenticator'.
+  if session_user <> 'postgres'
+     and coalesce(auth.role(), '') <> 'service_role'
+     and not (can_edit_org(a.organization_id) or is_platform_admin()) then
+    return 'You can''t pair these camps.';
+  end if;
   if a.organization_id is distinct from b.organization_id then return 'Both camps must belong to the same business.'; end if;
   if coalesce(cardinality(a.class_days), 0) = 0 or coalesce(cardinality(b.class_days), 0) = 0 then
     return 'Both have to be camps (they run on consecutive days).';
@@ -172,3 +184,51 @@ create index if not exists registrations_program_pair_idx
 alter table public.registrations drop constraint if exists registrations_discount_type_check;
 alter table public.registrations add constraint registrations_discount_type_check
   check (discount_type = any (array['sibling', 'legacy', 'vip_returning', 'vip_new', 'promo', 'stay_all_day', null]::text[]));
+
+-- ---------------------------------------------------------------------------
+-- 4. "Is this child's OTHER half still live?" for rosters.
+-- ---------------------------------------------------------------------------
+-- A roster says "stays for the afternoon camp" (morning) or "comes from the
+-- morning camp" (afternoon) only while the child's registration in the OTHER
+-- camp is still on that camp's roster: a cancelled, refunded or moved half must
+-- not hold a child at noon for a camp they're no longer in.
+--
+-- SECURITY DEFINER because an instructor can read only their own camp's
+-- registrations (instructors_read_program_rosters), so the morning instructor -
+-- the one who needs the answer most - cannot see the afternoon half. It answers
+-- ONLY for registrations the caller could already read under those same policies
+-- (org member / platform admin / assigned instructor / today's sub), and only a
+-- yes: it returns the ids whose other half is live, nothing about that half.
+-- The live test is the roster rule itself, private.registration_on_roster.
+create or replace function public.stay_all_day_live_halves(p_registration_ids uuid[])
+returns setof uuid
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select r.id
+    from registrations r
+    join program_pairs pp on pp.id = r.program_pair_id
+   where r.id = any(p_registration_ids)
+     and r.program_id in (pp.am_program_id, pp.pm_program_id)
+     and (
+       is_org_member(r.organization_id) or is_platform_admin()
+       or exists (select 1 from program_assignments pa
+                   where pa.program_id = r.program_id
+                     and pa.instructor_id = private.current_instructor_id()
+                     and pa.status = 'confirmed')
+       or r.program_id in (select sub_roster_program_ids())
+     )
+     and exists (
+       select 1 from registrations o
+        where o.program_pair_id = r.program_pair_id
+          and o.student_id = r.student_id
+          and o.program_id = case when r.program_id = pp.am_program_id then pp.pm_program_id else pp.am_program_id end
+          and coalesce(o.status, '') not in ('cancelled', 'waitlist')
+          and private.registration_on_roster(o)
+     );
+$$;
+
+revoke all on function public.stay_all_day_live_halves(uuid[]) from public, anon;
+grant execute on function public.stay_all_day_live_halves(uuid[]) to authenticated, service_role;

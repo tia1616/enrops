@@ -1,7 +1,7 @@
 // Pins src/lib/stayAllDay.js: which pair a camp is in, when the offer is
 // withheld (a camp full or not on sale), the "both camps" age label, and what
 // rosters say for each half of a Stay All Day booking.
-import { pairForProgram, stayAllDayItem, bothFitLabel, stayAllDayRole } from './stayAllDay.js';
+import { pairForProgram, stayAllDayItem, bothFitLabel, stayAllDayRole, markLiveHalves } from './stayAllDay.js';
 
 let failed = 0;
 function check(name, actual, expected) {
@@ -26,9 +26,13 @@ check('no offer when a camp is full', stayAllDayItem(pairs[0], [am, pm], { isFul
 
 check('ages: the overlap of both camps', bothFitLabel(am, pm), 'Ages 7–10');
 
-const reg = (programId) => ({
+// A roster row as markLiveHalves leaves it: stay_all_day_live says whether the
+// OTHER half is live (the database function decides; covered in SQL).
+const reg = (programId, { live = true } = {}) => ({
+  id: `reg-${programId}`,
   program_id: programId,
   program_pair_id: 'pair',
+  stay_all_day_live: live,
   program_pair: { am_program_id: 'am', pm_program_id: 'pm', am: { curriculum: 'Robotics' }, pm: { curriculum: 'Game Makers' } },
 });
 check('morning roster: stays for the afternoon', stayAllDayRole(reg('am'))?.dismissal, 'Stays for the afternoon camp (Game Makers)');
@@ -36,6 +40,22 @@ check('morning roster: handoff name', stayAllDayRole(reg('am'))?.handoffName, 'S
 check('afternoon roster: arrives from the morning', stayAllDayRole(reg('pm'))?.arrival, 'Comes from the morning camp (Robotics)');
 check('afternoon roster: goes home as usual', stayAllDayRole(reg('pm'))?.dismissal, null);
 check('ordinary registration: nothing', stayAllDayRole({ program_id: 'am', program_pair_id: null }), null);
+// THE OTHER HALF MUST STILL BE THERE (safety: never hold a child at noon for a
+// camp they're no longer in).
+check('other half not live: morning shows normal dismissal', stayAllDayRole(reg('am', { live: false })), null);
+check('other half not live: afternoon shows nothing', stayAllDayRole(reg('pm', { live: false })), null);
+check('never asked (no stay_all_day_live): falls back safely', stayAllDayRole({ ...reg('am'), stay_all_day_live: undefined }), null);
+check('half moved to a camp outside the pair: nothing', stayAllDayRole({ ...reg('am'), program_id: 'elsewhere' }), null);
+
+// markLiveHalves: asks once, marks only paired rows, and an error marks nothing.
+const fake = (resp) => ({ rpc: async (name, args) => { fake.calls.push([name, args]); return resp; } });
+fake.calls = [];
+const rows = [{ id: 'a', program_pair_id: 'pair' }, { id: 'b', program_pair_id: 'pair' }, { id: 'c', program_pair_id: null }];
+const marked = await markLiveHalves(fake({ data: ['a'], error: null }), rows);
+check('marks the live half', marked.map((r) => r.stay_all_day_live), [true, false, undefined]);
+check('asks only about paired rows', fake.calls[0][1].p_registration_ids, ['a', 'b']);
+const failed2 = await markLiveHalves(fake({ data: null, error: { message: 'x' } }), rows);
+check('an error marks nothing (safe side)', failed2.map((r) => r.stay_all_day_live), [undefined, undefined, undefined]);
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }
 console.log('\nall passed');

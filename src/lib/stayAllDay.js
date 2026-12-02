@@ -7,6 +7,7 @@
 
 import { stayAllDayPriceNow } from './pricing.js';
 import { audienceLabel } from './grades.js';
+import { fullFlagMap } from './waitlistState.js';
 
 // Every pair of this business, with its price steps. Readable signed-out
 // (program_pairs + the schedules pairs use are public, 20261202a).
@@ -25,6 +26,16 @@ export async function loadStayAllDayPairs(supabase, orgId) {
       steps: Array.isArray(p.price_schedules?.steps) ? p.price_schedules.steps : [],
     }))
     .filter((p) => p.steps.length > 0);
+}
+
+// Which paired camps are full, the same lookup the catalog uses
+// (program_full_flags). { programId: true } for full ones; {} on any failure,
+// which reads as "not full" - the server's capacity check is the gate.
+export async function loadPairFullFlags(supabase, orgId, pairs) {
+  const ids = [...new Set((pairs || []).flatMap((p) => [p.am_program_id, p.pm_program_id]))];
+  if (!orgId || ids.length === 0) return {};
+  const { data, error } = await supabase.rpc('program_full_flags', { p_org_id: orgId, p_program_ids: ids });
+  return error ? {} : fullFlagMap(data);
 }
 
 // The pair a camp belongs to, or null.
@@ -71,13 +82,36 @@ export function stayAllDayOffer(item, timeZone = 'UTC') {
 // arrive from the morning camp. TWIN: supabase/functions/email-program-roster
 // (the PDF).
 // ---------------------------------------------------------------------------
+//
+// THE OTHER HALF MUST STILL BE THERE. A family can cancel or be refunded for one
+// half, or an operator can move it. Saying "stays for the afternoon camp" about
+// a child no longer in it would hold a child who should go home at noon, or
+// log a handoff to a camp they aren't in. So after loading, each roster asks
+// markLiveHalves, which sets `stay_all_day_live` on rows whose OTHER half is
+// live and on its roster (stay_all_day_live_halves, 20261202a - a database
+// function, because an instructor can't read the other camp's registrations).
+// No answer (an error, an older database) = not shown, and the roster falls
+// back to the child's own dismissal answer: the safe side.
 export const ROSTER_PAIR_COLS =
   'program_id, program_pair_id, program_pair:program_pairs ( am_program_id, pm_program_id, am:programs!program_pairs_am_program_id_fkey ( curriculum ), pm:programs!program_pairs_pm_program_id_fkey ( curriculum ) )';
+
+export async function markLiveHalves(supabase, rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const ids = list.filter((r) => r?.program_pair_id && r?.id).map((r) => r.id);
+  if (ids.length === 0) return list;
+  const { data, error } = await supabase.rpc('stay_all_day_live_halves', { p_registration_ids: ids });
+  if (error) return list;
+  const live = new Set((data || []).map((d) => (typeof d === 'string' ? d : d?.stay_all_day_live_halves)));
+  return list.map((r) => (r?.program_pair_id ? { ...r, stay_all_day_live: live.has(r.id) } : r));
+}
 
 export function stayAllDayRole(registration) {
   const pair = registration?.program_pair;
   if (!registration?.program_pair_id || !pair) return null;
+  if (registration.stay_all_day_live !== true) return null;
   const pid = registration.program_id;
+  // Moved to a camp outside the pair: it is no longer half of anything.
+  if (pid !== pair.am_program_id && pid !== pair.pm_program_id) return null;
   if (pid && pid === pair.am_program_id) {
     const pm = pair.pm?.curriculum || 'the afternoon camp';
     return {
@@ -92,7 +126,7 @@ export function stayAllDayRole(registration) {
     const am = pair.am?.curriculum || 'the morning camp';
     return { half: 'pm', badge: 'Stay All Day', dismissal: null, handoffName: null, arrival: `Comes from the morning camp (${am})` };
   }
-  return { half: null, badge: 'Stay All Day', dismissal: null, handoffName: null, arrival: null };
+  return null;
 }
 
 // "Ages 7 to 10": the overlap of the two camps' ranges, in the catalog's own

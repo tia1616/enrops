@@ -985,15 +985,19 @@ function StayAllDayPairs({ org, programs, narrow, onSaved }) {
     : [];
 
   // Ask the database whether the two camps make a pair, as soon as both are set.
+  // `checking` keeps Save off until the answer for THESE two camps is in.
+  const [checking, setChecking] = useState(false);
   useEffect(() => {
     let cancelled = false;
     setProblem("");
-    if (!adding?.am || !adding?.pm) return undefined;
+    if (!adding?.am || !adding?.pm) { setChecking(false); return undefined; }
+    setChecking(true);
     (async () => {
       const { data, error } = await supabase.rpc("program_pair_problem", { p_am: adding.am, p_pm: adding.pm });
       if (cancelled) return;
       if (error) setProblem("Couldn't check these two camps. Try again.");
       else setProblem(data || "");
+      setChecking(false);
     })();
     return () => { cancelled = true; };
   }, [adding?.am, adding?.pm]);
@@ -1079,7 +1083,7 @@ function StayAllDayPairs({ org, programs, narrow, onSaved }) {
           </label>
           {problem && <div style={{ color: "#991b1b", fontSize: 13 }}>{problem}</div>}
           <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" onClick={save} disabled={saving || !!problem} style={primaryBtn(saving || !!problem)}>{saving ? "Saving…" : "Save pair"}</button>
+            <button type="button" onClick={save} disabled={saving || checking || !!problem} style={primaryBtn(saving || checking || !!problem)}>{saving ? "Saving…" : checking ? "Checking…" : "Save pair"}</button>
             <button type="button" onClick={() => setAdding(null)} disabled={saving} style={ghostBtn}>Cancel</button>
           </div>
         </div>

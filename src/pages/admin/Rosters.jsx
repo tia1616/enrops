@@ -51,7 +51,7 @@ import MoveRegistrationDrawer from "../../components/MoveRegistrationDrawer";
 import { rosterClassLabel } from "../../lib/rosterActions";
 import Chevron from "../../components/Chevron.jsx";
 import { formatDayLabel } from "../../lib/programSchedule.js";
-import { ROSTER_PAIR_COLS, stayAllDayRole } from "../../lib/stayAllDay.js";
+import { ROSTER_PAIR_COLS, stayAllDayRole, markLiveHalves } from "../../lib/stayAllDay.js";
 import {
   FIELD_DEFS,
   autoMap,
@@ -537,13 +537,16 @@ function RosterEditor({ target, orgId, onChanged, refreshToken, excludeCancelled
     // loader feeds the roster list and the roster email, and neither should reach a
     // family who does not have a place yet.
     q = q.neq("status", WAITLIST_STATUS);
-    const { data, error } = await q.order("registered_at", { ascending: true });
+    const { data: rawData, error } = await q.order("registered_at", { ascending: true });
     if (error) {
       console.error("[RosterEditor] load failed", error);
       setErr("Couldn't load the roster. Refresh.");
       setCampers([]);
       return;
     }
+    // Stay All Day: mark which halves still have a live other half, so the
+    // row says "stays for the afternoon camp" only when that is true.
+    const data = await markLiveHalves(supabase, rawData);
     // A CHILD WHOSE CHECKOUT NEVER COMPLETED IS NOT ON THE ROSTER. Until
     // 2026-09-09 this list applied no payment test at all, so an abandoned
     // Stripe session rendered as an ordinary roster row - same weight, same
