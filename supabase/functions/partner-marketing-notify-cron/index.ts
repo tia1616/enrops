@@ -8,7 +8,10 @@
 //            provider adds or replaces a file. A site-limited login hears only
 //            about its own sites' classes.
 //   document -> the provider's owners and admins, when a partner adds a
-//            document to the provider's record (20261202s).
+//            document to the provider's record (20261202s); it says when the
+//            partner asked for a signature (20261203a).
+//   signed -> the partner login who asked, when the provider signs a
+//            document it sent (20261203a).
 //
 // What is due, and who may be told, is decided in the database
 // (partner_marketing_notices_due). A burst is ONE email: a provider+partner
@@ -34,7 +37,7 @@ import { loadOrgBrand, formatFromAddress } from "../_shared/orgBrand.ts";
 import { deliver } from "../_shared/claimThenSend.ts";
 import { isEmailAllowed } from "../_shared/emailGuard.ts";
 import { fetchWithRateLimitRetry, SINGLE_EMAIL_RETRY } from "../_shared/resendRateLimit.ts";
-import { renderAsk, renderMedia, renderDocument, groupKey, type NoticeRow } from "./noticeEmail.ts";
+import { renderAsk, renderMedia, renderDocument, renderSigned, groupKey, type NoticeRow } from "./noticeEmail.ts";
 import { renderWrapup, renderWrapupCopy, type WrapupRow } from "./wrapupEmail.ts";
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY")!;
@@ -89,7 +92,7 @@ serve(async (req) => {
 
   if (testTo) {
     // A test sends one sample, built from the first group that has someone to tell.
-    // Optional { kind } picks which kind of email to sample ("ask" | "media" | "document").
+    // Optional { kind } picks which kind of email to sample ("ask" | "media" | "document" | "signed").
     const testKind = typeof body?.kind === "string" ? body.kind : null;
     const first = [...groups.values()].find((rows) => (!testKind || rows[0].kind === testKind) && rows.some((r) => r.to_emails?.length));
     if (first) {
@@ -285,18 +288,19 @@ async function sendRaw(brand: Brand, to: string, subject: string, html: string, 
 /** Claim one group's rows, email each recipient the lines that are theirs, confirm or release. */
 async function sendGroup(supabase: SupabaseClient, brand: Brand, rows: NoticeRow[]) {
   const kind = rows[0].kind;
-  // media: the provider's own reply address. ask (20261130a) and document
-  // (20261202s): the person at the partner who did it, so the provider's reply
-  // reaches them, not the enrops inbox; null (no login found) falls back to
-  // the enrops inbox as before.
-  const replyTo = kind === "media"
+  // media and signed (to the partner): the provider's own reply address. ask
+  // (20261130a) and document (20261202s): the person at the partner who did
+  // it, so the provider's reply reaches them, not the enrops inbox; null (no
+  // login found) falls back to the enrops inbox as before.
+  const replyTo = kind === "media" || kind === "signed"
     ? (await loadOrgBrand(supabase, rows[0].organization_id)).tenant_reply_to
     : (rows.find((r) => r.asker_email)?.asker_email ?? null);
   // Media ids go in chunks: PostgREST's .in() fails past ~100 long keys
   // (reference_postgrest_in_url_ceiling), which would fail a big group forever.
-  // media and document claim by row id (media_id), each in its own table and column.
+  // media, document and signed claim by row id (media_id), each in its own table and column.
   const byId = kind === "media" ? { table: "class_media", col: "partner_notified_at" }
     : kind === "document" ? { table: "provider_documents", col: "provider_notified_at" }
+    : kind === "signed" ? { table: "provider_document_signatures", col: "partner_notified_at" }
     : null;
   const claim = async (all: NoticeRow[]): Promise<NoticeRow[]> => {
     const now = new Date().toISOString();
@@ -386,8 +390,10 @@ async function send(brand: Brand, rows: NoticeRow[], to: string, replyTo: string
   const kind = rows[0].kind;
   const { subject, html, text } = kind === "ask" ? renderAsk(brand, rows, PUBLIC_SITE_URL)
     : kind === "document" ? renderDocument(brand, rows, PUBLIC_SITE_URL)
+    : kind === "signed" ? renderSigned(brand, rows, PUBLIC_SITE_URL)
     : renderMedia(brand, rows, PUBLIC_SITE_URL);
-  const tag = kind === "ask" ? "partner_marketing_ask" : kind === "document" ? "partner_document_added" : "partner_marketing_media";
+  const tag = kind === "ask" ? "partner_marketing_ask" : kind === "document" ? "partner_document_added"
+    : kind === "signed" ? "partner_document_signed" : "partner_marketing_media";
   try {
     const { res: resp } = await fetchWithRateLimitRetry(() => fetch("https://api.resend.com/emails", {
       method: "POST",

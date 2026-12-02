@@ -1,6 +1,6 @@
 // Pure wording for partner portal access, testable without Supabase.
 
-import { formatDate, EXPIRY_STATUS, EXPIRED_OR_MISSING } from "./providerDocumentLogic.js";
+import { formatDate, EXPIRY_STATUS, EXPIRED_OR_MISSING, signaturePending } from "./providerDocumentLogic.js";
 
 function dateOnly(ts) {
   return ts ? String(ts).slice(0, 10) : null;
@@ -67,6 +67,17 @@ export const CHECK_STATUS = {
 };
 
 const CURRENT = EXPIRY_STATUS.current;
+
+// A document the partner sent for signature that isn't signed yet (20261203a).
+// Not met: an unsigned agreement isn't an agreement on file. Violet like "In
+// review": waiting on someone, not a gap.
+export const AWAITING_SIGNATURE = { label: "Needs signature", tone: "review" };
+
+/** The chip a provider document shows, and counts by. */
+export function documentBadge(d) {
+  if (signaturePending(d)) return AWAITING_SIGNATURE;
+  return EXPIRY_STATUS[d?.expiry_status] ?? CHECK_STATUS.in_review;
+}
 
 /** The line under every chip (spec v3: every chip carries "as of" and its source). */
 function provenance(asOf, source) {
@@ -380,7 +391,7 @@ function docsFor(docs, partnerId, type) {
  */
 export function providerSummary({ docs, instructors, partnerId, orgName, today, required }) {
   const need = required instanceof Set ? required : requiredKeys(null);
-  const chipOf = (d) => EXPIRY_STATUS[d.expiry_status] ?? CHECK_STATUS.in_review;
+  const chipOf = documentBadge;
   // Every insurance certificate must be current (a lapsed umbrella is a gap
   // even when the general liability is fine), so insurance takes the WORST.
   // One valid agreement or license is enough, so those take the BEST.

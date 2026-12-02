@@ -131,6 +131,10 @@ const DOCUMENT_FIELDS = new Set([
   // 20261202s: when the provider was emailed about a document THIS partner
   // added; NULL on every other document. Nothing about the provider or others.
   'provider_notified_at',
+  // 20261203a: this partner asked the provider to sign a document IT added
+  // (_by = its own login), and who at the provider signed it, when. NULL on
+  // every other document.
+  'signature_requested_at', 'signature_requested_by', 'signed_at', 'signed_by_name',
 ]);
 const MEMBERSHIP_FIELDS = new Set(['partner_id', 'partner_name', 'organization_id', 'organization_name', 'organization_slug']);
 // 20261119a. A roster carries only what the emailed roster PDF prints: never a
@@ -401,6 +405,13 @@ for (const h of hosts) {
     ok(`${who} ${rel} CONTROL: sees every document meant for it`, expected.every((e) => list.some((d) => d.id === e.id)),
       `${list.length} of ${expected.length}`);
     scanFields(`${who} ${rel}`, list, DOCUMENT_FIELDS);
+  }
+  // 20261203a: signatures follow the document. Only those on documents it sees.
+  {
+    const visible = new Set(allDocs.filter((d) => h.orgs.has(d.organization_id) && (!d.partner_id || h.partners.has(d.partner_id))).map((d) => d.id));
+    const sigs = await call(`/rest/v1/provider_document_signatures?select=document_id,partner_id`, { token: h.token });
+    const strays = rows(sigs).filter((x) => !visible.has(x.document_id) || !h.partners.has(x.partner_id));
+    ok(`${who} provider_document_signatures: only its own documents' signatures`, sigs.status === 200 && strays.length === 0, `status ${sigs.status}, ${strays.length} foreign`);
   }
 
   // Files: try to open EVERY stored document. Only its own may sign.

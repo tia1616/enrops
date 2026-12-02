@@ -14,9 +14,10 @@
 //   instructor  { instructorId, upload? }   open that instructor's record
 //                                           (upload: "background-check" opens the upload)
 //   share       { instructorId }     the instructor must agree in their portal
+//   sign        { doc }              the partner sent it for signature (20261203a)
 
 import { instructorChecklist } from "./partnerPortalLogic.js";
-import { formatDate, EXPIRY_STATUS } from "./providerDocumentLogic.js";
+import { formatDate, EXPIRY_STATUS, signaturePending } from "./providerDocumentLogic.js";
 import { dayLabel } from "./partnerMarketingLogic.js";
 
 const bad = (b) => b?.tone === "bad";
@@ -59,6 +60,18 @@ export function partnerTodo({ s, instructors, orgName, today, mediaGaps = [], pa
       text: `${partnerName} asks for ${g.item.lower} on each class${lead}. ${g.count} ${g.count === 1 ? "class still needs one" : "classes still need one"}${when ? `: ${when}` : ""}.`,
       // "marketing" opens Classes at the flyer asks (an alias, 2026-11-25).
       action: { type: "tab", tab: "marketing", label: "Go to the flyer asks" },
+    });
+  }
+
+  // Sent for signature (20261203a). Red when it is a required document (it
+  // doesn't count until signed), amber otherwise.
+  const required = new Set((s.business || []).flatMap((b) => (b.docs || []).map((d) => d.id)));
+  for (const d of [...(s.business || []).flatMap((b) => b.docs || []), ...(s.alsoOnFile || [])]) {
+    if (!signaturePending(d)) continue;
+    items.push({
+      key: `sign:${d.id}`, tone: required.has(d.id) ? "bad" : "warn",
+      text: `${partnerName} sent "${d.title || "a document"}" for you to sign.`,
+      action: { type: "sign", doc: d },
     });
   }
 

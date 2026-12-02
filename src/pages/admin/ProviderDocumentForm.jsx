@@ -19,7 +19,9 @@
 import { useRef, useState } from "react";
 import {
   DOC_TYPES, docTypeLabel, blankDraft, draftFromRow, draftProblem, fileProblem, formatDate, titleFromFilename,
+  storedExtension, isPdfPath, signaturePending,
 } from "../../lib/providerDocumentLogic.js";
+import { localDateOf as localDay } from "../../lib/partnerPortalLogic.js";
 
 // What a good name looks like, per kind.
 const NAME_PLACEHOLDER = {
@@ -70,6 +72,8 @@ export default function ProviderDocumentForm({ partner, editing, kind, onCancel,
   const [error, setError] = useState("");
 
   const isInsurance = draft.doc_type === "insurance";
+  // A PDF can be sent for signature: the file chosen now, else the one on file.
+  const canSign = file ? storedExtension(file) === "pdf" : !!editing && isPdfPath(editing.storage_path);
   const problem = draftProblem(draft, { hasFile: !!file || !!editing });
   // A renewal nearly always has a new expiry date; say so rather than save the old one silently.
   const staleExpiry = !!(editing && file && editing.expires_on && draft.expires_on === editing.expires_on);
@@ -117,7 +121,8 @@ export default function ProviderDocumentForm({ partner, editing, kind, onCancel,
     if (problem || busy) return;
     setBusy("save"); setError("");
     try {
-      await onSave(draft, file);
+      // A request ticked for a PDF, then a JPG chosen instead: no request.
+      await onSave(canSign ? draft : { ...draft, needs_signature: false }, file);
     } catch (err) {
       setError(err?.message ? `Couldn't save: ${err.message}` : "Couldn't save the document. Please try again.");
       setBusy("");
@@ -195,7 +200,34 @@ export default function ProviderDocumentForm({ partner, editing, kind, onCancel,
               : `On file now: ${editing.original_filename || "a file"}. Only choose one to replace it, for example when it's renewed.`)
           : "PDF, JPG or PNG, up to 10 MB."}
       </div>
+      {/* The partner asked the provider to sign this (20261203a). A new version
+          from the provider ends that request (the guard trigger), so say so. */}
+      {!asPartner && editing && signaturePending(editing) && (
+        <div style={{ ...hint, color: "#92400e" }}>
+          {partner.partner_name} asked you to sign this. To sign it, close this and tap Sign. Uploading a new version here ends their request, and they aren't told it was signed.
+        </div>
+      )}
       {fileError && <div style={{ ...hint, color: "#991b1b" }}>{fileError}</div>}
+
+      {/* Sent for signature (20261203a): the partner's own PDF only. The
+          provider signs it in enrops; a signature page is added. */}
+      {asPartner && (canSign ? (
+        <>
+          <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 14, fontSize: 13, color: INK, cursor: "pointer", lineHeight: 1.45 }}>
+            <input type="checkbox" checked={!!draft.needs_signature} onChange={(e) => set("needs_signature", e.target.checked)} style={{ marginTop: 2 }} />
+            <span>Ask {provider} to sign it</span>
+          </label>
+          <div style={hint}>
+            {editing?.signed_at && !file
+              ? `Signed by ${editing.signed_by_name} on ${formatDate(localDay(editing.signed_at))}.`
+              : draft.needs_signature
+                ? `${provider} signs it in enrops and you get an email. The signed copy, with a signature page added, replaces this file; this one stays under Earlier versions.`
+                : `${provider} signs it in enrops, with a signature page added to the PDF.`}
+          </div>
+        </>
+      ) : (file || editing) && (
+        <div style={hint}>Only a PDF can be sent for signature.</div>
+      ))}
 
       <label style={{ ...lbl, marginTop: 16 }}>Expires</label>
       <input type="date" value={draft.no_expiry ? "" : draft.expires_on} disabled={draft.no_expiry} onChange={(e) => set("expires_on", e.target.value)} style={{ ...input, opacity: draft.no_expiry ? 0.5 : 1 }} />

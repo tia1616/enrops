@@ -107,6 +107,7 @@ export function blankDraft(type = "insurance") {
     effective_on: "",
     expires_on: "",
     no_expiry: false,
+    needs_signature: false,
   };
 }
 
@@ -125,7 +126,19 @@ export function draftFromRow(row) {
     effective_on: row.effective_on ?? "",
     expires_on: row.expires_on ?? "",
     no_expiry: row.doc_type !== "insurance" && !row.expires_on,
+    // A partner's own upload only (20261203a). Not a column: the partner RPCs take it.
+    needs_signature: !!row.signature_requested_at,
   };
+}
+
+/** The partner asked for a signature and the current file isn't signed yet (20261203a). */
+export function signaturePending(doc) {
+  return !!(doc?.signature_requested_at && !doc?.signed_at);
+}
+
+/** A file the provider can sign in enrops: a PDF (the signature page is added to it). */
+export function isPdfPath(path) {
+  return /\.pdf$/i.test(path || "");
 }
 
 /**

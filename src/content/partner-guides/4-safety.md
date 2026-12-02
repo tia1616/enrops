@@ -46,6 +46,18 @@ Send a provider your agreement, a scope of work or a form to fill in, without em
 - Tap **Manage** on one you added to rename it, upload a new version or remove it. The provider can change or remove it too.
 - Only an admin who sees all your sites can add documents. Others can view them.
 
+## Ask a provider to sign {#p-sign}
+Need the provider's signature on an agreement? Send it through enrops instead of printing, scanning or a separate e-sign service.
+
+1. Add the document as above, as a PDF.
+2. Tick **Ask** (the provider) **to sign it**, then tap **Add document**.
+
+- The row shows **Waiting for** the provider **to sign** until they do. An agreement doesn't count toward your requirement until it's signed.
+- The provider gets an email asking them to sign. They read it, type their name and tick one box.
+- You get an email when it's signed. The signed copy replaces your file: the same PDF with a signature page at the end showing who signed, when, from where and what they agreed to.
+- The file you sent stays under **Earlier versions**.
+- Upload a new version and it needs signing again.
+
 ## Record your decision {#p-decision}
 At the bottom of a provider's record, **Your decision** is where you say whether you accept their record.
 

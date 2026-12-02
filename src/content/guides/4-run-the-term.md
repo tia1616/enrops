@@ -116,6 +116,7 @@ They also have **Help**, with short guides written for partners, and **Ask Ennie
 - A document shared with every partner shows on each partner's page. Upload it once.
 - **What they require** is the list the partner set. **Decision** is whether they've accepted your record.
 - A partner can add a document to your record itself, such as their agreement, a scope of work or a form to fill in. You and your other admins get an email when they do (reply to it to answer them). It shows under **Documents** marked **From** and the partner's name, counts toward what they require, and gets the usual expiry reminders. You can **Manage** it like your own.
+- When a partner asks you to sign one, it shows **Needs your signature** and is on your to-do list. Tap **Sign** (or **Review and sign**), open the document, type your full name and tick the box. An owner or admin signs. enrops adds a signature page to the end of the PDF, the signed copy replaces theirs for both of you, and the partner gets an email. The file they sent stays under **Earlier versions**. An agreement waiting for your signature doesn't count toward what they require until you sign it.
 
 ## Message a school partner {#partner-message}
 

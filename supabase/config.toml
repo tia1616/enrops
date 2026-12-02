@@ -57,6 +57,11 @@ verify_jwt = true
 [functions.submit-training]
 verify_jwt = true
 
+# The provider signs a document a partner sent it (20261203a). JWT-authenticated;
+# the function re-checks owner/admin of the document's provider.
+[functions.sign-provider-document]
+verify_jwt = true
+
 [functions.admin-upload-background-check]
 verify_jwt = true
 
