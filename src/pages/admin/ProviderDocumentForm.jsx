@@ -19,7 +19,7 @@
 import { useRef, useState } from "react";
 import {
   DOC_TYPES, docTypeLabel, blankDraft, draftFromRow, draftProblem, fileProblem, formatDate, titleFromFilename,
-  storedExtension, isPdfPath,
+  storedExtension, isPdfPath, signaturePending,
 } from "../../lib/providerDocumentLogic.js";
 import { localDateOf as localDay } from "../../lib/partnerPortalLogic.js";
 
@@ -200,6 +200,13 @@ export default function ProviderDocumentForm({ partner, editing, kind, onCancel,
               : `On file now: ${editing.original_filename || "a file"}. Only choose one to replace it, for example when it's renewed.`)
           : "PDF, JPG or PNG, up to 10 MB."}
       </div>
+      {/* The partner asked the provider to sign this (20261203a). A new version
+          from the provider ends that request (the guard trigger), so say so. */}
+      {!asPartner && editing && signaturePending(editing) && (
+        <div style={{ ...hint, color: "#92400e" }}>
+          {partner.partner_name} asked you to sign this. To sign it, close this and tap Sign. Uploading a new version here ends their request, and they aren't told it was signed.
+        </div>
+      )}
       {fileError && <div style={{ ...hint, color: "#991b1b" }}>{fileError}</div>}
 
       {/* Sent for signature (20261203a): the partner's own PDF only. The

@@ -196,7 +196,9 @@ revoke all on function public.partner_add_document(uuid, text, text, date, text,
 grant execute on function public.partner_add_document(uuid, text, text, date, text, text, boolean) to authenticated, service_role;
 
 -- p_needs_signature NULL = leave the request as it is (an older page).
--- A new file with the request on asks again: the new file is unsigned.
+-- A new file with the request on asks again: the new file is unsigned. A fresh
+-- request (a new file, or asked for the first time) emails the provider again
+-- (provider_notified_at back to NULL; the notice is timed by the request).
 -- A new file is a fresh upload only: never a file already in some document's
 -- history, which removing that document would delete from under this one.
 drop function if exists public.partner_update_document(uuid, text, date, text, text);
@@ -248,7 +250,10 @@ begin
     signature_requested_by = case
       when not v_sign then null
       when v_new_file or d.signature_requested_at is null then auth.uid()
-      else d.signature_requested_by end
+      else d.signature_requested_by end,
+    provider_notified_at = case
+      when v_sign and (v_new_file or d.signature_requested_at is null) then null
+      else d.provider_notified_at end
   where d.id = p_id;
   perform set_config('enrops.document_signature_write', '', true);
 
@@ -343,7 +348,10 @@ revoke all on function public.record_document_signature(uuid, text, text, text, 
 grant execute on function public.record_document_signature(uuid, text, text, text, uuid, text, text, text, text, text, text, text, uuid) to service_role;
 
 -- 6. The emails (EXTENDS 20261202s section 6) -------------------------------
--- 'document' rows: note = 'sign' when the partner asked for a signature.
+-- 'document' rows: note = 'sign' when the partner asked for a signature and
+-- the current file isn't signed yet (signed inside the quiet window: no "sign
+-- it" email). Timed by the request when there is one, so a new version sent
+-- for signature, or a later ask, is announced like a new document.
 -- 'signed' rows (new): to the partner login who asked, or, when that login is
 -- gone, every login at the partner that sees every site. media_id = the
 -- signature id (the claim key), class_title = the document title,
@@ -388,8 +396,8 @@ as $function$
     from public.provider_documents d
     where d.uploaded_by_partner_id is not null and d.provider_notified_at is null
     group by 1, 2
-    having max(d.created_at) < now() - interval '10 minutes'
-        or min(d.created_at) < now() - interval '60 minutes'
+    having max(coalesce(d.signature_requested_at, d.created_at)) < now() - interval '10 minutes'
+        or min(coalesce(d.signature_requested_at, d.created_at)) < now() - interval '60 minutes'
   )
   select 'ask', a.organization_id, o.name, a.partner_id, p.partner_name, a.item_key,
          null::uuid, null::text, null::text,
@@ -441,9 +449,13 @@ as $function$
   select 'document', d.organization_id, o.name, d.uploaded_by_partner_id, p.partner_name, d.doc_type,
          d.id, d.title, null::text,
          null::text[], null::boolean, null::boolean,
-         case when d.signature_requested_at is not null then 'sign' end,
-         d.created_at,
-         case when not coalesce(p.inactive, false) and d.created_at > now() - interval '2 days' then
+         case when d.signature_requested_at is not null
+                   and not exists (select 1 from public.provider_document_signatures x
+                                   where x.document_id = d.id and x.signed_storage_path = d.storage_path)
+              then 'sign' end,
+         coalesce(d.signature_requested_at, d.created_at),
+         case when not coalesce(p.inactive, false)
+                   and coalesce(d.signature_requested_at, d.created_at) > now() - interval '2 days' then
            coalesce((select array_agg(distinct lower(btrim(m.email)) order by lower(btrim(m.email)))
                      from public.org_members m
                      where m.organization_id = d.organization_id and m.role in ('owner', 'admin')
@@ -453,7 +465,7 @@ as $function$
          (select lower(btrim(c.contact_email::text))
           from public.partner_portal_access pa
           join public.partner_contacts c on c.id = pa.contact_id
-          where pa.auth_user_id = d.created_by and pa.partner_id = d.uploaded_by_partner_id
+          where pa.auth_user_id = coalesce(d.signature_requested_by, d.created_by) and pa.partner_id = d.uploaded_by_partner_id
             and pa.organization_id = d.organization_id
             and nullif(btrim(c.contact_email::text), '') is not null
           order by pa.created_at limit 1)

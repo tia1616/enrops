@@ -161,7 +161,15 @@ export default function PartnerProviderDetail() {
     if (thisForm?.editing) await partnerUpdateDocument(thisForm.editing, draft, file);
     else await partnerAddDocument(m.partner_id, m.organization_id, draft, file);
     setForm((current) => (current === thisForm ? null : current));
-    setNotice(thisForm?.editing ? "Saved." : `Added. ${orgName || "The provider"} sees it in their documents and gets an email about it.`);
+    const who = orgName || "The provider";
+    // Sent for signature (20261203a): say so, and what happens next. The form
+    // already drops the request for a file that isn't a PDF.
+    const asked = !!draft.needs_signature;
+    setNotice(thisForm?.editing
+      ? "Saved."
+      : asked
+        ? `Added. ${who} gets an email asking them to sign it, and you get one when it's signed.`
+        : `Added. ${who} sees it in their documents and gets an email about it.`);
     await reloadDocs();
   }
 

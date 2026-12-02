@@ -145,7 +145,12 @@ Deno.test("documents to sign, and the signed email to the partner", () => {
 
 Deno.test("migration 20261203a: who hears about a signature", async () => {
   const sql = await Deno.readTextFile(new URL("../../migrations/20261203a_partner_document_signature.sql", import.meta.url));
-  assert(sql.includes("case when d.signature_requested_at is not null then 'sign' end"), "the provider is told it needs signing");
+  assert(sql.includes("case when d.signature_requested_at is not null\n                   and not exists (select 1 from public.provider_document_signatures x"),
+    "the provider is told it needs signing, unless it was signed in the quiet window");
+  assert(sql.includes("having max(coalesce(d.signature_requested_at, d.created_at)) < now() - interval '10 minutes'"),
+    "a new version sent for signature is timed by the request");
+  assert(sql.includes("when v_sign and (v_new_file or d.signature_requested_at is null) then null"),
+    "a fresh request emails the provider again");
   assert(sql.includes("where pa.auth_user_id = s.requested_by and pa.partner_id = s.partner_id"), "the login who asked is told");
   assert(sql.includes("and pa.auth_user_id is not null and pa.site_ids is null"), "else every-site logins only");
   assert(sql.includes("s.signed_at > now() - interval '2 days'"), "nothing older than 2 days is announced");
