@@ -82,7 +82,9 @@ export default function PartnerInviteCard({ org, partner, onInvited, onMessage }
     try {
       await grantPortalAccess(org.id, id, "host_admin", null);
     } catch (err) {
-      setError(`Couldn't give access: ${err?.message ?? "unknown error"}`);
+      setError(person.id
+        ? `Couldn't give access: ${err?.message ?? "unknown error"}`
+        : `Saved ${email} as a contact, but couldn't give access (${err?.message ?? "unknown error"}). Try Send invitation again.`);
       setBusy(false);
       if (!person.id) load(); // the new contact was saved: pick it from the list now
       return;
