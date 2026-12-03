@@ -115,7 +115,7 @@ export function UmbrellaNote({ umbrella, requirements, viewer = "partner", partn
   // "Not asked for their own" only while it's true: the school (or provider) can
   // still turn insurance or the agreement back on for itself.
   // Unloaded or failed (not an array): the page counts everything as required, so make no claim.
-  const ownAsked = !Array.isArray(requirements) || requirements.some((r) => r.required && (r.requirement_key === "insurance" || r.requirement_key === "partner_agreement"));
+  const ownAsked = !Array.isArray(requirements) || requirements.length === 0 || requirements.some((r) => r.required && (r.requirement_key === "insurance" || r.requirement_key === "partner_agreement"));
   return (
     <div className="mt-5 rounded-2xl bg-white p-4 text-sm text-j2s-ink/80 shadow-card">
       {viewer === "provider" ? `${partnerName} is` : "You're"} part of {name}, which handles agreements and insurance.
