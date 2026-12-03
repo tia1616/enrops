@@ -48,7 +48,14 @@ eq('logins list reloads after an invite', page.includes('key={`logins:${partnerI
 const card = read('../pages/admin/PartnerInviteCard.jsx');
 eq('invite card hides once anyone can log in', card.includes('state.grants.length > 0'), true);
 eq('invite asks before emailing', card.includes('window.confirm('), true);
-eq('invite reuses the one grant + send path', card.includes('grantPortalAccess(org.id, person.id, "host_admin", null)') && card.includes('sendPartnerSignInLink(org, email, note)'), true);
+eq('invite reuses the one grant + send path', card.includes('grantPortalAccess(org.id, id, "host_admin", null)') && card.includes('sendPartnerSignInLink(org, email, note)'), true);
+// Typing a new email (Jessica 2026-12-03): saved as a contact first, and the page says so.
+eq('a typed email becomes a partner contact before the grant', card.indexOf('addPartnerContact(org.id, partner.id') > -1 && card.indexOf('addPartnerContact(org.id, partner.id') < card.indexOf('grantPortalAccess(org.id, id'), true);
+eq('the page tells the provider it is added to Locations contacts', card.includes("will automatically be added to ${partner.partner_name}'s contacts in Locations"), true);
+eq('a typed email already a contact is reused, never duplicated', card.includes('existingForTyped ?? '), true);
+eq('no contacts yet: the email box shows straight away', card.includes('contacts.length === 0 ? NEW'), true);
+const portalLib = read('./partnerPortal.js');
+eq('new contact is lowercased and operational, like Locations', portalLib.includes('contact_email: email.trim().toLowerCase()') && portalLib.includes('contact_role: "operational", source: "manual"'), true);
 const partnerSide = read('../pages/partner/PartnerProviderDetail.jsx');
 eq("the school's own page says who handles it", partnerSide.includes('<UmbrellaNote umbrella={umbrella} requirements={requirements} />'), true);
 eq('district schools list uses the same rule', sql.includes('private.partner_umbrella_id(c.id) = p_partner_id'), true);

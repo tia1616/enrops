@@ -33,6 +33,26 @@ export async function listGrantableContacts(orgId) {
 }
 
 /**
+ * Add a person as a contact for a partner (the same row Locations shows and
+ * edits; a login always hangs off one). Role 'operational', like any contact
+ * you'd add there, so they get the class roster emails. Returns the new id.
+ */
+export async function addPartnerContact(orgId, partnerId, { name, email }) {
+  const { data, error } = await supabase
+    .from("partner_contacts")
+    .insert({
+      organization_id: orgId, partner_id: partnerId,
+      contact_name: (name || "").trim() || null,
+      contact_email: email.trim().toLowerCase(),
+      contact_role: "operational", source: "manual",
+    })
+    .select("id")
+    .single();
+  if (error) throw error;
+  return data.id;
+}
+
+/**
  * Give one partner contact access. The database fills in the provider and partner from the contact.
  * `siteIds` null = every site of the partner; otherwise only those sites
  * (checked against the partner by the insert guard, 20261030a).

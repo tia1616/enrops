@@ -95,7 +95,7 @@ They also have **Help**, with short guides written for partners, and **Ask Ennie
 
 **Steps**
 1. **Partner portal** in the menu, then open the partner. If they aren't in the list, pick them under **Set up another partner**. Not there either? Add them in **Locations** first.
-2. If no one there can log in yet, the top of their page says **Invite** and the partner's name. Pick the person, add a note if you like, and tap **Send invitation**. They get an Admin login that sees every site, and the sign-in email goes now. That's it; the steps below are for anything finer.
+2. If no one there can log in yet, the top of their page says **Invite** and the partner's name. Pick the person, or choose **Someone else** and type their email (they're automatically added to the partner's contacts in **Locations**, so they also get the class roster emails). Add a note if you like, and tap **Send invitation**. They get an Admin login that sees every site, and the sign-in email goes now. That's it; the steps below are for anything finer.
 3. Go to **People & emails**. Under **Give someone access**, pick the person, choose **Admin** or **Viewer**, and choose which sites they see. Tap **Give access**. The person needs an email on file; if they aren't listed, add them as a contact in **Locations** first.
 4. Optional: type a **Personal note for the sign-in email**. It goes at the top of the email.
 5. Tap **Send sign-in link** next to their name. Nothing is emailed until you tap it.
