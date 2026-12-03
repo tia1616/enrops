@@ -24,6 +24,13 @@ Deno.test("falls back (null) when it can't be sure", () => {
   assertEquals(scannerSafeLink(action("https://enrops.com/"), "H", "sms"), null);
 });
 
+Deno.test("a first-time person's signup token keeps its type; a fragment survives", () => {
+  assertEquals(
+    scannerSafeLink(action("https://enrops.com/partner#docs"), "H", "signup"),
+    "https://enrops.com/auth/continue?token_hash=H&type=signup&next=%2Fpartner%23docs",
+  );
+});
+
 Deno.test("local development still works", () => {
   assertEquals(
     scannerSafeLink(action("http://localhost:5173/partner"), "H", "magiclink"),

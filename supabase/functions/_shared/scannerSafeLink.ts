@@ -36,7 +36,7 @@ export function scannerSafeLink(actionLink: string | null | undefined, hashedTok
     return null;
   }
   if (redirect.protocol !== "https:" && !(redirect.protocol === "http:" && redirect.hostname === "localhost")) return null;
-  const next = `${redirect.pathname || "/"}${redirect.search}`;
+  const next = `${redirect.pathname || "/"}${redirect.search}${redirect.hash}`;
   const q = new URLSearchParams({ token_hash: hashedToken, type, next });
   return `${redirect.origin}/auth/continue?${q.toString()}`;
 }

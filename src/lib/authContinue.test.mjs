@@ -20,6 +20,7 @@ eq('control character', safeNextPath('/a\nb'), '/');
 eq('missing', safeNextPath(null), '/');
 
 eq('reads a link', readContinueParams('?token_hash=abc&type=magiclink&next=%2Fpartner'), { tokenHash: 'abc', type: 'magiclink', next: '/partner' });
+eq('a first-time person (signup token) is tried as signup', readContinueParams('?token_hash=abc&type=signup&next=%2Fpartner').type, 'signup');
 eq('no token: nothing to try', readContinueParams('?type=magiclink&next=%2Fpartner').tokenHash, null);
 eq('unknown type: nothing to try', readContinueParams('?token_hash=abc&type=sms').tokenHash, null);
 eq('bad next falls back home', readContinueParams('?token_hash=abc&next=https%3A%2F%2Fevil.example').next, '/');
