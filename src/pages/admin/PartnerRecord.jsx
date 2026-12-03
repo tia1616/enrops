@@ -115,7 +115,7 @@ export default function PartnerRecord() {
       .catch(() => { if (reqControlFor.current === id) setReqControl(null); });
   }
 
-  // The district that holds this school's agreements and insurance (20261203b).
+  // The district that holds this school's insurance (20261203b).
   const [umbrella, setUmbrella] = useState(null);
   // Bumped after the invite card gives access, so the logins list reloads.
   const [loginsVersion, setLoginsVersion] = useState(0);

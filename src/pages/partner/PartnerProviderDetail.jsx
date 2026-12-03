@@ -69,7 +69,7 @@ export default function PartnerProviderDetail() {
   // undefined = loading, null = could not load (everything then counts as
   // required: a host sees too much rather than having a gap hidden).
   const [requirements, setRequirements] = useState(undefined);
-  // The district that holds this school's agreements and insurance (20261203b).
+  // The district that holds this school's insurance (20261203b).
   const [umbrella, setUmbrella] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [openError, setOpenError] = useState("");

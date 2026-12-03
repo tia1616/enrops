@@ -22,12 +22,14 @@
 -- private.partner_requirements_list, which every screen, count, digest,
 -- decision and invitation already reads):
 --   * business items (insurance, partner agreement, business license) are NOT
---     required by default: the district holds them. The school can still tick
---     one for itself.
+--     required by default: the district holds the insurance. The school can
+--     still tick one for itself.
 --   * instructor items follow the district's own choices where the school has
 --     not made one (a district-wide check, like a district volunteer form, is
---     set once on the district), else the usual default, with the district's
---     wording.
+--     set once on the district), else the DISTRICT's default (background check
+--     only), with the district's wording.
+-- A school_district partner itself defaults to insurance + background check
+-- only, no partner agreement (district_required below).
 -- Every other partner is unchanged: same defaults, same list.
 
 -- 1. The link ----------------------------------------------------------------

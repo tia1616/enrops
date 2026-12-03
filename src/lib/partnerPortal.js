@@ -209,7 +209,7 @@ export async function removeInstructorClearance(id) {
  * the provider's members and that partner's own logins; empty for anyone else.
  */
 /**
- * The district partner that holds a school's agreements and insurance
+ * The district partner that holds a school's insurance
  * (20261203b), derived from the district its sites are in: { id, name } or null.
  * Same readers as the requirements: the provider's members and the school's own logins.
  */
@@ -222,11 +222,13 @@ export async function getPartnerUmbrella(partnerId) {
 
 /** On a district's partner record: which district it is (null clears it). Owner/admin. */
 export async function setPartnerDistrict(orgId, partnerId, districtId) {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("partners")
     .update({ district_id: districtId || null })
-    .eq("organization_id", orgId).eq("id", partnerId);
+    .eq("organization_id", orgId).eq("id", partnerId)
+    .select("id");
   if (error) throw error;
+  if (!data?.length) throw new Error("Couldn't save. Only an owner or admin can change this.");
 }
 
 /** Real districts (not single schools with their own calendar) for the picker. */

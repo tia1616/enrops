@@ -38,7 +38,7 @@ export default function PartnerDistrictLink({ org, partner, canManage, onChanged
     if (!districtId) { setSchools([]); return undefined; }
     listDistrictSchools(partner.id)
       .then((s) => { if (!cancelled) setSchools(s); })
-      .catch(() => { if (!cancelled) setSchools([]); });
+      .catch(() => { if (!cancelled) setSchools("error"); });
     return () => { cancelled = true; };
   }, [districtId, partner.id]);
 
@@ -70,7 +70,9 @@ export default function PartnerDistrictLink({ org, partner, canManage, onChanged
         </div>
         {schools === null ? null : (
           <div style={{ marginTop: 10, fontSize: 13, color: MUTED, lineHeight: 1.6 }}>
-            {schools.length === 0
+            {schools === "error"
+              ? "Couldn't load the schools. Refresh to try again."
+              : schools.length === 0
               ? "No school partners have all their sites in this district yet."
               : schools.map((s, i) => (
                   <span key={s.id}>{i > 0 && ", "}<Link to={`/admin/partner-documents/${s.id}`} style={{ color: BRIGHT }}>{s.partner_name}</Link></span>
