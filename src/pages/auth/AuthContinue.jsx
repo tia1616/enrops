@@ -9,6 +9,7 @@
 import { useState } from "react";
 import { supabase } from "../../lib/supabase.js";
 import { readContinueParams } from "../../lib/authContinue.js";
+import EnropsWordmark from "../../components/EnropsWordmark.jsx";
 
 const PURPLE = "#1C004F";
 const BRIGHT = "#5847C9";
@@ -40,6 +41,9 @@ export default function AuthContinue() {
   return (
     <main style={{ minHeight: "100vh", background: "#FBFBFB", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'Poppins', system-ui, sans-serif" }}>
       <div style={{ width: "100%", maxWidth: 400, background: "#fff", borderRadius: 16, boxShadow: "0 2px 12px rgba(0,0,0,0.08)", padding: "28px 24px", textAlign: "center" }}>
+        <div style={{ display: "flex", justifyContent: "center", marginBottom: 20 }}>
+          <EnropsWordmark height={28} />
+        </div>
         {failed ? (
           <>
             <h1 style={{ margin: "0 0 8px", color: PURPLE, fontSize: 20, fontWeight: 700 }}>This link has expired</h1>
