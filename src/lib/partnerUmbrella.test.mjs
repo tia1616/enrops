@@ -24,8 +24,19 @@ eq('anon cannot ask who a school belongs to', sql.includes('revoke all on functi
 eq('auto-link only exact, one-to-one name matches', sql.includes('having count(*) = 1'), true);
 // Business items default off only for a school with a district partner; instructor
 // items fall back to the district's choice, then the usual default.
-eq('business default off with a district', sql.includes('case when me.umbrella is not null then false else d.required end'), true);
-eq('instructor items follow the district', sql.includes('coalesce(r.required, ur.required, d.required)'), true);
+eq('business default off with a district', sql.includes('case when me.umbrella is not null then false when me.is_district then d.district_required else d.required end'), true);
+eq('instructor items follow the district', sql.includes('coalesce(r.required, ur.required, case when me.umbrella is not null or me.is_district then d.district_required else d.required end)'), true);
+// A district asks only for insurance and its own background/volunteer check.
+const districtDefaults = [...sql.matchAll(/\('(\w+)', (true|false), \d, (true|false), (true|false)\)/g)].filter((m) => m[4] === 'true').map((m) => m[1]);
+eq('district defaults: insurance + background check only', districtDefaults, ['insurance', 'background_check']);
+eq('partners with no district keep the usual defaults', /else d\.required end\)/.test(sql), true);
+// Linked by name, automatically; punctuation and case ignored.
+eq('name key ignores case, spaces, punctuation', sql.includes("regexp_replace(lower(coalesce(p_name, '')), '[^a-z0-9]', '', 'g')"), true);
+eq('a new or renamed district partner links itself', sql.includes('private.district_for_partner_name(new.organization_id, new.partner_name, new.id)'), true);
+eq('a district added later links its partner', sql.includes('after insert or update of name, district_type on public.districts'), true);
+eq('backfill uses the same name key', sql.includes('private.district_name_key(d.name) = private.district_name_key(p.partner_name)'), true);
+const link = read('../pages/admin/PartnerDistrictLink.jsx');
+eq('district picker only when no name matched', /if \(districtId\) \{\s*return \(/.test(link) && link.includes('Choose a district'), true);
 
 // Page wiring.
 const page = read('../pages/admin/PartnerRecord.jsx');

@@ -41,6 +41,40 @@ comment on column public.partners.district_id is
 create unique index if not exists partners_district_id_uniq
   on public.partners (district_id) where district_id is not null;
 
+-- The link is made BY NAME, automatically (Jessica 2026-12-03: "it's redundant
+-- to choose the district when the district is already there on the page"): a
+-- district partner and a district with the same name, ignoring case, spaces
+-- and punctuation ("Tigard Tualatin" = "Tigard-Tualatin"), are the same
+-- district. The page asks only when no name matches.
+create or replace function private.district_name_key(p_name text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select nullif(regexp_replace(lower(coalesce(p_name, '')), '[^a-z0-9]', '', 'g'), '');
+$$;
+revoke all on function private.district_name_key(text) from public, anon, authenticated;
+
+-- The one district this partner's name matches, if exactly one and still free.
+create or replace function private.district_for_partner_name(p_org uuid, p_name text, p_partner_id uuid)
+returns uuid
+language sql
+stable security definer
+set search_path = ''
+as $$
+  select case when count(*) = 1 then (array_agg(d.id))[1] end
+  from public.districts d
+  where d.organization_id = p_org
+    and d.district_type = 'district'
+    and private.district_name_key(d.name) = private.district_name_key(p_name)
+    and not exists (
+      select 1 from public.partners q
+      where q.district_id = d.id and q.id is distinct from p_partner_id
+    );
+$$;
+revoke all on function private.district_for_partner_name(uuid, text, uuid) from public, anon, authenticated;
+
 create or replace function private.guard_partner_district()
 returns trigger
 language plpgsql
@@ -50,6 +84,12 @@ as $$
 declare
   v_district public.districts;
 begin
+  -- A district partner with no link yet links itself by name.
+  if new.district_id is null and new.partner_type = 'school_district'
+     and (tg_op = 'INSERT' or new.partner_name is distinct from old.partner_name
+          or new.partner_type is distinct from old.partner_type) then
+    new.district_id := private.district_for_partner_name(new.organization_id, new.partner_name, new.id);
+  end if;
   if new.district_id is null then
     return new;
   end if;
@@ -71,8 +111,41 @@ revoke all on function private.guard_partner_district() from public, anon, authe
 
 drop trigger if exists partners_district_guard on public.partners;
 create trigger partners_district_guard
-  before insert or update of district_id, organization_id on public.partners
+  before insert or update of district_id, organization_id, partner_name, partner_type on public.partners
   for each row execute function private.guard_partner_district();
+
+-- A district added (or renamed) later links to its partner by name too.
+create or replace function private.link_district_partner_by_name()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_partner uuid;
+begin
+  if new.district_type is distinct from 'district'
+     or exists (select 1 from public.partners q where q.district_id = new.id) then
+    return null;
+  end if;
+  select case when count(*) = 1 then (array_agg(p.id))[1] end into v_partner
+  from public.partners p
+  where p.organization_id = new.organization_id
+    and p.partner_type = 'school_district'
+    and p.district_id is null
+    and private.district_name_key(p.partner_name) = private.district_name_key(new.name);
+  if v_partner is not null then
+    update public.partners set district_id = new.id where id = v_partner;
+  end if;
+  return null;
+end;
+$$;
+revoke all on function private.link_district_partner_by_name() from public, anon, authenticated;
+
+drop trigger if exists districts_link_partner_by_name on public.districts;
+create trigger districts_link_partner_by_name
+  after insert or update of name, district_type on public.districts
+  for each row execute function private.link_district_partner_by_name();
 
 -- 2. A school's district partner, derived from its sites -----------------------
 create or replace function private.partner_umbrella_id(p_partner_id uuid)
@@ -113,24 +186,31 @@ language sql
 stable security definer
 set search_path to ''
 as $function$
-  with defaults(requirement_key, required, sort, business) as (
+  -- district_required (Jessica 2026-12-03): "we don't need partner agreements
+  -- with districts. just insurance and their specific background/volunteer
+  -- checks." A school_district partner's defaults; its own choices still win,
+  -- and its schools follow them.
+  with defaults(requirement_key, required, sort, business, district_required) as (
     values
-      ('insurance', true, 1, true),
-      ('partner_agreement', true, 2, true),
-      ('business_license', false, 3, true),
-      ('background_check', true, 4, false),
-      ('training', true, 5, false),
-      ('code_of_conduct', true, 6, false),
-      ('mandatory_reporter', true, 7, false),
-      ('contractor_agreement', true, 8, false)
+      ('insurance', true, 1, true, true),
+      ('partner_agreement', true, 2, true, false),
+      ('business_license', false, 3, true, false),
+      ('background_check', true, 4, false, true),
+      ('training', true, 5, false, false),
+      ('code_of_conduct', true, 6, false, false),
+      ('mandatory_reporter', true, 7, false, false),
+      ('contractor_agreement', true, 8, false, false)
   ),
   me as (
-    select private.partner_umbrella_id(p_partner_id) as umbrella
+    select private.partner_umbrella_id(p_partner_id) as umbrella,
+           coalesce((select p.partner_type = 'school_district' from public.partners p where p.id = p_partner_id), false) as is_district
   )
   select d.requirement_key,
          case
-           when d.business then coalesce(r.required, case when me.umbrella is not null then false else d.required end)
-           else coalesce(r.required, ur.required, d.required)
+           when d.business then coalesce(r.required, case when me.umbrella is not null then false when me.is_district then d.district_required else d.required end)
+           -- A school under a district: the district's choice, else the
+           -- district's default; anyone else: the usual default.
+           else coalesce(r.required, ur.required, case when me.umbrella is not null or me.is_district then d.district_required else d.required end)
          end,
          case when r.required is null and not d.business and ur.required is not null then ux.detail else x.detail end,
          case when r.required is null and not d.business and ur.required is not null then ux.source else x.source end
@@ -207,16 +287,17 @@ $$;
 revoke all on function public.partner_district_schools(uuid) from public, anon;
 grant execute on function public.partner_district_schools(uuid) to authenticated, service_role;
 
--- 5. Link the districts whose partner record has exactly the same name --------
+-- 5. Link the districts whose partner record has the same name ----------------
 -- Unambiguous only: same provider, a school_district partner, a real district,
--- names equal ignoring case and spaces, exactly one candidate each way.
+-- names equal ignoring case, spaces and punctuation (district_name_key),
+-- exactly one candidate each way.
 with pairs as (
   select p.id as partner_id, d.id as district_id
   from public.partners p
   join public.districts d
     on d.organization_id = p.organization_id
    and d.district_type = 'district'
-   and lower(btrim(d.name)) = lower(btrim(p.partner_name))
+   and private.district_name_key(d.name) = private.district_name_key(p.partner_name)
   where p.partner_type = 'school_district'
     and p.district_id is null
     and not exists (select 1 from public.partners q where q.district_id = d.id)

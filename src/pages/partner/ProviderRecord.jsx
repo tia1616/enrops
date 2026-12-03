@@ -118,7 +118,7 @@ export function UmbrellaNote({ umbrella, requirements, viewer = "partner", partn
   const ownAsked = !Array.isArray(requirements) || requirements.length === 0 || requirements.some((r) => r.required && (r.requirement_key === "insurance" || r.requirement_key === "partner_agreement"));
   return (
     <div className="mt-5 rounded-2xl bg-white p-4 text-sm text-j2s-ink/80 shadow-card">
-      {viewer === "provider" ? `${partnerName} is` : "You're"} part of {name}, which handles agreements and insurance.
+      {viewer === "provider" ? `${partnerName} is` : "You're"} part of {name}, which handles insurance.
       {!ownAsked && <>{" "}{viewer === "provider" ? "They aren't asked for their own." : "You aren't asked for your own."}</>}
     </div>
   );
