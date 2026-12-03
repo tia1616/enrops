@@ -66,7 +66,7 @@ export default function PartnerDistrictLink({ org, partner, canManage, onChanged
       <section style={box}>
         <div style={{ fontSize: 14, fontWeight: 600, color: INK }}>Schools in this district</div>
         <div style={{ fontSize: 13, color: MUTED, marginTop: 2, lineHeight: 1.5, maxWidth: 620 }}>
-          These schools leave insurance to {partner.partner_name}. They still ask for the usual instructor checks, plus any you tick on this district.
+          These schools leave insurance to {partner.partner_name}. They still ask for the usual instructor checks, plus any checks {partner.partner_name} adds.
         </div>
         {schools === null ? null : (
           <div style={{ marginTop: 10, fontSize: 13, color: MUTED, lineHeight: 1.6 }}>
