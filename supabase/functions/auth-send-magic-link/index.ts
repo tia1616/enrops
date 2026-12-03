@@ -286,7 +286,9 @@ serve(async (req: Request) => {
         // Through our own "Sign in" page, so an email scanner (Microsoft 365
         // at school districts) can't use the one-time link up first
         // (_shared/scannerSafeLink.ts). Falls back to the plain link.
-        signInUrl = scannerSafeLink(linkData.properties.action_link, linkData.properties.hashed_token, 'magiclink')
+        // A person with no account yet gets a 'signup' token, not 'magiclink'
+        // (proven on staging 2026-12-03): the page must verify it as what it is.
+        signInUrl = scannerSafeLink(linkData.properties.action_link, linkData.properties.hashed_token, linkData.properties.verification_type || 'magiclink')
           ?? linkData.properties.action_link;
         console.log(`Magic link generated for ${email}`);
       } else {

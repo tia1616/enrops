@@ -22,7 +22,12 @@ export default function AuthContinue() {
   async function signIn() {
     if (busy || !tokenHash) return;
     setBusy(true);
-    const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
+    let error;
+    try {
+      ({ error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type }));
+    } catch (e) {
+      error = e; // e.g. the network dropped: show the way forward, never a stuck button
+    }
     if (error) {
       setFailed(true);
       setBusy(false);
