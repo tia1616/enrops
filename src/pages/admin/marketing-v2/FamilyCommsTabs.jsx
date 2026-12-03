@@ -58,6 +58,13 @@ export default function FamilyCommsTabs({ active, onReset }) {
           Templates
         </TabLink>
       )}
+      {/* Quotes for class cards and the {{testimonial_for_location}} merge
+          field. Same tier as Campaigns: the merge field only works there. */}
+      {can("testimonials") && (
+        <TabLink to="/admin/family-comms/testimonials" active={active === "testimonials"}>
+          Testimonials
+        </TabLink>
+      )}
     </TabStrip>
   );
 }

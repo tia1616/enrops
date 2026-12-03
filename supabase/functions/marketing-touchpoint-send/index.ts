@@ -32,6 +32,12 @@ import { listUnsubscribeHeaders } from "../_shared/listUnsubscribe.ts";
 import { assertCommsFull } from "../_shared/entitlements.ts";
 import { formatChildNameList } from "../_shared/childNameList.ts";
 import { APPROVED_MARKETING_TOKENS } from "../_shared/approvedMarketingTokens.ts";
+import {
+  TESTIMONIAL_TOKEN_KEY,
+  renderTestimonialHtml,
+  dropEmptyTestimonialLines,
+  type TestimonialRow,
+} from "../_shared/testimonialToken.ts";
 import { hmacBase64Url } from "../_shared/hmac.ts";
 import {
   parseEmailAttachments,
@@ -1036,6 +1042,14 @@ serve(async (req: Request) => {
   // progress reported in the response so the cron + operator can decide
   // whether to re-queue. The dedup logic guarantees no recipient receives
   // a duplicate even after a re-queue.
+  // {{testimonial_for_location}}: one quote per distinct program, fetched once
+  // for the whole send (and only when the copy uses the token).
+  const testimonialByProgram = await loadEmailTestimonials(
+    supabase,
+    touchpoint,
+    ready.map((x) => x.program?.id ?? null),
+  );
+
   const sendLoopStartedAt = Date.now();
   let timeBudgetExceeded = false;
   let timeBudgetSkipped = 0;
@@ -1066,6 +1080,7 @@ serve(async (req: Request) => {
         campaignTopics: extractTopics(what),
         locationNameMap,
         isTestSend,
+        testimonialByProgram,
       });
 
       // A test is labelled in the SUBJECT, not only in the body: it lands in the
@@ -1475,7 +1490,38 @@ type TokensInput = {
   // child_first_name. Defaults false, so any caller that forgets it gets the
   // real-send behaviour, which is the safe direction.
   isTestSend?: boolean;
+  // program id -> its 'email' testimonial (loadEmailTestimonials). Absent or
+  // missing a key = no quote, so the token's line is removed.
+  testimonialByProgram?: Map<string, TestimonialRow>;
 };
+
+// One testimonial per distinct program, for the place 'email'. Skipped entirely
+// (empty map) when the copy never uses the token, so campaigns that do not use
+// it make no extra calls.
+//
+// FAILURE DIRECTION: a failed lookup means no quote, and the token's line is
+// removed from that family's email. The email still sends and says nothing
+// untrue; a missing quote is the safe answer, so this does not stop the send.
+async function loadEmailTestimonials(
+  supabase: SupabaseClient,
+  touchpoint: Touchpoint,
+  programIds: (string | null | undefined)[],
+): Promise<Map<string, TestimonialRow>> {
+  const map = new Map<string, TestimonialRow>();
+  const tpl = `${touchpoint.payload?.subject ?? ""}\n${touchpoint.payload?.body_html ?? ""}\n${touchpoint.payload?.body_text ?? ""}`;
+  if (!tpl.includes(`{{${TESTIMONIAL_TOKEN_KEY}}}`)) return map;
+  const ids = [...new Set(programIds.filter((x): x is string => !!x))];
+  await Promise.all(ids.map(async (id) => {
+    const { data, error } = await supabase.rpc("testimonial_for_program", { p_program_id: id, p_place: "email" });
+    if (error) {
+      console.warn(`marketing-touchpoint-send: testimonial lookup failed for program ${id}; line removed`, error.message);
+      return;
+    }
+    const row = Array.isArray(data) ? data[0] : null;
+    if (row?.quote_text) map.set(id, { quote_text: row.quote_text, credit_line: row.credit_line ?? null });
+  }));
+  return map;
+}
 
 async function buildTokensForRecipient(input: TokensInput & { locationNameMap?: Map<string, string[]> }): Promise<Map<string, string>> {
   const feeOrg = input.feeOrg;
@@ -1829,6 +1875,13 @@ async function buildTokensForRecipient(input: TokensInput & { locationNameMap?: 
   // school offers VIP, so the operator sees realistic preview output.
   tokens.set("vip_block", buildVipBlock(org.vip_offering, program?.program_location_id ?? null));
 
+  // {{testimonial_for_location}}: this recipient's program's quote, or "" (and
+  // replaceTokens then removes the line it sits on). No program = no quote.
+  tokens.set(
+    TESTIMONIAL_TOKEN_KEY,
+    renderTestimonialHtml(program?.id ? input.testimonialByProgram?.get(program.id) : null),
+  );
+
   return tokens;
 }
 
@@ -1878,7 +1931,9 @@ function buildVipBlock(
 // <ul> this function builds, with every interpolated value already passed
 // through escapeHtml inside the builder. Escaping it again would ship literal
 // "&lt;li&gt;" to parents.
-const PRE_RENDERED_HTML_TOKENS = new Set(["vip_block", "curriculum", "camp_details", "program_details", "register_button"]);
+// testimonial_for_location too: renderTestimonialHtml escapes the quote and
+// credit itself and adds only <em> and <br>.
+const PRE_RENDERED_HTML_TOKENS = new Set(["vip_block", "curriculum", "camp_details", "program_details", "register_button", TESTIMONIAL_TOKEN_KEY]);
 
 // opts.multiline says whether the destination can hold line breaks. The
 // text/plain body can; a subject line cannot (a newline in a Resend subject is
@@ -1889,6 +1944,12 @@ function replaceTokens(
   tokens: Map<string, string>,
   opts: { html: boolean; multiline?: boolean },
 ): string {
+  // No quote for this recipient: the LINE holding the token goes, not just the
+  // token, so a lead-in like "Here is what one family said:" never ends in
+  // nothing. Done here because every subject/body/text render passes through.
+  if (!(tokens.get(TESTIMONIAL_TOKEN_KEY) ?? "")) {
+    text = dropEmptyTestimonialLines(text, opts);
+  }
   return text.replace(/\{\{(\w+)\}\}/g, (full, key) => {
     if (!APPROVED_TOKENS.has(key)) {
       console.warn(`marketing-touchpoint-send: unknown token {{${key}}} in body — replacing with empty`);
@@ -2492,6 +2553,9 @@ async function renderPreview(
     attributionTags: { campaignId: campaign.id, touchpointId: touchpoint.id },
     campaignTopics: extractTopics(what),
     locationNameMap,
+    // Same loader as the send, so the preview shows the quote this school's
+    // families will get (or shows the line gone when there is none).
+    testimonialByProgram: await loadEmailTestimonials(supabase, touchpoint, [programAtLocation?.id ?? null]),
   });
 
   const subject = postCleanCopy(replaceTokens(touchpoint.payload!.subject!, tokens, { html: false }));

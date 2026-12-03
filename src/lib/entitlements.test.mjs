@@ -99,6 +99,10 @@ eq('standard: campaigns BLOCKED',     canReachCommsTab(LEAN_STANDARD, 'marketing
 eq('standard: templates BLOCKED',     canReachCommsTab(LEAN_STANDARD, 'templates'), false);
 eq('founding: campaigns reachable',   canReachCommsTab(LEAN_FOUNDING, 'marketing'), true);
 eq('legacy: templates reachable',     canReachCommsTab(LEGACY, 'templates'), true);
+// Testimonials rides with Campaigns: its merge field only renders in campaigns.
+eq('standard: testimonials BLOCKED',  canReachCommsTab(LEAN_STANDARD, 'testimonials'), false);
+eq('founding: testimonials reachable', canReachCommsTab(LEAN_FOUNDING, 'testimonials'), true);
+eq('legacy: testimonials reachable',  canReachCommsTab(LEGACY, 'testimonials'), true);
 
 // --- the free automation set ---
 eq('free set is exactly the registration ones',

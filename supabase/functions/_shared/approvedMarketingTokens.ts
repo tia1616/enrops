@@ -60,4 +60,10 @@ export const APPROVED_MARKETING_TOKENS = new Set([
   // "Minecraft Makers: Coding & Game Design") truncates the query string at
   // its own ampersand.
   "program_name", "program_name_url",
+  // One testimonial matched to THIS recipient's program (school, then
+  // curriculum, then program type), from rows the provider allowed on 'email'.
+  // Pre-rendered HTML (italic quote, credit line under it). When there is no
+  // match, the LINE it sits on is removed, not just the token - see
+  // _shared/testimonialToken.ts.
+  "testimonial_for_location",
 ]);
