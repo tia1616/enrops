@@ -25,6 +25,7 @@ import { supabase } from "../../../lib/supabase.js";
 import { BRIGHT, INK, MUTED, RULE } from "../marketing/tokens.jsx";
 import FamilyCommsTabs from "./FamilyCommsTabs.jsx";
 import SettingSwitch from "../../../components/SettingSwitch.jsx";
+import EnnieTip from "../../../components/EnnieTip.jsx";
 
 const RED = "#b53737";
 const AMBER = "#8a5a00";
@@ -133,7 +134,14 @@ export default function TestimonialsTab() {
       <FamilyCommsTabs active="testimonials" />
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: narrow ? "flex-start" : "center", gap: 12, flexWrap: "wrap", marginBottom: 8 }}>
-        <h1 style={{ fontSize: 22, fontWeight: 700, color: INK, margin: 0 }}>Testimonials</h1>
+        <h1 style={{ fontSize: 22, fontWeight: 700, color: INK, margin: 0, display: "flex", alignItems: "center", gap: 7 }}>
+          Testimonials
+          <EnnieTip title="Why show what families say?" guide="testimonials">
+            A parent choosing a class trusts another parent more than anything you
+            write about yourself. One short quote from a family at the same school
+            is often the nudge that gets them to register.
+          </EnnieTip>
+        </h1>
         {editing !== "new" && (
           <button type="button" onClick={() => setEditing("new")} style={primaryBtn}>Add a testimonial</button>
         )}

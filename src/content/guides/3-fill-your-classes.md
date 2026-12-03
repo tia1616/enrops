@@ -145,6 +145,46 @@ Where a site runs a morning camp and an afternoon camp the same week, families c
 - "Not offered: the morning camp isn't on a price schedule." Put the morning camp on a schedule with a Stay All Day price.
 - A week you expected isn't listed: check both camps are at the same site, on the same days, with a lunch gap.
 
+## Show what families say about you {#testimonials}
+
+**Goal:** a parent deciding on a class reads a few kind words from another family, right on the class card.
+
+**When you need it:** families have thanked you in a review, a reply to an email, or in person, and said you could share it.
+
+**What to have ready:** the quote, who said it (never a child's name), and for anything that isn't a Google review, the date they said you could share it.
+
+Testimonials isn't on every plan yet. If **Testimonials** isn't a tab under **Comms**, email hello@enrops.com if you'd like to use it.
+
+**Steps**
+1. **Comms → Testimonials → Add a testimonial**.
+2. Paste the **Quote** exactly as they said it. Fill in **Who said it**, for example "Amy K., parent of a 2nd grader".
+3. Under **Where you can show it**, tick **Registration page** for class cards and **Email** for campaigns. Only tick what they agreed to.
+4. Choose **Where it came from**. Add the **Permission date** unless it's a Google review.
+5. Choose a **Strength** and the **Kind of program**. Optional: a **Site** or a **Program**.
+6. Tap **Add testimonial**.
+7. When you're ready, turn on **Show a testimonial on each class card** at the top of the page.
+
+**How each class picks its quote**
+- A quote for the same site comes first, then a quote for the same program, then one for the same kind of program. Within those, A shows before B, and B before C.
+- A quote tied to a site only ever shows at that site. Leave **Site** as **Any site** for a quote that can show anywhere.
+- When several quotes are equally good, classes take turns, so one quote isn't on every card. The same class shows the same quote every time.
+- A class with no matching quote shows none. enrops never makes one up.
+- If you delete a site, its quotes are hidden.
+
+**In a campaign email**
+- In the email, tap **Personalize with fields** and choose **Testimonial**. Each parent gets the quote that matches their child's class, from quotes allowed in **Email**.
+- It works in after-school campaigns. Camp campaigns and automations leave it out.
+- If no quote matches a parent, the whole line it sits on is left out of their email.
+
+**Ennie's advice**
+- Short quotes work best. Over 30 words can crowd a class card. You'll see a warning, and you can still save it.
+- A quote that names a school or a program reads oddly anywhere else. Set its **Site** or **Program**, or tap **Hide**.
+- To stop showing a quote, tap **Hide**. **Show again** brings it back.
+
+**If it goes wrong**
+- No quotes on your class cards: check the switch is on and the quote has **Registration page** ticked and isn't hidden.
+- "Only an owner or admin can change this setting.": ask an owner or admin on your account to turn the switch on.
+
 ## Families who started but didn't finish {#unfinished-registrations}
 
 - A roster shows "(+N unfinished registrations, not counted)" when a family started registering but didn't pay. They aren't enrolled yet and haven't paid.
