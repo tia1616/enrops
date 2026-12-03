@@ -25,7 +25,7 @@ eq('auto-link only exact, one-to-one name matches', sql.includes('having count(*
 // Business items default off only for a school with a district partner; instructor
 // items fall back to the district's choice, then the usual default.
 eq('business default off with a district', sql.includes('case when me.umbrella is not null then false when me.is_district then d.district_required else d.required end'), true);
-eq('instructor items follow the district', sql.includes('coalesce(r.required, ur.required, case when me.umbrella is not null or me.is_district then d.district_required else d.required end)'), true);
+eq('instructor items: district choice, else the usual default (schools keep training etc.)', sql.includes('coalesce(r.required, ur.required, case when me.is_district then d.district_required else d.required end)'), true);
 // A district asks only for insurance and its own background/volunteer check.
 const districtDefaults = [...sql.matchAll(/\('(\w+)', (true|false), \d, (true|false), (true|false)\)/g)].filter((m) => m[4] === 'true').map((m) => m[1]);
 eq('district defaults: insurance + background check only', districtDefaults, ['insurance', 'background_check']);

@@ -26,8 +26,9 @@
 --     still tick one for itself.
 --   * instructor items follow the district's own choices where the school has
 --     not made one (a district-wide check, like a district volunteer form, is
---     set once on the district), else the DISTRICT's default (background check
---     only), with the district's wording.
+--     set once on the district), else the usual default (schools keep
+--     training, code of conduct and mandatory reporter on), with the
+--     district's wording.
 -- A school_district partner itself defaults to insurance + background check
 -- only, no partner agreement (district_required below).
 -- Every other partner is unchanged: same defaults, same list.
@@ -210,9 +211,10 @@ as $function$
   select d.requirement_key,
          case
            when d.business then coalesce(r.required, case when me.umbrella is not null then false when me.is_district then d.district_required else d.required end)
-           -- A school under a district: the district's choice, else the
-           -- district's default; anyone else: the usual default.
-           else coalesce(r.required, ur.required, case when me.umbrella is not null or me.is_district then d.district_required else d.required end)
+           -- A school under a district: the district's own ticked choice, else
+           -- the usual default (Jessica 2026-12-03: schools keep training, code
+           -- of conduct and mandatory reporter on). A district: its own defaults.
+           else coalesce(r.required, ur.required, case when me.is_district then d.district_required else d.required end)
          end,
          case when r.required is null and not d.business and ur.required is not null then ux.detail else x.detail end,
          case when r.required is null and not d.business and ur.required is not null then ux.source else x.source end
