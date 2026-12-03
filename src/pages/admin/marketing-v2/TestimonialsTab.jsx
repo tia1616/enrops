@@ -141,6 +141,7 @@ export default function TestimonialsTab() {
       <p style={{ fontSize: 14, color: MUTED, margin: "0 0 18px", lineHeight: 1.5, maxWidth: 640 }}>
         Short quotes from families and partners. Each one says where you have permission to show it.
         Your class cards and emails pick the best match for each class: same site first, then the same program, then the same kind of program.
+        A quote tied to a site only ever shows at that site.
       </p>
 
       {/* The class-card switch. */}
@@ -309,7 +310,7 @@ function TestimonialForm({ initial, rowId, orgId, sites, curricula, onCancel, on
         <Field label="Kind of program">
           <select value={f.program_type} onChange={set("program_type")} style={input}>{PROGRAM_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         </Field>
-        <Field label="Site (optional)">
+        <Field label="Site (optional)" hint={f.program_location_id ? "Shows only on this site's classes." : "Can show at any site."}>
           <select value={f.program_location_id} onChange={set("program_location_id")} style={input}>
             <option value="">Any site</option>
             {sites.filter((s) => !s.archived || s.id === f.program_location_id).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}

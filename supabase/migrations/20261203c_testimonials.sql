@@ -59,6 +59,19 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
+  -- A DELETED SITE HIDES ITS QUOTES (Jessica 2026-12-03). The FK is
+  -- ON DELETE SET NULL, and a quote with no site is one that may show at
+  -- every school - so without this, deleting "Chief Joseph" would put
+  -- "...classes at Chief Joseph" on every after-school card. The FK's own
+  -- UPDATE arrives here with the site row already gone; an operator who
+  -- clears the site on purpose leaves the site row in place, so their quote
+  -- stays as they set it.
+  if tg_op = 'UPDATE'
+     and old.program_location_id is not null
+     and new.program_location_id is null
+     and not exists (select 1 from public.program_locations where id = old.program_location_id) then
+    new.active := false;
+  end if;
   if new.program_location_id is not null and not exists (
     select 1 from public.program_locations
      where id = new.program_location_id and organization_id = new.organization_id
@@ -140,6 +153,7 @@ $$;
 -- THE matcher. One quote (or none) for one program and one place.
 --   Only active rows of the program's own org whose allowed_on holds p_place.
 --   Tier 1 same school, tier 2 same curriculum, tier 3 same program_type.
+--   A quote tied to a school is tier 1 at that school and nowhere else.
 --   Inside the best tier, strength A before B before C; among the rows that
 --   tie on both, pick by a hash of the program id so one quote is not on
 --   every card, and the same card shows the same quote on every visit.
@@ -159,10 +173,14 @@ as $$
   ),
   cand as (
     select t.id, t.quote_text, t.credit_line,
+           -- A quote tied to a site shows ONLY at that site (Jessica 2026-12-03,
+           -- "keep to schools"): its credit line names the school, so on another
+           -- school's card it reads as a review of a different program. Tiers 2
+           -- and 3 therefore draw only from quotes tied to no site.
            case
              when t.program_location_id is not null and t.program_location_id = p.program_location_id then 1
-             when t.curriculum_id is not null and t.curriculum_id = p.curriculum_id then 2
-             when t.program_type = p.ptype then 3
+             when t.program_location_id is null and t.curriculum_id is not null and t.curriculum_id = p.curriculum_id then 2
+             when t.program_location_id is null and t.program_type = p.ptype then 3
            end as tier,
            case t.strength when 'A' then 1 when 'B' then 2 else 3 end as srank,
            p.id as pid
