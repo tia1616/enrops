@@ -21,7 +21,9 @@ import ModalShell from "../../components/ModalShell.jsx";
 import ProviderDocumentForm from "./ProviderDocumentForm.jsx";
 import PartnerLoginsSection from "./PartnerLoginsSection.jsx";
 import PartnerRequirementsSection from "./PartnerRequirementsSection.jsx";
-import { DocumentsTable, InstructorGrid, RecordSummary, RegistrationLine, RequirementsList } from "../partner/ProviderRecord.jsx";
+import PartnerInviteCard from "./PartnerInviteCard.jsx";
+import PartnerDistrictLink from "./PartnerDistrictLink.jsx";
+import { DocumentsTable, InstructorGrid, RecordSummary, RegistrationLine, RequirementsList, UmbrellaNote } from "../partner/ProviderRecord.jsx";
 import PartnerDecision from "../partner/PartnerDecision.jsx";
 import ClassesTable from "../partner/ClassesTable.jsx";
 import EmailsTheyGet from "../partner/EmailsTheyGet.jsx";
@@ -55,7 +57,7 @@ const SAFETY_SECTIONS = [
 ];
 import { todayIso } from "../partner/partnerShared.jsx";
 import { usePermissions } from "../../lib/permissions.js";
-import { listPartnerInstructors, listPartnerRequirements, getRequirementsControl } from "../../lib/partnerPortal.js";
+import { listPartnerInstructors, listPartnerRequirements, getRequirementsControl, getPartnerUmbrella } from "../../lib/partnerPortal.js";
 import { providerSummary, requiredKeys, REQUIREMENTS } from "../../lib/partnerPortalLogic.js";
 import {
   listProviderDocuments, getPartner, createProviderDocument, updateProviderDocument,
@@ -113,6 +115,11 @@ export default function PartnerRecord() {
       .catch(() => { if (reqControlFor.current === id) setReqControl(null); });
   }
 
+  // The district that holds this school's insurance (20261203b).
+  const [umbrella, setUmbrella] = useState(null);
+  // Bumped after the invite card gives access, so the logins list reloads.
+  const [loginsVersion, setLoginsVersion] = useState(0);
+
   function flash(msg) { setToast(msg); setTimeout(() => setToast(""), 3500); }
 
   async function loadDocs() {
@@ -129,7 +136,10 @@ export default function PartnerRecord() {
     if (!org?.id) return;
     let cancelled = false;
     setPartner(undefined); setDocs(null); setInstructors(null); setRequirements(undefined); setError(""); setForm(null);
-    setClassCount(null); setEmailCount(null); setDecision(null); setReqControl(undefined);
+    setClassCount(null); setEmailCount(null); setDecision(null); setReqControl(undefined); setUmbrella(null);
+    getPartnerUmbrella(partnerId)
+      .then((u) => { if (!cancelled) setUmbrella(u); })
+      .catch(() => { if (!cancelled) setUmbrella(null); });
     getPartner(org.id, partnerId)
       .then((p) => { if (!cancelled) setPartner(p); })
       .catch((err) => { if (!cancelled) { setPartner(null); setError(`Couldn't load this partner: ${err?.message ?? "unknown error"}`); } });
@@ -244,6 +254,20 @@ export default function PartnerRecord() {
         <div style={{ marginTop: 8, fontSize: 13, color: "#92400e" }}>This partner is archived, so no one there can see this until it's active again.</div>
       )}
 
+      {/* Invite first (Jessica 2026-12-03): while no one there can log in. */}
+      {canManage && (
+        <PartnerInviteCard
+          key={`invite:${partnerId}:${loginsVersion}`} org={org} partner={partner} onMessage={flash}
+          onInvited={() => setLoginsVersion((v) => v + 1)}
+        />
+      )}
+      {partner.partner_type === "school_district" && (
+        <PartnerDistrictLink
+          key={`district:${partnerId}`} org={org} partner={partner} canManage={canManage} onMessage={flash}
+          onChanged={(districtId) => setPartner((p) => (p && p.id === partnerId ? { ...p, district_id: districtId } : p))}
+        />
+      )}
+
       {error && <div role="alert" style={{ marginTop: 16, padding: "10px 12px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, color: "#991b1b", fontSize: 13 }}>{error}</div>}
       {/* Pinned to the bottom of the screen: with the record in tabs, the
           action that raised it (a login sent, a document saved) can be far below
@@ -310,6 +334,7 @@ export default function PartnerRecord() {
           <RecordTabPanel id="safety" active={tab}>
             <SectionJumps sections={SAFETY_SECTIONS} onJump={setTab} />
             <RecordSection id="documents">
+              <UmbrellaNote umbrella={umbrella} requirements={requirements} viewer="provider" partnerName={partner.partner_name} linkTo={umbrella ? `/admin/partner-documents/${umbrella.id}` : null} />
               <RequirementsList requirements={requirements} viewer="provider" partnerName={partner.partner_name} />
               <DocumentsTable
                 s={s} orgName={orgName} today={today} onOpen={open}
@@ -345,7 +370,7 @@ export default function PartnerRecord() {
               automatically and to whom, then what has gone out. */}
           <RecordTabPanel id="people" active={tab}>
             <RecordSection id="logins">
-              <PartnerLoginsSection key={`logins:${partnerId}`} org={org} partner={partner} canManage={canManage} onMessage={flash} />
+              <PartnerLoginsSection key={`logins:${partnerId}:${loginsVersion}`} org={org} partner={partner} canManage={canManage} onMessage={flash} />
             </RecordSection>
             <RecordSection id="emails">
               <EmailsTheyGet key={`get:${partnerId}`} orgId={org?.id} partnerId={partnerId} />

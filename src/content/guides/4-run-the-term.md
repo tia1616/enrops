@@ -95,9 +95,10 @@ They also have **Help**, with short guides written for partners, and **Ask Ennie
 
 **Steps**
 1. **Partner portal** in the menu, then open the partner. If they aren't in the list, pick them under **Set up another partner**. Not there either? Add them in **Locations** first.
-2. Go to **People & emails**. Under **Give someone access**, pick the person, choose **Admin** or **Viewer**, and choose which sites they see. Tap **Give access**. The person needs an email on file; if they aren't listed, add them as a contact in **Locations** first.
-3. Optional: type a **Personal note for the sign-in email**. It goes at the top of the email.
-4. Tap **Send sign-in link** next to their name. Nothing is emailed until you tap it.
+2. If no one there can log in yet, the top of their page says **Invite** and the partner's name. Pick the person, or choose **Someone else** and type their email (they're automatically added to the partner's contacts in **Locations**, so they also get the class roster emails). Add a note if you like, and tap **Send invitation**. They get an Admin login that sees every site, and the sign-in email goes now. That's it; the steps below are for anything finer.
+3. Go to **People & emails**. Under **Give someone access**, pick the person, choose **Admin** or **Viewer**, and choose which sites they see. Tap **Give access**. The person needs an email on file; if they aren't listed, add them as a contact in **Locations** first.
+4. Optional: type a **Personal note for the sign-in email**. It goes at the top of the email.
+5. Tap **Send sign-in link** next to their name. Nothing is emailed until you tap it.
 
 **Ennie's advice**
 - Partners sign in at enrops.com/partner with their email. There's no password.
@@ -114,6 +115,8 @@ They also have **Help**, with short guides written for partners, and **Ask Ennie
 
 **Ennie's advice**
 - A document shared with every partner shows on each partner's page. Upload it once.
+- **Schools in a district:** the district holds your insurance, not each school, and a district isn't asked for a partner agreement. A district asks for just two things by default: insurance and its own background or volunteer check. enrops links a district's partner page to the district in **Locations** automatically when the names match; the page then lists its schools. Every public or charter school whose site is in that district isn't asked for its own insurance, agreement or license. Its instructor checks (background check, training, code of conduct, mandatory reporter) stay on as usual, and a check the district adds from its own login, like a district volunteer form, applies to all its schools. If the names don't match, the district's partner page asks **Which district is this?** once. The school still sees your insurance; it just isn't on their to-do list.
+- The sign-in link in every email opens an enrops page with a **Sign in** button. School email systems open links to scan them, which used to use the link up before the person clicked. The button stops that.
 - **What they require** is the list the partner set. **Decision** is whether they've accepted your record.
 - A partner can add a document to your record itself, such as their agreement, a scope of work or a form to fill in. You and your other admins get an email when they do (reply to it to answer them). It shows under **Documents** marked **From** and the partner's name, counts toward what they require, and gets the usual expiry reminders. You can **Manage** it like your own.
 - When a partner asks you to sign one, it shows **Needs your signature** and is on your to-do list. Tap **Sign** (or **Review and sign**), open the document, type your full name and tick the box. An owner or admin signs. enrops adds a signature page to the end of the PDF, the signed copy replaces theirs for both of you, and the partner gets an email. The file they sent stays under **Earlier versions**. An agreement waiting for your signature doesn't count toward what they require until you sign it.

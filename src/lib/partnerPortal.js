@@ -6,6 +6,7 @@
 
 import { supabase } from "./supabase";
 import { withClearances, partnerReturnUrlFor } from "./partnerPortalLogic.js";
+import { groupingDistricts } from "./districts.js";
 
 /** Every grant this provider has made, with the contact and partner it belongs to. */
 export async function listPortalAccess(orgId) {
@@ -29,6 +30,26 @@ export async function listGrantableContacts(orgId) {
     .order("contact_name", { ascending: true });
   if (error) throw error;
   return (data ?? []).filter((c) => (c.contact_email || "").trim());
+}
+
+/**
+ * Add a person as a contact for a partner (the same row Locations shows and
+ * edits; a login always hangs off one). Role 'operational', like any contact
+ * you'd add there, so they get the class roster emails. Returns the new id.
+ */
+export async function addPartnerContact(orgId, partnerId, { name, email }) {
+  const { data, error } = await supabase
+    .from("partner_contacts")
+    .insert({
+      organization_id: orgId, partner_id: partnerId,
+      contact_name: (name || "").trim() || null,
+      contact_email: email.trim().toLowerCase(),
+      contact_role: "operational", source: "manual",
+    })
+    .select("id")
+    .single();
+  if (error) throw error;
+  return data.id;
 }
 
 /**
@@ -207,6 +228,49 @@ export async function removeInstructorClearance(id) {
  * applied by the database (partner_requirements_for, 20261026a). Readable by
  * the provider's members and that partner's own logins; empty for anyone else.
  */
+/**
+ * The district partner that holds a school's insurance
+ * (20261203b), derived from the district its sites are in: { id, name } or null.
+ * Same readers as the requirements: the provider's members and the school's own logins.
+ */
+export async function getPartnerUmbrella(partnerId) {
+  const { data, error } = await supabase.rpc("partner_umbrella", { p_partner_id: partnerId });
+  if (error) throw error;
+  const row = (data ?? [])[0];
+  return row ? { id: row.umbrella_id, name: row.umbrella_name } : null;
+}
+
+/** On a district's partner record: which district it is (null clears it). Owner/admin. */
+export async function setPartnerDistrict(orgId, partnerId, districtId) {
+  const { data, error } = await supabase
+    .from("partners")
+    .update({ district_id: districtId || null })
+    .eq("organization_id", orgId).eq("id", partnerId)
+    .select("id");
+  if (error) throw error;
+  if (!data?.length) throw new Error("Couldn't save. Only an owner or admin can change this.");
+}
+
+/** Real districts (not single schools with their own calendar) for the picker. */
+export async function listGroupingDistricts(orgId) {
+  const { data, error } = await supabase
+    .from("districts").select("id, name, district_type")
+    .eq("organization_id", orgId).order("name");
+  if (error) throw error;
+  return groupingDistricts(data ?? []);
+}
+
+/**
+ * The schools a district partner holds the paperwork for, by the same rule the
+ * requirements use (partner_district_schools -> private.partner_umbrella_id),
+ * so this list never shows a school that is still asked for its own.
+ */
+export async function listDistrictSchools(partnerId) {
+  const { data, error } = await supabase.rpc("partner_district_schools", { p_partner_id: partnerId });
+  if (error) throw error;
+  return (data ?? []).map((r) => ({ id: r.partner_id, partner_name: r.partner_name }));
+}
+
 export async function listPartnerRequirements(partnerId) {
   const { data, error } = await supabase.rpc("partner_requirements_for", { p_partner_id: partnerId });
   if (error) throw error;

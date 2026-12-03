@@ -20,7 +20,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { listPartnerInstructors, listPartnerRequirements, logPartnerPortalEvent } from "../../lib/partnerPortal.js";
+import { listPartnerInstructors, listPartnerRequirements, logPartnerPortalEvent, getPartnerUmbrella } from "../../lib/partnerPortal.js";
 import {
   listProviderDocuments, openDocumentInNewTab, partnerAddDocument, partnerUpdateDocument, partnerRemoveDocument,
 } from "../../lib/providerDocuments.js";
@@ -28,7 +28,7 @@ import ModalShell from "../../components/ModalShell.jsx";
 import ProviderDocumentForm from "../admin/ProviderDocumentForm.jsx";
 import { providerSummary, requiredKeys } from "../../lib/partnerPortalLogic.js";
 import { PartnerShell, PartnerSignIn, NoAccess, useMemberships, todayIso, useRequirementsControl, settingsHref, partnerNamesOf } from "./partnerShared.jsx";
-import { DocumentsTable, InstructorGrid, RecordSummary, RegistrationLine, RequirementsList } from "./ProviderRecord.jsx";
+import { DocumentsTable, InstructorGrid, RecordSummary, RegistrationLine, RequirementsList, UmbrellaNote } from "./ProviderRecord.jsx";
 import PartnerDecision from "./PartnerDecision.jsx";
 import EmailsSent from "./EmailsSent.jsx";
 import PartnerMessageModal, { MessageButton } from "./PartnerMessageModal.jsx";
@@ -69,6 +69,8 @@ export default function PartnerProviderDetail() {
   // undefined = loading, null = could not load (everything then counts as
   // required: a host sees too much rather than having a gap hidden).
   const [requirements, setRequirements] = useState(undefined);
+  // The district that holds this school's insurance (20261203b).
+  const [umbrella, setUmbrella] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [openError, setOpenError] = useState("");
   const [messaging, setMessaging] = useState(false); // the Message box (20261130a)
@@ -102,7 +104,7 @@ export default function PartnerProviderDetail() {
 
   useEffect(() => {
     setDocs(null); setInstructors(null); setRequirements(undefined); setLoadError("");
-    setEmailCount(null); setDecision(null); setForm(null); setNotice("");
+    setEmailCount(null); setDecision(null); setForm(null); setNotice(""); setUmbrella(null);
     if (!m) return;
     let cancelled = false;
     // The view log: this partner opened this provider's record.
@@ -116,6 +118,9 @@ export default function PartnerProviderDetail() {
     listPartnerRequirements(m.partner_id)
       .then((r) => { if (!cancelled) setRequirements(r); })
       .catch(() => { if (!cancelled) setRequirements(null); });
+    getPartnerUmbrella(m.partner_id)
+      .then((u) => { if (!cancelled) setUmbrella(u); })
+      .catch(() => { if (!cancelled) setUmbrella(null); });
     return () => { cancelled = true; };
   }, [m]);
 
@@ -247,6 +252,7 @@ export default function PartnerProviderDetail() {
           <RecordTabPanel id="safety" active={tab}>
             <SectionJumps sections={SAFETY_SECTIONS} onJump={setTab} />
             <RecordSection id="documents">
+              <UmbrellaNote umbrella={umbrella} requirements={requirements} />
               <RequirementsList requirements={requirements} />
               {/* Changing the list is a Settings job (the partner menu, 2026-12-01). */}
               {reqControl?.can_edit && (

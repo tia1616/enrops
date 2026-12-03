@@ -57,7 +57,9 @@ export async function listPartners(orgId) {
 export async function getPartner(orgId, partnerId) {
   const { data, error } = await supabase
     .from("partners")
-    .select("id, partner_name, inactive")
+    // partner_type + district_id: the district link on a district's page (20261203b;
+    // the column must exist before this ships, so the migration goes first).
+    .select("id, partner_name, inactive, partner_type, district_id")
     .eq("organization_id", orgId)
     .eq("id", partnerId)
     .maybeSingle();
