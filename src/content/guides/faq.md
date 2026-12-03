@@ -16,7 +16,7 @@ Go to enrops.com/login and use Google, or tap **Email me a sign-in link**. There
 No. Type a name, a short description and a price. See **Build your first class**.
 
 ### Can I change things after my class is live? {#faq-edit-live}
-Yes. The name, price, times and dates can all be edited after you publish. Families who already registered keep the price they paid.
+Yes. The name, price, times and dates can all be edited after you publish. Families who already registered keep the price they paid. Changing the dates moves them for families already registered, and nobody is emailed about it. To let families know, use **Message families**.
 
 ### Can I put registration on my own website? {#faq-embed}
 Yes. On **Programs**, tap **Add to your website** and **Copy code**. Or link to your page, or print the QR code. See **Publish it and share your link**.
