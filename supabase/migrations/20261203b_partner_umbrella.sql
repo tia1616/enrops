@@ -218,8 +218,14 @@ as $function$
            -- own defaults.
            else coalesce(r.required, case when ur.required then true end, case when me.is_district then d.district_required else d.required end)
          end,
-         case when r.required is null and not d.business and ur.required then ux.detail else x.detail end,
-         case when r.required is null and not d.business and ur.required then ux.source else x.source end
+         -- The district's wording (e.g. its volunteer form) reaches its schools
+         -- for any check the district asks for, ticked or on by default.
+         case when me.umbrella is not null and r.required is null and not d.business
+                   and coalesce(ur.required, d.district_required) and ux.detail is not null
+              then ux.detail else x.detail end,
+         case when me.umbrella is not null and r.required is null and not d.business
+                   and coalesce(ur.required, d.district_required) and ux.detail is not null
+              then ux.source else x.source end
   from defaults d
   cross join me
   left join public.partner_requirements r
