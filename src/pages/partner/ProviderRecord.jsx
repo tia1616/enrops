@@ -11,6 +11,7 @@
 // and how, is providerSummary() in partnerPortalLogic.js, for both.
 
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import DocumentStatusBadge from "../../components/DocumentStatusBadge.jsx";
 import {
   instructorChecklist, documentProvenance, worstBadge, REQUIREMENTS,
@@ -101,6 +102,24 @@ export function RegistrationLine({ orgId }) {
  * filled in, with where it is written (spec v3 H2 section 6, as text: no
  * automatic Met/Gap; 20261104b). Nothing when no item has words yet.
  */
+/**
+ * A school whose district holds the business paperwork (20261203b): one line,
+ * the same on both sides. The insurance and agreement still show below under
+ * "also on file"; the school just isn't asked for its own.
+ */
+export function UmbrellaNote({ umbrella, viewer = "partner", partnerName, linkTo = null }) {
+  if (!umbrella) return null;
+  const name = linkTo
+    ? <Link to={linkTo} className="font-semibold text-j2s-purple underline">{umbrella.name}</Link>
+    : <span className="font-semibold">{umbrella.name}</span>;
+  return (
+    <div className="mt-5 rounded-2xl bg-white p-4 text-sm text-j2s-ink/80 shadow-card">
+      {viewer === "provider" ? `${partnerName} is` : "You're"} part of {name}, which handles agreements and insurance.
+      {" "}{viewer === "provider" ? "They aren't asked for their own." : "You aren't asked for your own."}
+    </div>
+  );
+}
+
 export function RequirementsList({ requirements, viewer = "partner", partnerName }) {
   const rows = (requirements || []).filter((r) => r.required && (r.detail || "").trim());
   if (rows.length === 0) return null;

@@ -30,6 +30,8 @@ Open a provider from **Safety** or **Home**. You see:
 - **Instructors at your sites:** each instructor's background check, training and signed forms. Click any cell to see where it came from.
 - **Emails sent:** the reminders enrops sent the provider about your record, so you can see they were told.
 
+If your school is part of a district, the record may say your district handles agreements and insurance. Then you aren't asked for your own: the district holds them. You can still open the provider's insurance under **Documents**.
+
 enrops shows the status the provider's screening partner reports. It does not run or certify checks.
 
 ## Give a provider a document {#p-add-document}

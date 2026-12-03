@@ -1,0 +1,43 @@
+// A school's district holds its agreements and insurance (20261203b). These pin
+// the rules that live in SQL and in the page wiring, so a later edit can't
+// quietly widen or drop them.
+import { readFileSync } from 'node:fs';
+
+let pass = 0, fail = 0;
+function eq(name, actual, expected) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  if (ok) { pass++; console.log(`PASS  ${name}`); } else { fail++; console.error(`FAIL  ${name} (got ${JSON.stringify(actual)})`); }
+}
+const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
+const sql = read('../../supabase/migrations/20261203b_partner_umbrella.sql');
+
+// Reuse, not a second link: the school's district comes from its sites.
+eq('no per-school parent column', /parent_partner_id/.test(sql), false);
+eq('derived from program_locations.district_id', sql.includes('on d.id = pl.district_id'), true);
+eq('only public and charter schools get a district partner', sql.includes("c.partner_type in ('public_school', 'charter_school')"), true);
+eq('only a real district, never a single school with its own calendar', sql.includes("d.district_type = 'district'"), true);
+eq('archived sites do not count', sql.includes('coalesce(pl.archived, false) = false'), true);
+eq('sites in two districts: no district partner', sql.includes('pl2.district_id is distinct from pl.district_id'), true);
+eq('one partner record per district', sql.includes('partners_district_id_uniq'), true);
+eq('guard: same provider, real district', sql.includes("v_district.district_type is distinct from 'district'"), true);
+eq('anon cannot ask who a school belongs to', sql.includes('revoke all on function public.partner_umbrella(uuid) from public, anon;'), true);
+eq('auto-link only exact, one-to-one name matches', sql.includes('having count(*) = 1'), true);
+// Business items default off only for a school with a district partner; instructor
+// items fall back to the district's choice, then the usual default.
+eq('business default off with a district', sql.includes('case when me.umbrella is not null then false else d.required end'), true);
+eq('instructor items follow the district', sql.includes('coalesce(r.required, ur.required, d.required)'), true);
+
+// Page wiring.
+const page = read('../pages/admin/PartnerRecord.jsx');
+eq('invite card only for owners/admins', /\{canManage && \(\s*<PartnerInviteCard/.test(page), true);
+eq('district pick only on a school district', page.includes('partner.partner_type === "school_district" && ('), true);
+eq('logins list reloads after an invite', page.includes('key={`logins:${partnerId}:${loginsVersion}`}'), true);
+const card = read('../pages/admin/PartnerInviteCard.jsx');
+eq('invite card hides once anyone can log in', card.includes('state.grants.length > 0'), true);
+eq('invite asks before emailing', card.includes('window.confirm('), true);
+eq('invite reuses the one grant + send path', card.includes('grantPortalAccess(org.id, person.id, "host_admin", null)') && card.includes('sendPartnerSignInLink(org, email, note)'), true);
+const partnerSide = read('../pages/partner/PartnerProviderDetail.jsx');
+eq("the school's own page says who handles it", partnerSide.includes('<UmbrellaNote umbrella={umbrella} />'), true);
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
