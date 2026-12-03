@@ -107,6 +107,7 @@ const TimeSavedPage = lazy(() => import('./pages/admin/TimeSavedPage.jsx'));
 // Instructor + onboarding: a separate audience from the parent money path.
 const InstructorPortal = lazy(() => import('./pages/portal/InstructorPortal.jsx'));
 const GoogleAuthCallback = lazy(() => import('./pages/auth/GoogleAuthCallback.jsx'));
+const AuthContinue = lazy(() => import('./pages/auth/AuthContinue.jsx'));
 const ErrorPage = lazy(() => import('./pages/error/ErrorPage.jsx'));
 const OnboardingRouter = lazy(() => import('./pages/onboarding/OnboardingRouter.jsx'));
 const DeclinedPage = lazy(() => import('./pages/onboarding/DeclinedPage.jsx'));
@@ -334,6 +335,8 @@ export default function App() {
       <Route path="/:slug/admin" element={<Navigate to="/admin" replace />} />
       <Route path="/:slug/admin/*" element={<Navigate to="/admin" replace />} />
       <Route path="/auth/google/callback" element={<GoogleAuthCallback />} />
+      {/* Sign-in emails land here: signs in on a tap, so email scanners can't use the link up. */}
+      <Route path="/auth/continue" element={<AuthContinue />} />
       <Route path="/error" element={<ErrorPage />} />
       {/* Onboarding is now part of the instructor portal at /j2s/instructor.
           /:slug/onboarding still resolves for backward compat with old magic

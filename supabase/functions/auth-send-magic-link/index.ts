@@ -27,6 +27,7 @@ import { logPlatformEvent, FEATURE, ACTION } from '../_shared/logPlatformEvent.t
 import { loadOrgBrand, formatFromAddress } from '../_shared/orgBrand.ts';
 import { isEmailAllowed } from '../_shared/emailGuard.ts';
 import { partnerPortalWhat, partnerNoteBlock, cleanPartnerNote } from './partnerEmail.ts';
+import { scannerSafeLink } from '../_shared/scannerSafeLink.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -282,7 +283,11 @@ serve(async (req: Request) => {
         options: { redirectTo },
       });
       if (linkData?.properties?.action_link) {
-        signInUrl = linkData.properties.action_link;
+        // Through our own "Sign in" page, so an email scanner (Microsoft 365
+        // at school districts) can't use the one-time link up first
+        // (_shared/scannerSafeLink.ts). Falls back to the plain link.
+        signInUrl = scannerSafeLink(linkData.properties.action_link, linkData.properties.hashed_token, 'magiclink')
+          ?? linkData.properties.action_link;
         console.log(`Magic link generated for ${email}`);
       } else {
         console.warn('generateLink returned no action_link:', linkErr?.message);
