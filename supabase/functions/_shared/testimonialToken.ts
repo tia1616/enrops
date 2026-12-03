@@ -85,5 +85,7 @@ export function dropEmptyTestimonialLines(
       out = out.slice(0, startEnd) + out.slice(endAt);
     }
   }
-  return out;
+  // An emptied bullet would still draw a dot (postCleanCopy only removes empty
+  // <p>), and a list left with no bullets would draw a gap.
+  return out.replace(/<li\b[^>]*>\s*<\/li>/gi, "").replace(/<(ul|ol)\b[^>]*>\s*<\/\1>/gi, "");
 }

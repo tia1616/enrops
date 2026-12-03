@@ -83,6 +83,14 @@ Deno.test("subject (single line): token dropped, subject kept", () => {
   );
 });
 
+Deno.test("html: token as a bullet -> the bullet goes, and an emptied list goes", () => {
+  assertEquals(
+    dropEmptyTestimonialLines(`<ul><li>A</li><li>${T}</li></ul>`, H),
+    "<ul><li>A</li></ul>",
+  );
+  assertEquals(dropEmptyTestimonialLines(`<p>Hi</p><ul><li>${T}</li></ul>`, H), "<p>Hi</p>");
+});
+
 Deno.test("no token: text untouched", () => {
   const s = "<p>Hello<br>World</p>";
   assertEquals(dropEmptyTestimonialLines(s, H), s);
