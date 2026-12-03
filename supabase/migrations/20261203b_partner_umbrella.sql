@@ -213,11 +213,13 @@ as $function$
            when d.business then coalesce(r.required, case when me.umbrella is not null then false when me.is_district then d.district_required else d.required end)
            -- A school under a district: the district's own ticked choice, else
            -- the usual default (Jessica 2026-12-03: schools keep training, code
-           -- of conduct and mandatory reporter on). A district: its own defaults.
-           else coalesce(r.required, ur.required, case when me.is_district then d.district_required else d.required end)
+           -- of conduct and mandatory reporter on). A district can ADD a check
+           -- for its schools (ticked), never take one away. A district: its
+           -- own defaults.
+           else coalesce(r.required, case when ur.required then true end, case when me.is_district then d.district_required else d.required end)
          end,
-         case when r.required is null and not d.business and ur.required is not null then ux.detail else x.detail end,
-         case when r.required is null and not d.business and ur.required is not null then ux.source else x.source end
+         case when r.required is null and not d.business and ur.required then ux.detail else x.detail end,
+         case when r.required is null and not d.business and ur.required then ux.source else x.source end
   from defaults d
   cross join me
   left join public.partner_requirements r
