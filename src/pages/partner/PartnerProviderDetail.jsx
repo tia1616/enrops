@@ -252,7 +252,7 @@ export default function PartnerProviderDetail() {
           <RecordTabPanel id="safety" active={tab}>
             <SectionJumps sections={SAFETY_SECTIONS} onJump={setTab} />
             <RecordSection id="documents">
-              <UmbrellaNote umbrella={umbrella} />
+              <UmbrellaNote umbrella={umbrella} requirements={requirements} />
               <RequirementsList requirements={requirements} />
               {/* Changing the list is a Settings job (the partner menu, 2026-12-01). */}
               {reqControl?.can_edit && (

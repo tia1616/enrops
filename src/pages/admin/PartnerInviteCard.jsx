@@ -51,18 +51,26 @@ export default function PartnerInviteCard({ org, partner, onInvited, onMessage }
     const withNote = note.trim() ? `\n\nYour note goes with it:\n"${note.trim().slice(0, 300)}${note.trim().length > 300 ? "..." : ""}"` : "";
     if (!window.confirm(`Invite ${name} (${email}) to see ${partner.partner_name}'s page? They get an Admin login that sees every site, and a sign-in email now.${withNote}`)) return;
     setBusy(true); setError("");
+    // Two steps: give access, then email. If the email fails, the access stays
+    // (a retry here would be refused as a duplicate), so say so and hand over to
+    // "Send sign-in link" in People & emails.
     try {
       await grantPortalAccess(org.id, person.id, "host_admin", null);
+    } catch (err) {
+      setError(`Couldn't give access: ${err?.message ?? "unknown error"}`);
+      setBusy(false);
+      return;
+    }
+    try {
       const outcome = await sendPartnerSignInLink(org, email, note);
       if (outcome === "sent") onMessage?.(`Invitation sent to ${email}.`);
       else if (outcome === "suppressed_on_staging") onMessage?.("Access given. Not emailed: this is the staging site, which only emails test inboxes.");
       else onMessage?.("Access given, but the email couldn't be confirmed. Check People & emails.");
-      onInvited?.();
-      await load();
     } catch (err) {
-      setError(`Couldn't send the invitation: ${err?.message ?? "unknown error"}`);
+      onMessage?.(`Access given, but the email didn't send (${err?.message ?? "unknown error"}). Use Send sign-in link in People & emails.`);
     } finally {
       setBusy(false);
+      onInvited?.(); // reloads the logins list and this card (which then hides)
     }
   }
 

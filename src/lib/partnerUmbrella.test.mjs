@@ -37,7 +37,10 @@ eq('invite card hides once anyone can log in', card.includes('state.grants.lengt
 eq('invite asks before emailing', card.includes('window.confirm('), true);
 eq('invite reuses the one grant + send path', card.includes('grantPortalAccess(org.id, person.id, "host_admin", null)') && card.includes('sendPartnerSignInLink(org, email, note)'), true);
 const partnerSide = read('../pages/partner/PartnerProviderDetail.jsx');
-eq("the school's own page says who handles it", partnerSide.includes('<UmbrellaNote umbrella={umbrella} />'), true);
+eq("the school's own page says who handles it", partnerSide.includes('<UmbrellaNote umbrella={umbrella} requirements={requirements} />'), true);
+eq('district schools list uses the same rule', sql.includes('private.partner_umbrella_id(c.id) = p_partner_id'), true);
+eq('a recategorised district stops being one', sql.includes("and u.partner_type = 'school_district'"), true);
+eq('a failed email after access hands over, never retries the grant', card.includes('Use Send sign-in link in People & emails'), true);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

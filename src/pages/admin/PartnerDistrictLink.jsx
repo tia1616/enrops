@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { listGroupingDistricts, listSchoolsInDistrict, setPartnerDistrict } from "../../lib/partnerPortal.js";
+import { listGroupingDistricts, listDistrictSchools, setPartnerDistrict } from "../../lib/partnerPortal.js";
 
 const INK = "#1a1a1a";
 const MUTED = "#6b6b6b";
@@ -32,11 +32,11 @@ export default function PartnerDistrictLink({ org, partner, canManage, onChanged
     let cancelled = false;
     setSchools(null);
     if (!districtId) { setSchools([]); return undefined; }
-    listSchoolsInDistrict(org.id, districtId)
-      .then((s) => { if (!cancelled) setSchools(s.filter((x) => x.id !== partner.id)); })
+    listDistrictSchools(partner.id)
+      .then((s) => { if (!cancelled) setSchools(s); })
       .catch(() => { if (!cancelled) setSchools([]); });
     return () => { cancelled = true; };
-  }, [org.id, districtId, partner.id]);
+  }, [districtId, partner.id]);
 
   async function change(next) {
     if (busy) return;
@@ -79,7 +79,7 @@ export default function PartnerDistrictLink({ org, partner, canManage, onChanged
       {districtId && schools && (
         <div style={{ marginTop: 10, fontSize: 13, color: MUTED, lineHeight: 1.6 }}>
           {schools.length === 0
-            ? "No school partners have a site in this district yet."
+            ? "No school partners have all their sites in this district yet."
             : <>Schools in it ({schools.length}):{" "}
                 {schools.map((s, i) => (
                   <span key={s.id}>{i > 0 && ", "}<Link to={`/admin/partner-documents/${s.id}`} style={{ color: BRIGHT }}>{s.partner_name}</Link></span>

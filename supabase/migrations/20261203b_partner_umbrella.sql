@@ -89,6 +89,8 @@ as $$
     on d.id = pl.district_id and d.district_type = 'district'
   join public.partners u
     on u.district_id = d.id and u.organization_id = c.organization_id and u.id <> c.id
+   -- Recategorised away from a district, it stops holding anyone's paperwork.
+   and u.partner_type = 'school_district'
   where c.id = p_partner_id
     and c.partner_type in ('public_school', 'charter_school')
     -- Every active site with a district must be in the same one.
@@ -175,6 +177,35 @@ end;
 $$;
 revoke all on function public.partner_umbrella(uuid) from public, anon;
 grant execute on function public.partner_umbrella(uuid) to authenticated, service_role;
+
+-- 4b. The schools a district partner holds the paperwork for, by the SAME rule
+-- (partner_umbrella_id), so the district's page never lists a school that is
+-- still asked for its own. The provider's members only.
+create or replace function public.partner_district_schools(p_partner_id uuid)
+returns table(partner_id uuid, partner_name text)
+language plpgsql
+stable security definer
+set search_path = ''
+as $$
+declare
+  v_org uuid;
+begin
+  select p.organization_id into v_org from public.partners p where p.id = p_partner_id;
+  if v_org is null or not public.is_org_member(v_org) then
+    return;
+  end if;
+  return query
+    select c.id, c.partner_name
+    from public.partners c
+    where c.organization_id = v_org
+      and c.partner_type in ('public_school', 'charter_school')
+      and coalesce(c.inactive, false) = false
+      and private.partner_umbrella_id(c.id) = p_partner_id
+    order by c.partner_name;
+end;
+$$;
+revoke all on function public.partner_district_schools(uuid) from public, anon;
+grant execute on function public.partner_district_schools(uuid) to authenticated, service_role;
 
 -- 5. Link the districts whose partner record has exactly the same name --------
 -- Unambiguous only: same provider, a school_district partner, a real district,

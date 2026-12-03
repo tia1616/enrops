@@ -239,24 +239,14 @@ export async function listGroupingDistricts(orgId) {
 }
 
 /**
- * The school partners whose sites are in a district (active sites only),
- * for the district partner's page. Names only; the database decides each
- * school's umbrella (private.partner_umbrella_id).
+ * The schools a district partner holds the paperwork for, by the same rule the
+ * requirements use (partner_district_schools -> private.partner_umbrella_id),
+ * so this list never shows a school that is still asked for its own.
  */
-export async function listSchoolsInDistrict(orgId, districtId) {
-  const { data, error } = await supabase
-    .from("program_locations")
-    .select("partner:partners(id, partner_name, partner_type, inactive)")
-    // archived may be null on older rows: "not true", as the database's coalesce(archived, false).
-    .eq("organization_id", orgId).eq("district_id", districtId).not("archived", "is", true)
-    .not("partner_id", "is", null);
+export async function listDistrictSchools(partnerId) {
+  const { data, error } = await supabase.rpc("partner_district_schools", { p_partner_id: partnerId });
   if (error) throw error;
-  const seen = new Map();
-  for (const r of data ?? []) {
-    const p = r.partner;
-    if (p && !p.inactive && (p.partner_type === "public_school" || p.partner_type === "charter_school")) seen.set(p.id, p);
-  }
-  return [...seen.values()].sort((a, b) => a.partner_name.localeCompare(b.partner_name));
+  return (data ?? []).map((r) => ({ id: r.partner_id, partner_name: r.partner_name }));
 }
 
 export async function listPartnerRequirements(partnerId) {

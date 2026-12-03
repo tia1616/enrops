@@ -107,15 +107,18 @@ export function RegistrationLine({ orgId }) {
  * the same on both sides. The insurance and agreement still show below under
  * "also on file"; the school just isn't asked for its own.
  */
-export function UmbrellaNote({ umbrella, viewer = "partner", partnerName, linkTo = null }) {
+export function UmbrellaNote({ umbrella, requirements, viewer = "partner", partnerName, linkTo = null }) {
   if (!umbrella) return null;
   const name = linkTo
     ? <Link to={linkTo} className="font-semibold text-j2s-purple underline">{umbrella.name}</Link>
     : <span className="font-semibold">{umbrella.name}</span>;
+  // "Not asked for their own" only while it's true: the school (or provider) can
+  // still turn insurance or the agreement back on for itself.
+  const ownAsked = (requirements || []).some((r) => r.required && (r.requirement_key === "insurance" || r.requirement_key === "partner_agreement"));
   return (
     <div className="mt-5 rounded-2xl bg-white p-4 text-sm text-j2s-ink/80 shadow-card">
       {viewer === "provider" ? `${partnerName} is` : "You're"} part of {name}, which handles agreements and insurance.
-      {" "}{viewer === "provider" ? "They aren't asked for their own." : "You aren't asked for your own."}
+      {!ownAsked && <>{" "}{viewer === "provider" ? "They aren't asked for their own." : "You aren't asked for your own."}</>}
     </div>
   );
 }

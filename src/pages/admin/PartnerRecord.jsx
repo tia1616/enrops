@@ -334,7 +334,7 @@ export default function PartnerRecord() {
           <RecordTabPanel id="safety" active={tab}>
             <SectionJumps sections={SAFETY_SECTIONS} onJump={setTab} />
             <RecordSection id="documents">
-              <UmbrellaNote umbrella={umbrella} viewer="provider" partnerName={partner.partner_name} linkTo={umbrella ? `/admin/partner-documents/${umbrella.id}` : null} />
+              <UmbrellaNote umbrella={umbrella} requirements={requirements} viewer="provider" partnerName={partner.partner_name} linkTo={umbrella ? `/admin/partner-documents/${umbrella.id}` : null} />
               <RequirementsList requirements={requirements} viewer="provider" partnerName={partner.partner_name} />
               <DocumentsTable
                 s={s} orgName={orgName} today={today} onOpen={open}
