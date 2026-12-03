@@ -172,7 +172,10 @@ as $$
        and p_place = any(t.allowed_on)
   ),
   best as (
-    select c.*, row_number() over (order by c.id) as rn, count(*) over () as n
+    -- Ordered by the quote itself (then id), not by id alone: the pick then
+    -- depends only on what the provider wrote, so it can be predicted before a
+    -- row exists and is the same on every environment.
+    select c.*, row_number() over (order by c.quote_text, c.id) as rn, count(*) over () as n
       from cand c
      where c.tier is not null
        and (c.tier, c.srank) = (
