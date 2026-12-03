@@ -425,6 +425,7 @@ const MERGE_TOKENS = [
     { key: "vip_block", label: "VIP block", tip: "Annual pass offer (auto-suppressed per school)" },
     { key: "camp_details", label: "Camp list", tip: "Camp names, venues & dates for recipient's area" },
     { key: "program_details", label: "Program list", tip: "One row per program at this parent's school, each with its own day, start date, sessions and sign-up deadline. Use this when a school runs more than one class. Put it on its own line, not inside a sentence." },
+    { key: "testimonial_for_location", label: "Testimonial", tip: "One quote matched to this parent's school, then their program, then the kind of program, from quotes you allowed in email (Comms > Testimonials). If none matches, the whole line it sits on is left out of that parent's email." },
   ]},
 ];
 

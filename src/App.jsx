@@ -49,6 +49,7 @@ const AICampaignBuilder = lazy(() => import('./pages/admin/marketing-v2/AICampai
 const AutomationsTab = lazy(() => import('./pages/admin/marketing-v2/AutomationsTab.jsx'));
 const ContactsTab = lazy(() => import('./pages/admin/marketing-v2/ContactsTab.jsx'));
 const TemplatesTab = lazy(() => import('./pages/admin/marketing-v2/TemplatesTab.jsx'));
+const TestimonialsTab = lazy(() => import('./pages/admin/marketing-v2/TestimonialsTab.jsx'));
 const Schedule = lazy(() => import('./pages/admin/Schedule.jsx'));
 const SchedulePrint = lazy(() => import('./pages/admin/SchedulePrint.jsx'));
 const ClassSchedule = lazy(() => import('./pages/admin/ClassSchedule.jsx'));
@@ -374,6 +375,7 @@ export default function App() {
         <Route path="family-comms/automations" element={<CommsTabRoute tab="automations"><AutomationsTab /></CommsTabRoute>} />
         <Route path="family-comms/contacts" element={<CommsTabRoute tab="contacts"><ContactsTab /></CommsTabRoute>} />
         <Route path="family-comms/templates" element={<CommsTabRoute tab="templates"><TemplatesTab /></CommsTabRoute>} />
+        <Route path="family-comms/testimonials" element={<CommsTabRoute tab="testimonials"><TestimonialsTab /></CommsTabRoute>} />
         <Route path="marketing-v2" element={<Navigate to="/admin/family-comms/marketing" replace />} />
         <Route path="schedule" element={<InstructorRoute><Schedule /></InstructorRoute>} />
         <Route path="schedule/print" element={<InstructorRoute><SchedulePrint /></InstructorRoute>} />

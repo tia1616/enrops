@@ -29,6 +29,7 @@ import { isGroupingDistrict } from '../../lib/districts.js';
 import { vipBundleAllowed, fetchVipOfferingPublic } from '../../lib/vipOffering.js';
 import { fetchPrereqMap, withPrerequisites, prereqsOncePerBundle } from '../../lib/curriculumPrereqs.js';
 import PrereqLine from '../../components/PrereqLine.jsx';
+import TestimonialQuote from '../../components/TestimonialQuote.jsx';
 import StayAllDayOffer from '../../components/StayAllDayOffer.jsx';
 import { loadStayAllDayPairs, pairForProgram, stayAllDayItem } from '../../lib/stayAllDay.js';
 
@@ -254,6 +255,34 @@ export default function Home() {
         return;
       }
       setFullFlags(fullFlagMap(data));
+    })();
+    return () => { cancelled = true; };
+  }, [programIdKey, org?.id]);
+
+  // One testimonial per class card (program id -> { quote_text, credit_line }).
+  // Same keying as the full flags above: one call per catalog, org REQUIRED.
+  // The database decides everything - whether this provider has the slot on,
+  // which quote matches, whether it may appear on this page - so an empty map
+  // is the normal answer for most providers, and it is also what a failure
+  // gives: no quote, card exactly as before. Nothing to tell a family.
+  const [testimonials, setTestimonials] = useState({});
+  useEffect(() => {
+    if (!programIdKey || !org?.id) { setTestimonials({}); return; }
+    let cancelled = false;
+    (async () => {
+      const { data, error } = await supabase.rpc('testimonials_for_programs', {
+        p_org_id: org.id,
+        p_program_ids: programIdKey.split(','),
+      });
+      if (cancelled) return;
+      if (error) {
+        console.warn('[Home] testimonials unavailable, cards show none', error.message);
+        setTestimonials({});
+        return;
+      }
+      const map = {};
+      for (const row of data || []) map[row.program_id] = row;
+      setTestimonials(map);
     })();
     return () => { cancelled = true; };
   }, [programIdKey, org?.id]);
@@ -1264,6 +1293,7 @@ export default function Home() {
                               {scheduleStr && (
                                 <div style={{ fontSize: 13, color: '#6b6b6b', marginTop: 2 }}>{scheduleStr}</div>
                               )}
+                              <TestimonialQuote quote={testimonials[p.id]} variant="lean" />
                             </div>
                           </div>
                           <a href={p.external_registration_url} target="_blank" rel="noopener noreferrer" style={leanBtn}>Register &#8599;</a>
@@ -1292,6 +1322,7 @@ export default function Home() {
                             {scheduleStr && (
                               <div style={{ fontSize: 13, color: isProrated(p) ? '#1a1a1a' : '#6b6b6b', fontWeight: isProrated(p) ? 700 : 400, marginTop: 2 }}>{scheduleStr}</div>
                             )}
+                            <TestimonialQuote quote={testimonials[p.id]} variant="lean" />
                             {/* All-in price, stated here rather than at the Pay
                                 step. The breakdown sits underneath so the fee
                                 is never a reveal — a family sees the real
@@ -1672,6 +1703,7 @@ export default function Home() {
                                 {scheduleStr}
                               </p>
                             )}
+                            <TestimonialQuote quote={testimonials[p.id]} />
                           </div>
                           <div className="px-5 py-4">
                             <p className="text-sm text-j2s-ink/70">
@@ -1757,6 +1789,7 @@ export default function Home() {
                               {scheduleStr}
                             </p>
                           )}
+                          <TestimonialQuote quote={testimonials[p.id]} />
                         </div>
 
                         {/* Two-column pricing — #1: VIP on LEFT */}
