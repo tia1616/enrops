@@ -2713,8 +2713,13 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
           const lead = regErr
             ? "Couldn't confirm whether families are enrolled, so to be safe:"
             : `${enrolledCount} ${enrolledCount === 1 ? "family is" : "families are"} enrolled in this program.`;
+          // Says outright that saving sends nothing: operators asked before saving
+          // because the old wording left it open. True as of this writing - nothing
+          // on the save path (this handler, onUpdate, the programs triggers) emails
+          // families. If a save ever starts notifying, change this line with it.
           const ok = window.confirm(
-            `${lead} Changing the schedule will move their class dates. Save anyway?`,
+            `${lead} Changing the schedule will move their class dates. `
+            + "Families are not notified automatically. Save anyway?",
           );
           if (!ok) return false; // NOT saved; finally{} resets saving
         }
