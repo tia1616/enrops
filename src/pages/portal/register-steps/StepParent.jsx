@@ -76,7 +76,9 @@ export default function StepParent({ parent, onUpdate, guardianConfig, checkoutE
         config={guardianConfig}
         value={parent.guardian2}
         onChange={(v) => onUpdate({ guardian2: v })}
-        checkoutNote="If a child already has a second guardian on file, change it on your family page."
+        // Signed in only: a guest's child is always a new record (the guardian
+        // typed here is saved) and a guest has no family page to point at.
+        checkoutNote={confirmed ? 'If a child already has a second guardian on file, change it on your family page.' : null}
       />
     </div>
   );
