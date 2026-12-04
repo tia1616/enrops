@@ -48,7 +48,40 @@ export function byProvider(rows: DigestRow[]): [string, DigestRow[]][] {
   return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
 }
 
-const FOOTER = "enrops displays verification status from each provider's record; it does not run or certify checks.";
+/** One person at one host, and every login (one per provider) they hold there. */
+export interface DigestRecipient {
+  to: string;
+  logins: { accessId: string; rows: DigestRow[] }[];
+}
+
+/**
+ * One digest per person per host. A host contact holds one login per provider
+ * sharing with them (partners rows are per provider), so grouping by login sent
+ * one email per provider. The person is the email, case-insensitive; the host
+ * is the partner name, so a person at two hosts still gets one email for each.
+ * Recipients come back in the order first seen; rows keep the order given.
+ */
+export function groupByRecipient(rows: DigestRow[]): DigestRecipient[] {
+  const people = new Map<string, DigestRecipient>();
+  for (const r of rows) {
+    const to = (r.to_email || "").trim();
+    if (!to) continue;
+    const key = `${to.toLowerCase()}\u0000${(r.partner_name || "").trim().toLowerCase()}`;
+    if (!people.has(key)) people.set(key, { to, logins: [] });
+    const person = people.get(key)!;
+    let login = person.logins.find((l) => l.accessId === r.access_id);
+    if (!login) { login = { accessId: r.access_id, rows: [] }; person.logins.push(login); }
+    login.rows.push(r);
+  }
+  return [...people.values()];
+}
+
+/** Every row of a recipient's logins, in one list. */
+export function rowsOf(logins: { rows: DigestRow[] }[]): DigestRow[] {
+  return logins.flatMap((l) => l.rows);
+}
+
+const FOOTER ="enrops displays verification status from each provider's record; it does not run or certify checks.";
 
 export function renderDigest(
   brand: { org_name: string; logo_url: string | null; primary_color: string; page_bg_color: string },
