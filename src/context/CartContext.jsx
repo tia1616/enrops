@@ -232,7 +232,14 @@ export function CartProvider({ children }) {
   // would refuse). Stored with the cart (not in a component), so it holds across
   // reloads, other pages and other tabs.
   //
-  // A guest's cart (no owner) is kept when they sign in: it is their own typing.
+  // A GUEST'S TYPING IS CLEARED WHEN SOMEONE SIGNS IN TOO (2026-12-04). It used
+  // to be kept ("their own typing"), but nothing proves the person signing in is
+  // the person who typed: on a shared computer guest A's name and phone stayed in
+  // the parent boxes (the family's record only fills BLANK boxes), and paying
+  // signed in then wrote A's name and phone onto family B's record - found in
+  // the staging regression pass, where "Robin Regress" replaced the Mergetest
+  // parent. The email step comes first, so a family signing in has typed nothing
+  // yet and loses nothing; the classes chosen are always kept.
   //
   // SIGN-OUT IS THE SIGNED_OUT EVENT, NOT "NO USER RIGHT NOW". A missing user id
   // also happens when a stored session could not be refreshed on load (a flaky
@@ -264,7 +271,6 @@ export function CartProvider({ children }) {
   function claimCartFor(userId) {
     setCart((c) => {
       if (!userId || c.owner_user_id === userId) return c;
-      if (!c.owner_user_id) return { ...c, owner_user_id: userId };
       return familyCleared(c, userId);
     });
   }
