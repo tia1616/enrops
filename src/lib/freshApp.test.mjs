@@ -1,5 +1,5 @@
 // The newest app takes over before sign-in (2026-12-04): lib/freshApp.js.
-import { activateWaitingApp } from './freshApp.js';
+import { activateWaitingApp, takeoverSettled } from './freshApp.js';
 
 let pass = 0, fail = 0;
 function eq(name, actual, expected) {
@@ -8,7 +8,8 @@ function eq(name, actual, expected) {
 }
 
 /** A fake navigator.serviceWorker. `waiting`: a newer worker is installed; `takesOver`: it answers SKIP_WAITING. */
-function fakeSW({ reg = true, waiting = false, takesOver = true, updateThrows = false, installing = null } = {}) {
+function fakeSW(opts = {}) {
+  const { reg = true, takesOver = true, updateThrows = false, installing = null } = opts;
   const listeners = {};
   const posted = [];
   const sw = {
@@ -18,7 +19,7 @@ function fakeSW({ reg = true, waiting = false, takesOver = true, updateThrows = 
       installing,
       update: async () => { if (updateThrows) throw new Error('offline'); },
       get waiting() {
-        return !waiting ? null : {
+        return !opts.waiting ? null : {
           postMessage: (m) => {
             posted.push(m);
             if (takesOver && m?.type === 'SKIP_WAITING') setTimeout(() => (listeners.controllerchange || []).forEach((f) => f()), 5);
@@ -41,10 +42,32 @@ eq('already current', await activateWaitingApp({ sw: fakeSW() }), 'current');
 eq('an update check that fails still goes on', await activateWaitingApp({ sw: fakeSW({ updateThrows: true }) }), 'current');
 eq('a worker that never takes over: never kept waiting', await activateWaitingApp({ sw: fakeSW({ waiting: true, takesOver: false }), timeoutMs: 50 }), 'timeout');
 {
-  // A newer worker still installing: wait for it, then hand over.
+  // A newer worker still installing: it is only "waiting" once installed, so
+  // a helper that did not wait for the install would see nothing and say 'current'.
+  const opts = { waiting: false };
   const worker = { state: 'installing', fns: [], addEventListener(e, f) { this.fns.push(f); }, removeEventListener() {} };
-  setTimeout(() => { worker.state = 'installed'; worker.fns.forEach((f) => f()); }, 10);
-  eq('waits for an install in progress', await activateWaitingApp({ sw: fakeSW({ installing: worker, waiting: true }) }), 'activated');
+  const sw = fakeSW(opts);
+  const realGet = sw.getRegistration;
+  sw.getRegistration = async () => { const r = await realGet(); r.installing = worker; return r; };
+  setTimeout(() => { worker.state = 'installed'; opts.waiting = true; worker.fns.forEach((f) => f()); }, 20);
+  eq('waits for an install in progress', await activateWaitingApp({ sw }), 'activated');
+}
+{
+  // Takeover slower than the wait: signing in holds until it lands.
+  const listeners = [];
+  const sw = {
+    addEventListener: (ev, fn) => { if (ev === 'controllerchange') listeners.push(fn); },
+    getRegistration: async () => ({ installing: null, update: async () => {}, waiting: { postMessage() {} } }),
+  };
+  eq('a slow takeover times out', await activateWaitingApp({ sw, timeoutMs: 20 }), 'timeout');
+  setTimeout(() => listeners.forEach((f) => f()), 30);
+  eq('sign-in waits for it to land', await takeoverSettled(500), true);
+  eq('nothing pending afterwards', await takeoverSettled(10), true);
+}
+{
+  const sw = { addEventListener() {}, getRegistration: async () => ({ installing: null, update: async () => {}, waiting: { postMessage() {} } }) };
+  await activateWaitingApp({ sw, timeoutMs: 10 });
+  eq('a takeover that never lands: sign-in goes on after the wait', await takeoverSettled(20), false);
 }
 eq('getRegistration throwing is treated as current', await activateWaitingApp({ sw: { getRegistration: async () => { throw new Error('denied'); }, addEventListener() {} } }), 'current');
 

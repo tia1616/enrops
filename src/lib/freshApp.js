@@ -30,6 +30,11 @@ function installed(worker, ms) {
   ]);
 }
 
+// A takeover asked for and not yet done. The PWA client reloads the page when
+// it lands, so signing in must not start while one is pending: the reload would
+// come back to a used link and show "expired".
+let pendingTakeover = null;
+
 /**
  * Resolves 'none' (no service worker), 'current' (nothing newer), 'activated'
  * (a newer app took over) or 'timeout'. Never rejects.
@@ -44,8 +49,21 @@ export async function activateWaitingApp({ timeoutMs = 5000, sw = globalThis.nav
     const waiting = reg.waiting;
     if (!waiting) return 'current';
     const tookOver = new Promise((resolve) => sw.addEventListener('controllerchange', () => resolve('activated'), { once: true }));
+    pendingTakeover = tookOver;
+    tookOver.then(() => { if (pendingTakeover === tookOver) pendingTakeover = null; });
     waiting.postMessage({ type: 'SKIP_WAITING' });
     return tookOver;
   })().catch(() => 'current');
   return Promise.race([work, settle(timeoutMs).then(() => 'timeout')]);
+}
+
+/**
+ * Before signing in: if a takeover is still on its way, give it up to `ms` to
+ * land (and reload the page, harmlessly, before the link is used). Resolves
+ * true when nothing is pending, false when it is still pending after `ms`.
+ */
+export async function takeoverSettled(ms = 4000) {
+  const p = pendingTakeover;
+  if (!p) return true;
+  return Promise.race([p.then(() => true), settle(ms).then(() => false)]);
 }

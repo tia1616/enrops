@@ -14,7 +14,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../../lib/supabase.js";
 import { readContinueParams } from "../../lib/authContinue.js";
-import { activateWaitingApp } from "../../lib/freshApp.js";
+import { activateWaitingApp, takeoverSettled } from "../../lib/freshApp.js";
 import EnropsWordmark from "../../components/EnropsWordmark.jsx";
 
 const PURPLE = "#1C004F";
@@ -38,6 +38,9 @@ export default function AuthContinue() {
   async function signIn() {
     if (busy || !ready || !tokenHash) return;
     setBusy(true);
+    // A slow takeover that is still on its way would reload this page mid
+    // sign-in; let it land first (it reloads before the link is used).
+    await takeoverSettled();
     let error;
     try {
       ({ error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type }));
