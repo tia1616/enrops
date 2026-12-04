@@ -118,17 +118,13 @@ export default function Register() {
   // so their saved children are offered instead of being typed again - and
   // re-registering a child reuses their record rather than making a duplicate.
   const { user: authUser, signOut, loading: authLoading } = useAuth();
-  const signedInEmail = (authUser?.email || '').trim().toLowerCase();
-  // The registration's email once the first step is done: the signed-in
-  // family's, or the one a guest typed (a new family, or Skip). '' = still on
-  // the email step. A session always wins over a guest email from earlier.
-  const checkoutEmail = signedInEmail || String(cart.guest_email || '').trim().toLowerCase();
-  // { parent, children, contactsByStudent, loadedFor } for THIS login at THIS
+  // { parent, children, contactsByStudent, loadedFor, failedFor } for THIS login at THIS
   // business. RLS does the authorization: parents_see_own_students and
   // student_contacts_parent_read return only this family's rows. `loadedFor` is
   // the user id the lists belong to, so nothing is judged against a load that has
   // not finished (or that belongs to the previous login).
-  const emptySavedFamily = { parent: null, children: [], contactsByStudent: new Map(), loadedFor: null };
+  // `failedFor`: the user id whose read FAILED (see the catch below).
+  const emptySavedFamily = { parent: null, children: [], contactsByStudent: new Map(), loadedFor: null, failedFor: null };
   const [savedFamily, setSavedFamily] = useState(emptySavedFamily);
   // Bumped to re-read the family (see the visibilitychange effect below).
   const [savedFamilyReload, setSavedFamilyReload] = useState(0);
@@ -136,6 +132,29 @@ export default function Register() {
   // object on every tab-back, which would reload this (and re-fill the form) each
   // time the family switches tabs.
   const authUserId = authUser?.id || null;
+  // A LOGIN IS NOT NECESSARILY A FAMILY (2026-12-04). A school partner, an
+  // instructor or staff member signed in elsewhere on the site is still signed in
+  // here, and their login is not the family registering: treating it as one
+  // locked the registration's email to the partner's own. So the session counts
+  // only once it has a family record (claim_parent_record, below). A login with
+  // none goes through the email step like any guest and stays signed in where
+  // it was. A family gets a session only from a code we sent to a family on
+  // file, so a real family always has a record. If the read FAILS we cannot
+  // tell, and the login is treated as the family (the server decides with the
+  // same claim either way; "Use a different email" is always there).
+  const familyLoginKnown = !!authUserId
+    && (savedFamily.loadedFor === authUserId || savedFamily.failedFor === authUserId);
+  const isFamilyLogin = familyLoginKnown
+    && (savedFamily.failedFor === authUserId || !!savedFamily.parent);
+  // Still finding out: don't flash the email step at a family who is signed in.
+  const checkingLogin = authLoading || (!!authUserId && !familyLoginKnown);
+  // The signed-in FAMILY's email, '' when there is none (a guest, or a login
+  // that is not a family). Every "signed in" decision on this page reads this.
+  const signedInEmail = isFamilyLogin ? (authUser?.email || '').trim().toLowerCase() : '';
+  // The registration's email once the first step is done: the signed-in
+  // family's, or the one a guest typed (a new family, or Skip). '' = still on
+  // the email step. A family session always wins over a guest email from earlier.
+  const checkoutEmail = signedInEmail || String(cart.guest_email || '').trim().toLowerCase();
   useEffect(() => {
     let cancelled = false;
     if (!authUserId || !ORG_ID) {
@@ -200,8 +219,16 @@ export default function Register() {
       } catch (e) {
         // Not marked loaded: a failed read must not make a picked child look
         // like someone else's and unpick them. The family just sees no picker.
+        // A RE-read that fails (back from another tab) keeps what this login
+        // already showed, family or not. A FIRST read that fails records
+        // `failedFor`, so the page stops waiting and treats the login as the
+        // family (see isFamilyLogin).
         console.warn('[register] saved family unavailable:', e?.message);
-        if (!cancelled) setSavedFamily(emptySavedFamily);
+        if (!cancelled) {
+          setSavedFamily((prev) => (prev.loadedFor === authUserId
+            ? prev
+            : { ...emptySavedFamily, failedFor: authUserId }));
+        }
       }
     })();
     return () => { cancelled = true; };
@@ -1397,7 +1424,10 @@ export default function Register() {
               />
             </div>
           )}
-          {step === 0 && !checkoutEmail && (
+          {step === 0 && !checkoutEmail && checkingLogin && (
+            <p className="py-8 text-center text-j2s-ink/60">One moment…</p>
+          )}
+          {step === 0 && !checkoutEmail && !checkingLogin && (
             // No pre-filled email: after a sign-out the card mounts before the
             // previous family's address is cleared from the cart, and a shared
             // computer must not offer the last family's email to the next.
