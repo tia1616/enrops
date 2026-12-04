@@ -18,6 +18,7 @@ import EnropsWordmark from '../../components/EnropsWordmark.jsx';
 //   - org_member (admin/owner)                  -> /admin
 //   - instructor (active in instructors table)  -> /:slug/instructor
 //   - signed-in but neither (parent / family)   -> /j2s (parent portal)
+//   - none of those, holds a host partner login -> /partner (2026-12-04)
 //   - not signed in + PWA                       -> /admin/login (universal)
 //   - not signed in + browser                   -> render State 1
 export default function EnropsLanding({ signedOutTo = null } = {}) {
@@ -149,12 +150,28 @@ export default function EnropsLanding({ signedOutTo = null } = {}) {
           });
         }
 
+        // A host partner (a school or parks contact a provider gave a portal
+        // login). Checked last, so no provider, instructor or parent is routed
+        // any differently. Without it a partner who reached this page got the
+        // entry card below, whose button is provider signup: on prod, Dec 4, a
+        // school office manager opening her first invite created a provider
+        // account under her school's name. partner_portal_memberships also
+        // links her login to her email, the same as the portal does on sign-in.
+        const { data: partnerHomes, error: partnerErr } = await supabase.rpc('partner_portal_memberships');
+        if (cancelled) return;
+        if (partnerErr) console.error('[EnropsLanding] partner login lookup failed', partnerErr);
+        if (partnerHomes?.length) {
+          navigate('/partner', { replace: true });
+          return;
+        }
+
         // Signed in and we cannot place them: no membership, no instructor
-        // record, no registration. Show the entry card rather than hand them to a
-        // provider they have no relationship with. That substitution is the whole
-        // bug — an instructor who signed in with a personal Google account was
-        // silently dropped onto J2S's parent sign-in page, which told her she was
-        // in the wrong place in the most confusing way available.
+        // record, no registration, no partner login. Show the entry card rather
+        // than hand them to a provider they have no relationship with. That
+        // substitution is the whole bug — an instructor who signed in with a
+        // personal Google account was silently dropped onto J2S's parent sign-in
+        // page, which told her she was in the wrong place in the most confusing
+        // way available.
         setRoleChecked(true);
         return;
       } catch (err) {
