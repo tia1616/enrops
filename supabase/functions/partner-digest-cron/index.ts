@@ -32,10 +32,10 @@
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.39.0";
 import { loadOrgBrand, formatFromAddress } from "../_shared/orgBrand.ts";
-import { deliver } from "../_shared/claimThenSend.ts";
 import { isEmailAllowed } from "../_shared/emailGuard.ts";
 import { fetchWithRateLimitRetry, SINGLE_EMAIL_RETRY } from "../_shared/resendRateLimit.ts";
 import { renderDigest, groupByRecipient, rowsOf, type DigestRow, type DigestRecipient } from "./digestEmail.ts";
+import { deliverToPerson } from "./personDelivery.ts";
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY")!;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -75,7 +75,10 @@ serve(async (req) => {
   // login per provider, and one email per login meant one email per provider.
   // A person is picked by partner_id, then sent whole: their digest lists every
   // provider at that host, which a filter on partner_id alone would cut to one.
-  const recipients = groupByRecipient((data ?? []) as DigestRow[])
+  const due = (data ?? []) as DigestRow[];
+  const noEmail = [...new Set(due.filter((r) => !(r.to_email || "").trim()).map((r) => r.access_id))];
+  if (noEmail.length) console.error(`[partner-digest-cron] logins with no contact email, not sent: ${noEmail.join(",")}`);
+  const recipients = groupByRecipient(due)
     .filter((p) => !onlyPartner || p.logins.some((l) => l.rows[0].partner_id === onlyPartner));
 
   const brand = await loadOrgBrand(supabase, null);
@@ -101,60 +104,34 @@ serve(async (req) => {
       summary.push({ logins, error: (e as Error).message });
     }
   }
+  if (noEmail.length) summary.push({ logins: noEmail, error: "no contact email" });
   return json({ ok: true, mode: "cron", digests: summary }, 200);
 });
 
-type Login = DigestRecipient["logins"][number];
-
-// The ledger stays one row per login per Monday. Each of the person's logins is
-// claimed; only the claimed ones go in the email, so a login an earlier run
-// already reported is not reported again. One email, then every claim is
-// confirmed, or every claim is released so a re-run that day tries again.
-async function sendForReal(
+// The claim order lives in personDelivery.ts (tested); this is the database.
+function sendForReal(
   supabase: SupabaseClient,
   brand: Awaited<ReturnType<typeof loadOrgBrand>>,
   person: DigestRecipient,
 ) {
   const ledger = () => supabase.from("partner_digest_sends");
-  const claimed = new Map<string, string>(); // access_id -> ledger row id
-  const releaseAll = async (logins: Login[]) => {
-    for (const l of logins) {
-      const id = claimed.get(l.accessId);
-      if (!id) continue;
+  return deliverToPerson(person, {
+    claim: async (accessId, weekOf) => {
+      const { data, error } = await ledger()
+        .upsert({ access_id: accessId, week_of: weekOf, recipients: 0 }, { onConflict: "access_id,week_of", ignoreDuplicates: true })
+        .select("id");
+      if (error) throw new Error(`claim failed: ${error.message}`);
+      return (data ?? [])[0]?.id ?? null;
+    },
+    confirm: async (id, sent) => {
+      const { error } = await ledger().update({ recipients: sent }).eq("id", id);
+      if (error) console.error(`[partner-digest-cron] ledger ${id} confirm failed (email was sent): ${error.message}`);
+    },
+    release: async (id) => {
       const { error } = await ledger().delete().eq("id", id);
-      if (error) console.error(`[partner-digest-cron] login ${l.accessId} RELEASE FAILED, this digest will not retry: ${error.message}`);
-    }
-  };
-  const result = await deliver<Login>(person.logins, {
-    claim: async (all) => {
-      const mine: Login[] = [];
-      try {
-        for (const l of all) {
-          const { data, error } = await ledger()
-            .upsert({ access_id: l.accessId, week_of: l.rows[0].week_of, recipients: 0 }, { onConflict: "access_id,week_of", ignoreDuplicates: true })
-            .select("id");
-          if (error) throw new Error(`claim failed: ${error.message}`);
-          const id = (data ?? [])[0]?.id ?? null;
-          if (id) { claimed.set(l.accessId, id); mine.push(l); }
-        }
-      } catch (e) {
-        // A claim failed part way: give back the ones already taken, or those
-        // logins would sit claimed and unsent until next Monday.
-        await releaseAll(mine);
-        throw e;
-      }
-      return mine;
+      if (error) console.error(`[partner-digest-cron] ledger ${id} RELEASE FAILED, this digest will not retry: ${error.message}`);
     },
-    send: async (mine) => (await send(brand, rowsOf(mine), person.to)) ? 1 : 0,
-    confirm: async (mine, sent) => {
-      for (const l of mine) {
-        const { error } = await ledger().update({ recipients: sent }).eq("id", claimed.get(l.accessId)!);
-        if (error) console.error(`[partner-digest-cron] login ${l.accessId} confirm failed (email was sent): ${error.message}`);
-      }
-    },
-    release: releaseAll,
-  });
-  return { items: rowsOf(person.logins).length, ...result };
+  }, async (rows) => (await send(brand, rows, person.to)) !== null);
 }
 
 /** The Resend message id, or null when the send failed. */
