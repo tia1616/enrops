@@ -21,7 +21,7 @@ import { Link, useOutletContext } from "react-router-dom";
 import { supabase } from "../../lib/supabase";
 import {
   differingFields, pickKeeper, optionsFor, defaultChoices, choicesPayload,
-  mergeErrorMessage, regStatusLabel,
+  mergeErrorMessage, regStatusLabel, isMergeable, mergeableCount,
 } from "../../lib/duplicateChildren.js";
 
 const BRIGHT = "#5847C9";
@@ -89,6 +89,8 @@ export default function DuplicateChildren() {
   }
 
   const remaining = (groups ?? []).filter((g) => !done[groupKey(g)]);
+  // The same number the Rosters nudge shows: groups that can be merged here.
+  const toReview = mergeableCount(remaining);
 
   return (
     <div style={{ maxWidth: 920 }}>
@@ -123,9 +125,9 @@ export default function DuplicateChildren() {
         </p>
       )}
 
-      {canManage && remaining.length > 0 && (
+      {canManage && toReview > 0 && (
         <p style={{ color: MUTED, fontSize: 13, margin: "0 0 10px" }}>
-          {remaining.length} {remaining.length === 1 ? "child has" : "children have"} more than one record.
+          {toReview} {toReview === 1 ? "child has" : "children have"} more than one record.
         </p>
       )}
 
@@ -156,7 +158,9 @@ export default function DuplicateChildren() {
               <span style={{ color: MUTED, fontSize: 13 }}>
                 {g.parent_name || g.parent_email || "Family"} &middot; {g.children.length} records
               </span>
-              <span style={{ marginLeft: "auto", color: BRIGHT, fontSize: 13 }}>{open ? "Close" : "Review"}</span>
+              <span style={{ marginLeft: "auto", color: isMergeable(g) ? BRIGHT : MUTED, fontSize: 13 }}>
+                {open ? "Close" : isMergeable(g) ? "Review" : "Needs support"}
+              </span>
             </button>
             {open && <GroupMerge group={g} onDone={(text) => finish(key, text)} />}
           </section>
@@ -174,6 +178,7 @@ function GroupMerge({ group, onDone }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const name = childName(keeper);
+  const blocked = !isMergeable(group);
 
   async function merge() {
     setBusy(true);
@@ -239,7 +244,7 @@ function GroupMerge({ group, onDone }) {
         ))}
       </div>
 
-      {!group.has_dismissed_pair && <>
+      {!blocked && <>
       <h3 style={{ fontSize: 14, margin: "0 0 4px", color: INK }}>
         {fields.length ? "Choose what to keep" : "These records match"}
       </h3>
@@ -278,15 +283,16 @@ function GroupMerge({ group, onDone }) {
         </div>
       )}
 
-      {group.has_dismissed_pair && (
+      {/* Blocked: no Merge (the database refuses it) and no "Not the same
+          child" (it dismisses every pair, so it would hide the real duplicate). */}
+      {blocked ? (
         <p style={{ color: INK, fontSize: 13, margin: "8px 0", lineHeight: 1.5 }}>
           Two of these records were marked &ldquo;Not the same child&rdquo; earlier, so we can&rsquo;t tell
           which copy belongs to which child. Contact support to merge the right ones.
         </p>
-      )}
-
+      ) : (
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginTop: 12 }}>
-        {!group.has_dismissed_pair && <button
+        <button
           type="button"
           onClick={merge}
           disabled={busy}
@@ -296,7 +302,7 @@ function GroupMerge({ group, onDone }) {
           }}
         >
           {busy ? "Working…" : "Merge into one record"}
-        </button>}
+        </button>
         <button
           type="button"
           onClick={dismiss}
@@ -308,8 +314,9 @@ function GroupMerge({ group, onDone }) {
         >
           Not the same child
         </button>
-        {!group.has_dismissed_pair && <span style={{ color: MUTED, fontSize: 12 }}>Merging can&rsquo;t be undone.</span>}
+        <span style={{ color: MUTED, fontSize: 12 }}>Merging can&rsquo;t be undone.</span>
       </div>
+      )}
     </div>
   );
 }

@@ -178,6 +178,18 @@ export function choicesPayload(choices, keeperId) {
   return out;
 }
 
+// A group the merge will refuse: it holds a pair an operator marked "Not the
+// same child" and a new copy reopened it, so nobody can tell which copy is
+// which child (merge_students raises MG003). Such a group is shown with a
+// support note, no Merge and no "Not the same child" (which would also dismiss
+// the real duplicate), and is left out of every "N children" count.
+export function isMergeable(group) {
+  return !group?.has_dismissed_pair;
+}
+export function mergeableCount(groups) {
+  return Array.isArray(groups) ? groups.filter(isMergeable).length : 0;
+}
+
 // One registration's state, in the words used everywhere else. 'pending' is an
 // UNFINISHED REGISTRATION (see enrollmentSummary.js), never "pending" or
 // "checkout": a roster-imported child blocked on photo consent has no checkout.

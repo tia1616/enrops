@@ -42,6 +42,7 @@ import { usePermissions } from "../../lib/permissions.js";
 import { requireWritten, isWriteRefused } from "../../lib/writeGuard.js";
 import { PARENT_EMAIL_TAKEN_ON_ROSTER, isParentEmailTaken } from "../../lib/parentEmailTaken.js";
 import { WAITLIST_STATUS } from "../../lib/waitlistState.js";
+import { mergeableCount } from "../../lib/duplicateChildren.js";
 import WaitingList from "../../components/WaitingList.jsx";
 import EmailRosterModal from "./EmailRosterModal";
 import InviteFamiliesModal from "./InviteFamiliesModal";
@@ -105,9 +106,9 @@ function DuplicateChildrenNotice({ orgId }) {
       const { data, error } = await supabase.rpc("find_duplicate_students", { p_organization_id: orgId });
       if (cancelled) return;
       if (error) { console.error("[Rosters] duplicate-children count failed", error); return; }
-      // Groups holding a "Not the same child" pair can't be merged from the
-      // screen; counting them would leave a nudge nobody can clear.
-      setCount(Array.isArray(data) ? data.filter((g) => !g.has_dismissed_pair).length : 0);
+      // Groups the merge would refuse are left out: a nudge nobody can clear
+      // is noise. Same rule as the page's own count (isMergeable).
+      setCount(mergeableCount(data));
     })();
     return () => { cancelled = true; };
   }, [orgId]);

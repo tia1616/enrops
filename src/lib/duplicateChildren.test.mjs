@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import {
   MERGE_FIELDS, MERGE_COLUMNS, differingFields, pickKeeper, optionsFor,
   defaultChoices, choicesPayload, mergeErrorMessage, displayValue, regStatusLabel,
+  isMergeable, mergeableCount,
 } from './duplicateChildren.js';
 
 let pass = 0, fail = 0;
@@ -106,6 +107,13 @@ ok(!/syntax|relation|column/i.test(mergeErrorMessage({ code: '42703', message: '
   'unknown errors never show raw SQL');
 ok(!/merge/i.test(mergeErrorMessage({ code: 'XX000' }, 'dismiss')), 'a failed "Not the same child" does not talk about merging');
 ok(!/nothing was changed/i.test(mergeErrorMessage({ code: 'XX000' })), 'generic error never promises nothing changed');
+
+// ---- groups the merge refuses ---------------------------------------------
+ok(isMergeable({ has_dismissed_pair: false }) && isMergeable({}), 'ordinary group is mergeable');
+ok(!isMergeable({ has_dismissed_pair: true }), 'a reopened "Not the same child" group is not');
+eq(mergeableCount([{}, { has_dismissed_pair: true }, { has_dismissed_pair: false }]), 2,
+  'counts leave out groups the merge would refuse');
+eq(mergeableCount(null), 0, 'no list = 0');
 
 console.log(`duplicateChildren: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
