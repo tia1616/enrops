@@ -161,10 +161,18 @@ export default function CheckoutEmailCode({ org, initialEmail = '', onSignedIn =
             <p className="mt-2 text-sm text-j2s-ink/60">
               It can take a minute to arrive.{resent && ' If more than one email arrives, use the newest.'}
             </p>
-            <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-              <button type="button" className="font-semibold text-j2s-purple hover:underline" onClick={() => onGuest(sentTo)} disabled={busy}>
-                Skip, I'll type the details in
-              </button>
+            {/* Skip is a real button, not a footnote link: the code is optional,
+                and a family who can't reach that inbox right now must see the
+                way on at a glance (missed in Jessica's staging walk-through). */}
+            <button
+              type="button"
+              className="mt-4 w-full rounded-xl border-2 border-j2s-purple/30 px-4 py-3 font-semibold text-j2s-purple hover:bg-j2s-purple-soft/30 sm:w-auto"
+              onClick={() => onGuest(sentTo)}
+              disabled={busy}
+            >
+              Skip the code, I'll type the details in
+            </button>
+            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm">
               <button type="button" className="font-semibold text-j2s-purple hover:underline" onClick={resendCode} disabled={busy}>
                 Send a new code
               </button>
