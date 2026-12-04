@@ -1431,7 +1431,14 @@ export default function Register() {
             // No pre-filled email: after a sign-out the card mounts before the
             // previous family's address is cleared from the cart, and a shared
             // computer must not offer the last family's email to the next.
-            <CheckoutEmailCode org={org} onGuest={setGuestEmail} />
+            <CheckoutEmailCode
+              org={org}
+              onGuest={setGuestEmail}
+              // Re-read the family: a code entered under the login that was
+              // ALREADY signed in does not change the user id, so the family
+              // effect would not run again on its own.
+              onSignedIn={() => setSavedFamilyReload((n) => n + 1)}
+            />
           )}
           {step === 0 && checkoutEmail && (
             <StepStudent
