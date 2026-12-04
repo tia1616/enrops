@@ -2,7 +2,7 @@
 // (partner_digest_due, proven on staging as the Happy Valley admin).
 
 import { assertEquals, assert } from "https://deno.land/std@0.208.0/assert/mod.ts";
-import { lineFor, subjectFor, byProvider, renderDigest, type DigestRow } from "./digestEmail.ts";
+import { lineFor, subjectFor, byProvider, renderDigest, groupByRecipient, rowsOf, type DigestRow } from "./digestEmail.ts";
 
 const base: DigestRow = {
   access_id: "a", partner_id: "p", partner_name: "Happy Valley Parks and Rec", to_email: "k@x.org",
@@ -25,6 +25,30 @@ Deno.test("the spec's subject, counting only expiring and expired", () => {
 Deno.test("grouped by provider, in name order", () => {
   const rows = [{ ...base, provider_name: "Zed Arts" }, base];
   assertEquals(byProvider(rows).map(([p]) => p), ["Journey to STEAM", "Zed Arts"]);
+});
+
+Deno.test("one digest per person per host, every provider in it", () => {
+  const rows: DigestRow[] = [
+    { ...base, access_id: "a1", provider_name: "Bright Sparks" },
+    { ...base, access_id: "a2", provider_name: "Paintbox", to_email: "K@X.org " },
+    { ...base, access_id: "a2", provider_name: "Paintbox", kind: "expired" },
+    { ...base, access_id: "a3", provider_name: "Tumble Town", partner_name: "Other City Parks" },
+    { ...base, access_id: "a4", provider_name: "Chess", to_email: "someone@else.org" },
+  ];
+  const people = groupByRecipient(rows);
+  assertEquals(people.length, 3);
+  // Same person (email case and spaces aside), same host: one email, two logins.
+  assertEquals(people[0].logins.map((l) => l.accessId), ["a1", "a2"]);
+  assertEquals(rowsOf(people[0].logins).length, 3);
+  assertEquals(subjectFor(rowsOf(people[0].logins)), "Your providers this week: 2 expiring, 1 expired");
+  // Same person at another host: a separate email.
+  assertEquals(people[1].logins.map((l) => l.accessId), ["a3"]);
+  // Another person at the same host: their own email.
+  assertEquals(people[2].to, "someone@else.org");
+});
+
+Deno.test("a row with no email is never grouped", () => {
+  assertEquals(groupByRecipient([{ ...base, to_email: "  " }]).length, 0);
 });
 
 Deno.test("escaped, links to the partner home, no em dash", () => {
