@@ -60,6 +60,12 @@ const BARE_ROUTES = new Set([
   'class-schedule', 'programs', 'programs/quick-new',
   'programs/:programId/roster', 'curricula', 'curricula/new', 'curricula/:id/extracting',
   'curricula/:id/review', 'curricula/:id/edit', 'schools', 'calendars', 'rosters',
+  // Children listed more than once (2026-12-04). Every org that has Rosters has
+  // children to merge. The ROLE gate is not a wrapper on purpose: the page shows
+  // "Only owners and admins can merge children" to anyone else, and all three
+  // RPCs it calls (find/merge/dismiss_duplicate_students) refuse in the database
+  // unless is_org_owner_or_admin - so a bookmark reaches nothing.
+  'rosters/duplicate-children',
   // Help renders the bundled provider guides: static text, no data read, so
   // every org and role that reaches /admin may read it.
   'help',

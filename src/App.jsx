@@ -74,6 +74,7 @@ const SurveyResponses = lazy(() => import('./pages/admin/instructors/SurveyRespo
 // Payouts.jsx imports it directly. Leaving the lazy() behind would have kept a
 // separate chunk in the build for a route that no longer renders it.
 const Rosters = lazy(() => import('./pages/admin/Rosters.jsx'));
+const DuplicateChildren = lazy(() => import('./pages/admin/DuplicateChildren.jsx'));
 const ClassReports = lazy(() => import('./pages/admin/ClassReports.jsx'));
 const Finances = lazy(() => import('./pages/admin/Finances.jsx'));
 const Payouts = lazy(() => import('./pages/admin/Payouts.jsx'));
@@ -411,6 +412,7 @@ export default function App() {
             not a live route being retired out from under anyone. */}
         <Route path="payroll" element={<Navigate to="/admin/payouts" replace />} />
         <Route path="rosters" element={<Rosters />} />
+        <Route path="rosters/duplicate-children" element={<DuplicateChildren />} />
         <Route path="class-reports" element={<InstructorRoute><ClassReports /></InstructorRoute>} />
         <Route path="finances" element={<Finances />} />
         {/* WRAPPED as of 2026-08-17, and the trigger was a nav change in this same
