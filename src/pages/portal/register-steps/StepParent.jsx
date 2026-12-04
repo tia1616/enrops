@@ -1,11 +1,12 @@
 import React from 'react';
 import { GuardianSecondarySection } from './RegExtraFields.jsx';
 
-// signedInEmail: the email the family confirmed with a code on the first step.
-// It IS their email for this registration - create-registration uses the
-// session's email, never a typed one - so it is shown, not editable. Registering
-// with a different address means signing out and confirming that one.
-export default function StepParent({ parent, onUpdate, guardianConfig, signedInEmail = '', onSignOut = () => {} }) {
+// checkoutEmail: the email from the first step - the signed-in family's
+// (`confirmed`: they typed our code, or were already signed in), or the one a
+// guest typed. It IS this registration's email, so it is shown, not edited here;
+// "Use a different email" goes back to the first step (signing out first when
+// signed in).
+export default function StepParent({ parent, onUpdate, guardianConfig, checkoutEmail = '', confirmed = false, onChangeEmail = () => {} }) {
   return (
     <div>
       <h1 className="font-titan text-3xl text-j2s-ink sm:text-4xl">
@@ -38,12 +39,12 @@ export default function StepParent({ parent, onUpdate, guardianConfig, signedInE
         </div>
         <div data-reg-field="parent_email">
           <label className="label-field">Email</label>
-          <p className="input-field bg-j2s-purple-soft/20 text-j2s-ink" aria-label="Your confirmed email">
-            {signedInEmail || parent.email}
+          <p className="input-field bg-j2s-purple-soft/20 text-j2s-ink" aria-label="Your email">
+            {checkoutEmail || parent.email}
           </p>
           <p className="help-text">
-            Confirmed. We'll send your receipt and updates here.{' '}
-            <button type="button" className="font-semibold text-j2s-purple hover:underline" onClick={onSignOut}>
+            {confirmed ? 'Confirmed. ' : ''}We'll send your receipt and updates here.{' '}
+            <button type="button" className="font-semibold text-j2s-purple hover:underline" onClick={onChangeEmail}>
               Use a different email
             </button>
           </p>

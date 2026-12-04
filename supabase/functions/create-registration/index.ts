@@ -112,25 +112,38 @@ serve(async (req) => {
     }
 
     // ---------------------------------------------------------------------
-    // WHO IS REGISTERING. Every checkout confirms its email first (Jessica,
-    // 2026-12-01): the page emails a numeric code (auth-send-magic-link,
-    // context 'checkout') and the family signs in with it, so the request
-    // arrives with THEIR session token, not the anon key.
+    // WHO IS REGISTERING - two kinds of checkout (Jessica, 2026-12-04).
     //
-    // This is what makes it safe to remember a family. While this endpoint was
-    // anonymous, anyone who typed a family's email could rename that parent and
-    // (had we matched children) attach a pickup person to their real child. Now
-    // the email on the registration is the one the caller proved they own -
-    // the token's, never the form's.
+    // SIGNED IN: a family we recognized typed the code we emailed them
+    // (auth-send-magic-link, context 'checkout'), or was already signed in to
+    // their family page. The request carries THEIR session. They may pick their
+    // saved children and update them, because they proved the inbox: the email
+    // on the registration is the token's, never the form's.
+    //
+    // GUEST: a new family, or a returning one who tapped Skip. The request
+    // carries the anon key, exactly as every checkout did before. A guest can
+    // never name a saved child (existing_student_id is refused below). A guest
+    // child whose name matches one this family already has is still reused -
+    // see MATCHED CHILD - but only safe additions reach that record.
     //
     // verify_jwt stays false on purpose: the gateway would accept the anon key
     // anyway (verify_jwt is not authorization). The check is here, before any
     // read of the cart and before every write.
-    //
-    // A browser still running the old page sends the anon key and lands here.
-    // The message tells that family the one thing that fixes it.
     const bearer = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
-    const { data: authData, error: authErr } = bearer
+    // A USER token (it names a person, `sub`) that does not resolve - expired,
+    // signed out elsewhere - is NOT quietly downgraded to a guest: the page that
+    // sent it was showing that family's saved children, and a guest request would
+    // refuse them anyway. Send the family back to confirm their email instead.
+    // The anon key names nobody and is simply a guest.
+    const bearerNamesAPerson = (() => {
+      try {
+        const payload = JSON.parse(atob(bearer.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+        return typeof payload?.sub === 'string' && payload.sub.length > 0;
+      } catch {
+        return false;
+      }
+    })();
+    const { data: authData, error: authErr } = bearerNamesAPerson
       ? await admin.auth.getUser(bearer)
       : { data: { user: null }, error: null };
     const authUser = authErr ? null : authData?.user ?? null;
@@ -138,13 +151,14 @@ serve(async (req) => {
     // An UNCONFIRMED login is refused too: anyone can sign up an address they do
     // not own (see auth-send-magic-link), and only a confirmed login proves the
     // inbox. The checkout code confirms the login when it is used.
-    if (!authUser || !verifiedEmail || !authUser.email_confirmed_at) {
+    if (bearerNamesAPerson && (!authUser || !verifiedEmail || !authUser.email_confirmed_at)) {
       return json({
         error: 'Please refresh this page and confirm your email to finish registering.',
         needs_sign_in: true,
       }, 401);
     }
-    if (String(parent.email).trim().toLowerCase() !== verifiedEmail) {
+    const isSignedIn = !!authUser;
+    if (isSignedIn && String(parent.email).trim().toLowerCase() !== verifiedEmail) {
       // The page locks the email to the signed-in account, so this is a stale
       // tab (signed in as someone else since) or a crafted request.
       return json({
@@ -674,13 +688,35 @@ serve(async (req) => {
     // email - which is a sign-in link, the only kind allowed (never a link by an
     // email typed into a form). Null means a new family; the record is created
     // below, already linked.
-    const userClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      global: { headers: { Authorization: `Bearer ${bearer}` } },
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-    const { data: claimedParentId, error: claimErr } = await userClient.rpc('claim_parent_record');
-    if (claimErr) throw new Error(`parent lookup: ${claimErr.message}`);
-    const accountParentId: string | null = typeof claimedParentId === 'string' ? claimedParentId : null;
+    let accountParentId: string | null = null;
+    if (isSignedIn) {
+      const userClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        global: { headers: { Authorization: `Bearer ${bearer}` } },
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const { data: claimedParentId, error: claimErr } = await userClient.rpc('claim_parent_record');
+      if (claimErr) throw new Error(`parent lookup: ${claimErr.message}`);
+      accountParentId = typeof claimedParentId === 'string' ? claimedParentId : null;
+    }
+
+    // A GUEST's family record is the one carrying the email they typed - how every
+    // checkout found its parent before 2026-12-04. Read only here; the write is
+    // further down, after the cart has passed every check. Fails closed: a failed
+    // read throws rather than looking like a new family, because a "new family"
+    // answer would insert a second parent record for a returning one.
+    const guestEmail = String(parent.email ?? '').toLowerCase().trim();
+    let guestParent: { id: string; first_name: string | null; last_name: string | null; phone: string | null } | null = null;
+    if (!isSignedIn) {
+      const { data: gp, error: gpErr } = await admin
+        .from('parents')
+        .select('id, first_name, last_name, phone')
+        .eq('email', guestEmail)
+        .maybeSingle();
+      if (gpErr) throw new Error(`parent lookup: ${gpErr.message}`);
+      guestParent = gp ?? null;
+    }
+    // The family record this checkout writes under, when it already exists.
+    const familyParentId: string | null = isSignedIn ? accountParentId : guestParent?.id ?? null;
 
     // A WAITLIST INVITE IS FOR THE FAMILY THAT JOINED THE LIST. The token alone
     // used to be enough, so a forwarded invite email let anyone claim the held
@@ -690,7 +726,14 @@ serve(async (req) => {
     // ordinary capacity like anyone else (nothing is spent, the real family's
     // place is untouched). The family who joined signs in with the email they
     // joined with, which claim_parent_record resolves to that same record.
-    if (invite) {
+    //
+    // A GUEST checkout keeps the pre-2026-12-04 rule, the link alone: a guest has
+    // proved nothing about who they are, so there is no family to compare the
+    // invite with, and checking the typed email instead would turn away a family
+    // who joined the list with one address and pays with another. That is no
+    // weaker than before - the guest path is the old checkout - and the invited
+    // child's record still takes only the all-or-nothing contacts rule below.
+    if (invite && isSignedIn) {
       const { data: invitedKid, error: invitedErr } = await admin
         .from('students')
         .select('parent_id')
@@ -792,6 +835,77 @@ serve(async (req) => {
       }
     }
 
+    // ---------------------------------------------------------------------
+    // MATCHED CHILD (2026-12-04). A child typed in by name - by a guest, or by a
+    // signed-in family who did not pick from "your children" - whose name matches
+    // a child THIS family record already has at THIS business is the same child
+    // (find_family_child: the merge tool's own name rule, case and spacing
+    // ignored). That record is reused instead of a second one being made, which
+    // is how the duplicates the merge screen cleans up were created.
+    //
+    // A match is NOT a pick: nobody proved they are this family (a guest), or
+    // nobody saw the stored details (an unpicked child). So the record only ever
+    // GAINS from it - see the MATCHED branch in the student loop and the
+    // contacts rule - and never loses or has anything replaced that matters for
+    // the child's safety.
+    //
+    // Fails toward a new record, never toward an error: if the lookup cannot run,
+    // the child is created fresh, which is exactly what every checkout did before
+    // this existed (and the merge screen still catches it). A registration must
+    // not fail over a tidiness check.
+    const matchedIdByChildIndex = new Map<number, string>();
+    if (familyParentId) {
+      for (const child of children) {
+        if (savedIdByChildIndex.has(child.child_index)) continue;
+        if (invite && child.child_index === invitedChildIndex) continue;
+        const typed = child?.student ?? {};
+        const { data: hit, error: hitErr } = await admin.rpc('find_family_child', {
+          p_parent_id: familyParentId,
+          p_org_id: orgId,
+          p_first: String(typed.first_name ?? ''),
+          p_last: String(typed.last_name ?? ''),
+        });
+        if (hitErr) {
+          console.warn('[create-registration] returning-child lookup failed, making a new record', hitErr.message);
+          continue;
+        }
+        if (typeof hit === 'string' && UUID_RE.test(hit)) matchedIdByChildIndex.set(child.child_index, hit);
+      }
+
+      // ALREADY IN THIS CLASS. A matched child with a live registration for a
+      // class in this cart is NOT reused: two paid rows on one record would show
+      // one child twice on that roster. They get a new record, as before this
+      // existed, and the operator sees it on the merge screen. Unlike a PICKED
+      // child (refused above with a message naming them), nothing is said:
+      // a guest has not proved they are this family, and "Maya is already in
+      // this class" is not theirs to learn. If the read fails, no match is kept
+      // (the same fall-back to a new record).
+      const matchedIds = [...new Set(matchedIdByChildIndex.values())];
+      if (matchedIds.length) {
+        const { data: mRegs, error: mErr } = await admin
+          .from('registrations')
+          .select('student_id, program_id, status, ach_payment_state')
+          .in('student_id', matchedIds)
+          .in('program_id', allProgramIds)
+          .is('cancelled_at', null)
+          .in('status', ['confirmed', 'pending']);
+        if (mErr) {
+          console.warn('[create-registration] matched child registration lookup failed, making new records', mErr.message);
+          matchedIdByChildIndex.clear();
+        } else {
+          for (const r of mRegs || []) {
+            const live = r.status === 'confirmed' || (r.status === 'pending' && r.ach_payment_state === 'processing');
+            if (!live) continue;
+            for (const [idx, id] of [...matchedIdByChildIndex]) {
+              if (id === r.student_id && flat.some((f) => f.child_index === idx && f.program_id === r.program_id)) {
+                matchedIdByChildIndex.delete(idx);
+              }
+            }
+          }
+        }
+      }
+    }
+
     const { data: seatRows, error: seatErr } = await admin.rpc('program_seat_counts', {
       p_program_ids: allProgramIds,
     });
@@ -867,7 +981,39 @@ serve(async (req) => {
     // overwrite it used to be (anyone who typed an email could rename that
     // family).
     let parentId: string;
-    if (accountParentId) {
+    if (!isSignedIn && guestParent) {
+      // A GUEST WHOSE EMAIL WE KNOW. Fill in only what the record is missing.
+      // Before 2026-12-04 a guest checkout overwrote the name and phone on the
+      // record for whatever email was typed - so anyone could rename a family or
+      // change their phone. A guest has proved nothing, so the record only gains.
+      parentId = guestParent.id;
+      const fill: Record<string, string> = {};
+      const typedFirst = String(parent.first_name ?? '').trim();
+      const typedLast = String(parent.last_name ?? '').trim();
+      const typedPhone = String(parent.phone ?? '').trim();
+      if (!String(guestParent.first_name ?? '').trim() && typedFirst) fill.first_name = typedFirst;
+      if (!String(guestParent.last_name ?? '').trim() && typedLast) fill.last_name = typedLast;
+      if (!String(guestParent.phone ?? '').trim() && typedPhone) fill.phone = typedPhone;
+      if (Object.keys(fill).length) {
+        const { error: gUpdErr } = await admin.from('parents').update(fill).eq('id', parentId);
+        if (gUpdErr) throw new Error(`parent update: ${gUpdErr.message}`);
+      }
+    } else if (!isSignedIn) {
+      // A NEW GUEST FAMILY: the record is created as every checkout always made
+      // it, unlinked; it links to a login when they first sign in.
+      const { data: newGuest, error: ngErr } = await admin
+        .from('parents')
+        .insert({
+          first_name: parent.first_name,
+          last_name: parent.last_name,
+          email: guestEmail,
+          phone: parent.phone,
+        })
+        .select('id')
+        .single();
+      if (ngErr) throw new Error(`parent insert: ${ngErr.message}`);
+      parentId = newGuest!.id;
+    } else if (accountParentId) {
       parentId = accountParentId;
       const { error: pUpdErr } = await admin
         .from('parents')
@@ -1123,9 +1269,82 @@ serve(async (req) => {
         });
       }
       const savedStudentId = reuseStudentId ? null : pickedForSlot;
+      // Typed in by name and matched to this family's child (MATCHED CHILD above).
+      const matchedStudentId = reuseStudentId || savedStudentId
+        ? null
+        : matchedIdByChildIndex.get(child.child_index) ?? null;
 
       let studentId: string;
-      if (savedStudentId) {
+      if (matchedStudentId) {
+        // THE RECORD ONLY GAINS. Nobody on this path saw the stored details: a
+        // guest has not proved they are this family, and a signed-in family who
+        // typed the name rather than picking it never had the saved answers in
+        // front of them. So:
+        //   * grade and homeroom are THIS YEAR's answers, and change every year -
+        //     the typed answer replaces the old one;
+        //   * allergies, medical notes and accommodations are ADDED to, never
+        //     replaced: a new note goes after the stored one ("peanuts; bees"),
+        //     the same "; " the merge screen uses, so nothing about the child's
+        //     safety is ever lost;
+        //   * everything else (birthday, emergency contact, how they go home) is
+        //     filled in only where the record is blank. A signed-in family's
+        //     answer also replaces a stored one, because those are theirs to change.
+        //     A guest's never does: who to call and how a child leaves are not
+        //     something an unverified form may change.
+        const { data: onRec, error: onRecErr } = await admin
+          .from('students')
+          .select(`homeroom_teacher, birthdate, allergies, medical_notes, special_needs_accommodations,
+            emergency_contact_name, emergency_contact_phone, dismissal_method, aftercare_provider`)
+          .eq('id', matchedStudentId)
+          .eq('parent_id', parentId)
+          .maybeSingle();
+        if (onRecErr) throw new Error(`returning child read: ${onRecErr.message}`);
+        // Matched moments ago under this same family; gone now only if it was
+        // merged away in between. Fail the request - the retry makes a fresh match.
+        if (!onRec) throw new Error('returning child record changed during checkout');
+
+        const typedText = (key: string): string => {
+          const v = (student as Record<string, unknown>)[key];
+          return typeof v === 'string' ? v.trim() : '';
+        };
+        const stored = (key: string): string => String((onRec as Record<string, unknown>)[key] ?? '').trim();
+        const patch: Record<string, unknown> = {};
+        if (gradeVal !== null) patch.grade = gradeVal;
+        if (typedText('homeroom_teacher')) patch.homeroom_teacher = typedText('homeroom_teacher');
+        for (const key of ['allergies', 'medical_notes', 'special_needs_accommodations']) {
+          const added = typedText(key);
+          const had = stored(key);
+          if (!added) continue;
+          if (!had) patch[key] = added;
+          else if (!had.toLowerCase().includes(added.toLowerCase())) patch[key] = `${had}; ${added}`;
+        }
+        for (const key of ['birthdate', 'emergency_contact_name', 'emergency_contact_phone']) {
+          const v = typedText(key);
+          if (v && (isSignedIn || !stored(key))) patch[key] = v;
+        }
+        // How they go home, and the aftercare program with it, move TOGETHER so
+        // ('aftercare', NULL) can never be left behind.
+        const rawDismissalM: unknown = student.dismissal_method;
+        const dismissalM = typeof rawDismissalM === 'string' ? rawDismissalM.trim() : '';
+        if (dismissalM && (isSignedIn || !stored('dismissal_method'))) {
+          patch.dismissal_method = dismissalM;
+          patch.aftercare_provider = dismissalM === 'aftercare'
+            ? (String(student.aftercare_provider ?? '').trim().slice(0, 120) || null)
+            : null;
+        }
+        if (Object.keys(patch).length) {
+          const { error: mUpErr } = await admin
+            .from('students')
+            .update(patch)
+            .eq('id', matchedStudentId)
+            .eq('parent_id', parentId);
+          if (mUpErr) throw new Error(`returning child update: ${mUpErr.message}`);
+        }
+        console.log('[create-registration] reused the returning child\'s record', {
+          student_id: matchedStudentId, child_index: child.child_index, signed_in: isSignedIn,
+        });
+        studentId = matchedStudentId;
+      } else if (savedStudentId) {
         // THE FAMILY UPDATING THEIR OWN CHILD. Unlike the invite path above, this
         // request is signed in as the child's parent, so what they typed is theirs
         // to save: the form showed them their saved details and they confirmed or
@@ -1311,6 +1530,43 @@ serve(async (req) => {
           rowsToWrite = contactRows.filter((r) => !rolesOnFile.has(r.role));
           if (rowsToWrite.length < contactRows.length) {
             console.warn('[create-registration] reused child already has some of these lists, leaving those untouched', {
+              student_id: studentId, roles_on_file: [...rolesOnFile],
+            });
+          }
+        } else if (matchedStudentId) {
+          // A MATCHED child (typed in, not picked - possibly by a guest). The same
+          // per-list rule as a saved child for pickup and guardian: a list already
+          // on file is left exactly as it is, so a form nobody verified can never
+          // add a person allowed to collect a real child. A list with nobody on it
+          // takes what was typed (the same rule the waitlist path has always had).
+          //
+          // DO-NOT-RELEASE IS THE EXCEPTION, deliberately: a name added there can
+          // only stop a child being handed to someone, never let them be, so a new
+          // name is added even when the list already has others. A name already on
+          // it (first + last, case and spacing ignored) is not added twice.
+          const { data: onFile, error: onFileErr } = await admin
+            .from('student_contacts')
+            .select('role, first_name, last_name')
+            .eq('student_id', studentId);
+          if (onFileErr) throw new Error(`student_contacts precheck: ${onFileErr.message}`);
+          const personKey = (f: unknown, l: unknown) =>
+            `${String(f ?? '')} ${String(l ?? '')}`.toLowerCase().replace(/\s+/g, ' ').trim();
+          const rolesOnFile = new Set((onFile || []).map((r: { role: string }) => r.role));
+          const dnrOnFile = new Set((onFile || [])
+            .filter((r: { role: string }) => r.role === 'do_not_release')
+            .map((r: { first_name: string; last_name: string }) => personKey(r.first_name, r.last_name)));
+          const dnrCountOnFile = dnrOnFile.size;
+          rowsToWrite = contactRows.filter((r) => {
+            if (r.role !== 'do_not_release') return !rolesOnFile.has(r.role);
+            const k = personKey(r.first_name, r.last_name);
+            if (dnrOnFile.has(k)) return false;
+            dnrOnFile.add(k);
+            return true;
+          }).map((r) => (r.role === 'do_not_release' && dnrCountOnFile > 0
+            ? { ...r, sort_order: dnrCountOnFile + r.sort_order }
+            : r));
+          if (rowsToWrite.length < contactRows.length) {
+            console.warn('[create-registration] returning child already has some of these lists, leaving those untouched', {
               student_id: studentId, roles_on_file: [...rolesOnFile],
             });
           }

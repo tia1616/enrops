@@ -98,6 +98,40 @@ async function findPartnerGrant(supabase: any, email: string, orgId: string | nu
   };
 }
 
+// Does this business already have a child for the family with this email? That
+// is what "recognized" means at checkout: someone a code would actually help,
+// because there are children to fill in. A parent record with no children here
+// (another business's family, or one who only joined a mailing list) is not.
+// Any failure answers false: the family gets ordinary checkout, never an error.
+const ORG_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+async function checkoutFamilyRecognized(supabase: any, email: string, orgId: unknown): Promise<boolean> {
+  if (typeof orgId !== 'string' || !ORG_UUID_RE.test(orgId)) return false;
+  // Same escaped case-insensitive match the family-on-file branch uses.
+  const { data: parentRows, error: pErr } = await supabase
+    .from('parents')
+    .select('id')
+    .ilike('email', email.replace(/[\\%_]/g, (c: string) => `\\${c}`))
+    .limit(5);
+  if (pErr) {
+    console.warn('checkout recognition: parent lookup failed', pErr.message);
+    return false;
+  }
+  const ids = (parentRows || []).map((r: { id: string }) => r.id);
+  if (!ids.length) return false;
+  const { data: kid, error: kErr } = await supabase
+    .from('students')
+    .select('id')
+    .in('parent_id', ids)
+    .eq('organization_id', orgId)
+    .limit(1)
+    .maybeSingle();
+  if (kErr) {
+    console.warn('checkout recognition: child lookup failed', kErr.message);
+    return false;
+  }
+  return !!kid;
+}
+
 function normalizeEmail(v: unknown): string {
   return String(v ?? '').trim().toLowerCase();
 }
@@ -162,6 +196,28 @@ serve(async (req: Request) => {
         return quiet('suppressed_on_staging');
       }
     }
+    // CHECKOUT ASKS "HAVE YOU REGISTERED HERE BEFORE?" (Jessica, 2026-12-04).
+    // A code goes ONLY to a family this business already has children for, and
+    // the answer says so: { recognized: true } and a code is on its way, or
+    // { recognized: false } and the page carries on with ordinary checkout, no
+    // code, exactly as before. A new family is never made to wait for an email.
+    //
+    // THE TRADE, stated once: that answer tells whoever typed the address that it
+    // belongs to a family here. Shop Pay makes the same trade (it recognizes an
+    // email and offers a code); requiring a code from EVERY family instead (the
+    // 2026-12-01 version) hid it, and Jessica turned that down as friction for
+    // every new family. It reveals no child, no name, nothing else: the children
+    // appear only after the code.
+    //
+    // Fails toward NOT recognized - a failed read means ordinary checkout, which
+    // is what every family had before this existed. Staging's email allowlist
+    // counts as not recognized, so no code is sent to a real family's copied
+    // address.
+    if (isCheckout) {
+      const recognized = isEmailAllowed(email) && await checkoutFamilyRecognized(supabase, email, org_id);
+      if (!recognized) return json({ sent: false, recognized: false });
+    }
+
     // Onboarding emails are sent to contractors who have an instructors row but may not
     // yet have an auth.users row (admin invited them but they haven't signed in). Same
     // auto-create-on-first-sign-in behavior as instructor context.
@@ -223,27 +279,11 @@ serve(async (req: Request) => {
         createdNewAccount = true;
         console.log(`Auto-created auth user for operator signup ${email}`);
       } else if (isCheckout) {
-        // CHECKOUT CONFIRMS EVERY FAMILY'S EMAIL, new or returning (Jessica,
-        // 2026-12-01). Registration used to be anonymous, so a returning child
-        // got a fresh record every time (96 duplicates on prod) and nobody could
-        // safely "remember" a family: matching an anonymous form to a stored
-        // child would let anyone who knew a parent's email and child's name add
-        // a pickup person to that real child. Confirming the inbox first is what
-        // makes remembering safe - and doing it for EVERYONE is what keeps this
-        // reply from telling a stranger which addresses belong to families.
-        //
-        // So, like signup, this creates the login for a new address. Only the
-        // inbox owner can use the code that is sent, so an account made for a
-        // mistyped address is inert. on_auth_user_created_link_parent links an
-        // existing family record at creation, exactly as the family-on-file
-        // branch below relies on.
-        //
-        // Staging allowlist first: no login is created for a real family's
-        // address copied into staging.
-        if (!isEmailAllowed(email)) {
-          console.log('checkout code suppressed by staging email allowlist');
-          return json({ sent: true });
-        }
+        // A RECOGNIZED FAMILY WITH NO LOGIN YET (only recognized families reach
+        // here - see the checkout block above). Same auto-create as the
+        // family-on-file branch below: only the inbox owner can use the code that
+        // is sent, and on_auth_user_created_link_parent links the family's record
+        // to the new login at creation. (The staging allowlist was applied above.)
         const { data: created, error: createErr } = await supabase.auth.admin.createUser({
           email,
           email_confirm: true,
@@ -349,7 +389,7 @@ serve(async (req: Request) => {
     const lastCodeSentAt = Date.parse(String(user.app_metadata?.checkout_code_sent_at ?? ''));
     if (isCheckout && Number.isFinite(lastCodeSentAt) && Date.now() - lastCodeSentAt < 30_000) {
       console.log('checkout code throttled (sent within the last 30s)');
-      return json({ sent: true });
+      return json({ sent: true, recognized: true });
     }
 
     // Generate the magic link server-side
@@ -596,7 +636,11 @@ serve(async (req: Request) => {
       });
     }
 
-    return json(isPartner && adminCaller ? { sent: true, partner_link: 'sent' } : { sent: true });
+    return json(
+      isPartner && adminCaller ? { sent: true, partner_link: 'sent' }
+      : isCheckout ? { sent: true, recognized: true }
+      : { sent: true },
+    );
   } catch (e) {
     console.error('auth-send-magic-link error:', (e as Error).message);
     return json({ error: (e as Error).message }, 400);

@@ -64,6 +64,8 @@ function emptyCart() {
     },
     children: [emptyChild(0)],
     active_child_index: 0,
+    // See setGuestEmail. '' = not chosen yet (or signed in instead).
+    guest_email: '',
     promo: null, // { code, discount_type, discount_value }
     promo_input: '',
     promo_error: '',
@@ -115,6 +117,16 @@ export function CartProvider({ children }) {
 
   function updateParent(patch) {
     setCart((c) => ({ ...c, parent: { ...c.parent, ...patch } }));
+  }
+
+  // GUEST CHECKOUT (2026-12-04). The email a family typed on the first step when
+  // they are not signed in: either we did not recognize it (a new family), or
+  // they tapped Skip instead of typing the code. It is the registration's email,
+  // so it is written to the parent too. '' puts them back on the email step.
+  // Stored with the cart so a reload does not ask again.
+  function setGuestEmail(email) {
+    const clean = String(email ?? '').trim().toLowerCase();
+    setCart((c) => ({ ...c, guest_email: clean, parent: { ...c.parent, email: clean } }));
   }
 
   function setActiveChildItem(item) {
@@ -225,6 +237,7 @@ export function CartProvider({ children }) {
         ...c,
         owner_user_id: userId,
         parent: fresh.parent,
+        guest_email: '',
         promo: null,
         promo_input: '',
         promo_error: '',
@@ -275,6 +288,7 @@ export function CartProvider({ children }) {
     setActiveChildIndex,
     clearCart,
     claimCartFor,
+    setGuestEmail,
   };
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

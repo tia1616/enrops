@@ -58,6 +58,7 @@ export default function Register() {
     addAnotherChild,
     updateChild,
     claimCartFor,
+    setGuestEmail,
   } = useCart();
 
   const [step, setStep] = useState(0);
@@ -117,6 +118,10 @@ export default function Register() {
   // re-registering a child reuses their record rather than making a duplicate.
   const { user: authUser, signOut, loading: authLoading } = useAuth();
   const signedInEmail = (authUser?.email || '').trim().toLowerCase();
+  // The registration's email once the first step is done: the signed-in
+  // family's, or the one a guest typed (a new family, or Skip). '' = still on
+  // the email step. A session always wins over a guest email from earlier.
+  const checkoutEmail = signedInEmail || String(cart.guest_email || '').trim().toLowerCase();
   // { parent, children, contactsByStudent, loadedFor } for THIS login at THIS
   // business. RLS does the authorization: parents_see_own_students and
   // student_contacts_parent_read return only this family's rows. `loadedFor` is
@@ -921,7 +926,7 @@ export default function Register() {
     orgName: org?.name || '',
     // Read only on the review step, where one press pays for every child.
     children: cart.children,
-    signedInEmail,
+    checkoutEmail,
   });
 
   // Has this step had a Continue press REFUSED? Continue stays enabled and the
@@ -1045,14 +1050,18 @@ export default function Register() {
     setError('');
     try {
       // 1. Call create-registration edge function (bypasses RLS via service role).
-      // With THE FAMILY'S session, read fresh here rather than from render state:
-      // supabase-js refreshes the token in the background, and a family who sat
-      // on the review step for an hour would otherwise send an expired one.
-      const { data: sessData } = await supabase.auth.getSession();
-      const accessToken = sessData?.session?.access_token;
-      if (!accessToken) {
-        setStep(0);
-        throw new Error('Please confirm your email again to finish registering.');
+      // A SIGNED-IN family sends their session, read fresh here rather than from
+      // render state: supabase-js refreshes the token in the background, and a
+      // family who sat on the review step for an hour would otherwise send an
+      // expired one. A GUEST sends the anon key, as every checkout did before.
+      let accessToken = import.meta.env.VITE_SUPABASE_ANON_KEY;
+      if (signedInEmail) {
+        const { data: sessData } = await supabase.auth.getSession();
+        accessToken = sessData?.session?.access_token;
+        if (!accessToken) {
+          setStep(0);
+          throw new Error('Please confirm your email again to finish registering.');
+        }
       }
       const regResp = await fetch(`${API_BASE}/create-registration`, {
         method: 'POST',
@@ -1378,13 +1387,13 @@ export default function Register() {
               />
             </div>
           )}
-          {step === 0 && !signedInEmail && (
+          {step === 0 && !checkoutEmail && (
             // No pre-filled email: after a sign-out the card mounts before the
             // previous family's address is cleared from the cart, and a shared
             // computer must not offer the last family's email to the next.
-            <CheckoutEmailCode org={org} />
+            <CheckoutEmailCode org={org} onGuest={setGuestEmail} />
           )}
-          {step === 0 && signedInEmail && (
+          {step === 0 && checkoutEmail && (
             <StepStudent
               savedChildren={savedChildrenForActive}
               savedChildrenTaken={savedChildrenTakenElsewhere}
@@ -1419,8 +1428,15 @@ export default function Register() {
           {step === 1 && (
             <StepParent
               parent={cart.parent}
-              signedInEmail={signedInEmail}
-              onSignOut={async () => { await signOutOfRegistration(); setStep(0); }}
+              checkoutEmail={checkoutEmail}
+              confirmed={!!signedInEmail}
+              onChangeEmail={async () => {
+                // Signed in: sign out (claimCartFor guards the next login). A guest:
+                // forget the typed email. Either way, back to the email step.
+                if (signedInEmail) await signOutOfRegistration();
+                else setGuestEmail('');
+                setStep(0);
+              }}
               onUpdate={updateParent}
               guardianConfig={regFields.std.guardian_secondary}
             />
