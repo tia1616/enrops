@@ -65,6 +65,30 @@ Two weeks out, make sure families know what's coming and your school knows who's
 - For one term of a year-long sign-up, only that term moves. Their other terms stay where they are.
 - The child's instructor sees a short note on their roster: "Moved here from ... on ...".
 
+## Merge a child listed more than once {#duplicate-children}
+
+**Goal:** when a family registers again and the same child ends up with two records, put them back on one record, with all their classes and care details.
+
+**When you need it:** **Programs → Class rosters** shows "N children have more than one record." Owners and admins see it.
+
+**Steps**
+1. Tap **Review and merge →** on that line. It opens **Children listed more than once**.
+2. Each child shows their records side by side under **What's on each record**: classes, care details, and pickup lists.
+3. Under **Choose what to keep**, only the answers that differ are shown. One is already picked. Change anything that looks wrong.
+4. Tap **Merge into one record**. When it says **Merged.**, that child has one record.
+5. If they are two different children (twins, or a sibling with the same name), tap **Not the same child** instead.
+
+**Ennie's advice**
+- Merging can't be undone. Read the choices before you tap.
+- Every allergy and medical note is kept from every record, and an EpiPen "Yes" on any record wins.
+- Classes, attendance and pickup lists all move to the one record. A pickup person listed on both records shows once.
+- **Not the same child** stops suggesting those records. They come back only if a new record for that child is added.
+- If a row shows **Email us to merge**, email hello@enrops.com with the child's name and we'll merge the right records for you.
+
+**If it goes wrong**
+- If the merge is refused because one record lists a person as do-not-release and another lists them for pickup, fix that child's pickup list first (expand the class, **View / Edit →**), then merge.
+- If both records are in the same camp week, or both have attendance on the same day, the merge stops and asks you to email hello@enrops.com. We'll merge them for you.
+
 ## Send the roster to your school partner {#roster-to-partner}
 
 **Steps**
