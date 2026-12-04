@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase.js';
 import EnropsWordmark from '../../components/EnropsWordmark.jsx';
@@ -44,7 +44,11 @@ function friendly(err) {
 
 export default function OperatorSignup() {
   const navigate = useNavigate();
-  const [phase, setPhase] = useState('loading'); // loading | auth | name | done
+  const [phase, setPhase] = useState('loading'); // loading | auth | partner | name | done
+  const [partnerOf, setPartnerOf] = useState([]); // providers sharing with this host partner
+  // "I run my own programs" sticks: resolve() runs again on every auth event
+  // (tab-back, token refresh) and must not pull her back off the name form.
+  const choseOwnBusiness = useRef(false);
   const [email, setEmail] = useState('');
   const [businessName, setBusinessName] = useState('');
   const [loading, setLoading] = useState(false);
@@ -71,6 +75,20 @@ export default function OperatorSignup() {
           .maybeSingle();
         if (cancelled) return;
         if (member) { navigate('/admin', { replace: true }); return; }
+        // A host partner (a school or parks contact a provider shares with) is
+        // asked first, not handed the business-name form: on prod, Dec 4, a
+        // school office manager opening her first portal invite created a
+        // provider account under her school's name. She can still go on if she
+        // really runs programs of her own.
+        if (choseOwnBusiness.current) { setPhase('name'); return; }
+        const { data: partnerHomes, error: partnerErr } = await supabase.rpc('partner_portal_memberships');
+        if (cancelled) return;
+        if (partnerErr) console.error('[OperatorSignup] partner login lookup failed', partnerErr);
+        if (partnerHomes?.length && !choseOwnBusiness.current) {
+          setPartnerOf([...new Set(partnerHomes.map((h) => h.organization_name).filter(Boolean))]);
+          setPhase('partner');
+          return;
+        }
         setPhase('name');
       } catch (err) {
         if (!cancelled) { console.error('[OperatorSignup] resolve failed', err); setPhase('auth'); }
@@ -262,6 +280,24 @@ export default function OperatorSignup() {
 
             {error && <div className="alert err">{error}</div>}
             {msg && <div className="alert ok">{msg}</div>}
+          </>
+        )}
+
+        {phase === 'partner' && (
+          <>
+            <h1>You already have a partner login</h1>
+            <p className="lede">
+              {partnerOf.length === 1
+                ? `${partnerOf[0]} shares your classes with you in the partner portal.`
+                : 'Your providers share your classes with you in the partner portal.'}
+              {' '}This page is for businesses that run their own programs.
+            </p>
+            <button type="button" className="btn-mint" onClick={() => navigate('/partner', { replace: true })}>
+              Go to my partner portal &rarr;
+            </button>
+            <button type="button" className="btn-ghost" onClick={() => { choseOwnBusiness.current = true; setPhase('name'); }} style={{ marginTop: 12 }}>
+              I run my own programs. Set up my business
+            </button>
           </>
         )}
 

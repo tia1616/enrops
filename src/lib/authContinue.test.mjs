@@ -26,10 +26,17 @@ eq('unknown type: nothing to try', readContinueParams('?token_hash=abc&type=sms'
 eq('bad next falls back home', readContinueParams('?token_hash=abc&next=https%3A%2F%2Fevil.example').next, '/');
 
 // The whole point: the page must not sign in on load (a scanner loads it).
+// It may do ONE thing on load: let the newest app take over (2026-12-04).
 {
   const src = readFileSync(new URL('../pages/auth/AuthContinue.jsx', import.meta.url), 'utf8');
-  eq('verifyOtp only inside the button handler', /useEffect/.test(src), false);
-  eq('verifyOtp is called once, in signIn()', (src.match(/verifyOtp/g) || []).length, 1);
+  eq('verifyOtp is called once', (src.match(/verifyOtp/g) || []).length, 1);
+  const signInBody = src.slice(src.indexOf('async function signIn()'));
+  eq('verifyOtp is inside signIn()', signInBody.includes('verifyOtp'), true);
+  const effects = src.match(/useEffect\(\(\) => \{[\s\S]*?\}, \[\]\);/g) || [];
+  eq('one effect on load', effects.length, 1);
+  eq('the effect on load does not sign in', /verifyOtp|signIn\(/.test(effects[0] || ''), false);
+  eq('the effect on load only updates the app', /activateWaitingApp\(\)/.test(effects[0] || ''), true);
+  eq('the button waits for the update', /if \(busy \|\| !ready \|\| !tokenHash\) return;/.test(src), true);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

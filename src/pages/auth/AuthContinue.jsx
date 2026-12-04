@@ -5,10 +5,16 @@
 // to scan it before the person does, which used the link up (Hiteon, prod,
 // 2026-12-03). A scanner loads this page but never taps the button, so the
 // sign-in happens only when the person taps "Sign in".
+//
+// Before the button works, the newest app takes over (lib/freshApp.js): the
+// page after sign-in must not be an old copy of the app the browser kept
+// (Dec 4: two school contacts landed in an app from before the partner portal).
+// Taking over may reload this page; nothing is signed in yet, so that is safe.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "../../lib/supabase.js";
 import { readContinueParams } from "../../lib/authContinue.js";
+import { activateWaitingApp, takeoverSettled } from "../../lib/freshApp.js";
 import EnropsWordmark from "../../components/EnropsWordmark.jsx";
 
 const PURPLE = "#1C004F";
@@ -19,10 +25,22 @@ export default function AuthContinue() {
   const [{ tokenHash, type, next }] = useState(() => readContinueParams(window.location.search));
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(!tokenHash);
+  const [ready, setReady] = useState(false);
+
+  // Only the app update runs on load. Signing in stays in signIn(), on a tap:
+  // a scanner loads this page too.
+  useEffect(() => {
+    let live = true;
+    activateWaitingApp().then(() => { if (live) setReady(true); });
+    return () => { live = false; };
+  }, []);
 
   async function signIn() {
-    if (busy || !tokenHash) return;
+    if (busy || !ready || !tokenHash) return;
     setBusy(true);
+    // A slow takeover that is still on its way would reload this page mid
+    // sign-in; let it land first (it reloads before the link is used).
+    await takeoverSettled();
     let error;
     try {
       ({ error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type }));
@@ -59,10 +77,10 @@ export default function AuthContinue() {
             <h1 style={{ margin: "0 0 8px", color: PURPLE, fontSize: 20, fontWeight: 700 }}>Sign in</h1>
             <p style={{ margin: "0 0 20px", color: MUTED, fontSize: 14, lineHeight: 1.5 }}>Tap the button to finish signing in.</p>
             <button
-              type="button" onClick={signIn} disabled={busy}
-              style={{ width: "100%", padding: "13px 24px", background: BRIGHT, color: "#fff", border: "none", borderRadius: 8, fontSize: 15, fontWeight: 600, fontFamily: "inherit", cursor: busy ? "default" : "pointer", opacity: busy ? 0.7 : 1 }}
+              type="button" onClick={signIn} disabled={busy || !ready}
+              style={{ width: "100%", padding: "13px 24px", background: BRIGHT, color: "#fff", border: "none", borderRadius: 8, fontSize: 15, fontWeight: 600, fontFamily: "inherit", cursor: busy || !ready ? "default" : "pointer", opacity: busy || !ready ? 0.7 : 1 }}
             >
-              {busy ? "Signing in…" : "Sign in"}
+              {busy ? "Signing in…" : ready ? "Sign in" : "One moment…"}
             </button>
           </>
         )}

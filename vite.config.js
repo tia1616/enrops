@@ -64,6 +64,11 @@ export default defineConfig({
         navigateFallbackDenylist: [
           /^\/auth\//,                 // auth callback paths
           /^\/api\//,                  // any future server functions
+          // The partner portal always loads the live app (2026-12-04). Host
+          // partners visit rarely, so a kept copy is usually old, and an old
+          // enough one has no portal at all: it read /partner as a provider
+          // name and showed two school contacts nothing on their first sign-in.
+          /^\/partner(?:\/|$)/,
           /\.(?:supabase\.co|stripe\.com)/,
         ],
         // Precache size cap. READ THIS BEFORE CHANGING IT.
