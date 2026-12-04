@@ -353,6 +353,16 @@ export default function Register() {
     await signOut();
   }
 
+  // "Use a different email" (first page and parent page). Signed in: sign out,
+  // which clears this family's details from the cart (CartContext, on
+  // SIGNED_OUT) and keeps the classes. A guest: forget the typed email. Either
+  // way, back to the email step.
+  async function changeCheckoutEmail() {
+    if (signedInEmail) await signOutOfRegistration();
+    else setGuestEmail('');
+    setStep(0);
+  }
+
   // READ AGAIN, not once. A `function` rather than a const so the loader above
   // can call it without depending on declaration order.
   //
@@ -1441,6 +1451,18 @@ export default function Register() {
             />
           )}
           {step === 0 && checkoutEmail && (
+            // The way out from the FIRST page too: a family signed in on a shared
+            // or test computer must not have to fill in a child to reach the
+            // parent page's "Use a different email".
+            <p className="mb-4 text-sm text-j2s-ink/70">
+              {signedInEmail ? 'Signed in as ' : 'Registering as '}
+              <strong>{checkoutEmail}</strong>.{' '}
+              <button type="button" className="font-semibold text-j2s-purple hover:underline" onClick={changeCheckoutEmail}>
+                Not you? Use a different email
+              </button>
+            </p>
+          )}
+          {step === 0 && checkoutEmail && (
             <StepStudent
               savedChildren={savedChildrenForActive}
               savedChildrenTaken={savedChildrenTakenElsewhere}
@@ -1477,14 +1499,7 @@ export default function Register() {
               parent={cart.parent}
               checkoutEmail={checkoutEmail}
               confirmed={!!signedInEmail}
-              onChangeEmail={async () => {
-                // Signed in: sign out, which clears this family's details from the
-                // cart (CartContext, on SIGNED_OUT) and keeps the classes. A guest:
-                // forget the typed email. Either way, back to the email step.
-                if (signedInEmail) await signOutOfRegistration();
-                else setGuestEmail('');
-                setStep(0);
-              }}
+              onChangeEmail={changeCheckoutEmail}
               onUpdate={updateParent}
               guardianConfig={regFields.std.guardian_secondary}
             />
