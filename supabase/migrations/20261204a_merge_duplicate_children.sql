@@ -371,7 +371,7 @@ begin
     join students s on s.id = d.student_a
    where d.student_a = any(v_all) and d.student_b = any(v_all);
   if v_val is not null then
-    raise exception 'Two of these records were marked "Not the same child" earlier (%). Contact support to merge the others.', v_val
+    raise exception 'Two of these records were marked "Not the same child" earlier (%). Email hello@enrops.com and we''ll merge the right ones.', v_val
       using errcode = 'MG003';
   end if;
 
@@ -464,7 +464,7 @@ begin
   exception when unique_violation then
     -- The camp index counts cancelled and unfinished registrations too, so
     -- "cancel one first" would not help. Say what blocks it and hand it on.
-    raise exception 'Both copies have a registration for the same camp week (even a cancelled or unfinished one), or are on the same waiting list. Contact support to merge these.'
+    raise exception 'Both copies have a registration for the same camp week (even a cancelled or unfinished one), or are on the same waiting list. Email hello@enrops.com and we''ll merge these.'
       using errcode = 'MG003';
   end;
 
@@ -557,12 +557,12 @@ begin
      where a.student_id = any(p_merge_ids);
   exception
     when unique_violation then
-      raise exception 'Both copies have attendance taken for the same class on the same day. Contact support to merge these.'
+      raise exception 'Both copies have attendance taken for the same class on the same day. Email hello@enrops.com and we''ll merge these.'
         using errcode = 'MG003';
     when raise_exception then
       -- set_attendance_records_org_and_timestamp re-checks each moved row, e.g. a
       -- past release to someone the merged record lists as do-not-release.
-      raise exception 'One copy''s attendance history does not fit the merged record (for example, a past pickup by someone now on the do-not-release list). Contact support to merge these.'
+      raise exception 'One copy''s attendance history does not fit the merged record (for example, a past pickup by someone now on the do-not-release list). Email hello@enrops.com and we''ll merge these.'
         using errcode = 'MG003';
   end;
 

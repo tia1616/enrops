@@ -168,7 +168,7 @@ export default function DuplicateChildren() {
                   marginLeft: "auto", color: AMBER_INK, background: AMBER_BG, border: `1px solid ${AMBER_INK}55`,
                   borderRadius: 999, padding: "2px 10px", fontSize: 12, fontWeight: 600,
                 }}>
-                  enrops support will merge
+                  Email us to merge
                 </span>
               )}
             </button>
