@@ -1,7 +1,12 @@
 import React from 'react';
 import { GuardianSecondarySection } from './RegExtraFields.jsx';
 
-export default function StepParent({ parent, onUpdate, guardianConfig }) {
+// checkoutEmail: the email from the first step - the signed-in family's
+// (`confirmed`: they typed our code, or were already signed in), or the one a
+// guest typed. It IS this registration's email, so it is shown, not edited here;
+// "Use a different email" goes back to the first step (signing out first when
+// signed in).
+export default function StepParent({ parent, onUpdate, guardianConfig, checkoutEmail = '', confirmed = false, onChangeEmail = () => {} }) {
   return (
     <div>
       <h1 className="font-titan text-3xl text-j2s-ink sm:text-4xl">
@@ -33,16 +38,15 @@ export default function StepParent({ parent, onUpdate, guardianConfig }) {
           />
         </div>
         <div data-reg-field="parent_email">
-          <label className="label-field">Email *</label>
-          <input
-            type="email"
-            className="input-field"
-            value={parent.email}
-            onChange={(e) => onUpdate({ email: e.target.value.trim() })}
-            autoComplete="email"
-          />
+          <label className="label-field">Email</label>
+          <p className="input-field bg-j2s-purple-soft/20 text-j2s-ink" aria-label="Your email">
+            {checkoutEmail || parent.email}
+          </p>
           <p className="help-text">
-            We'll send your receipt and updates here.
+            {confirmed ? 'Confirmed. ' : ''}We'll send your receipt and updates here.{' '}
+            <button type="button" className="font-semibold text-j2s-purple hover:underline" onClick={onChangeEmail}>
+              Use a different email
+            </button>
           </p>
         </div>
         <div data-reg-field="parent_phone">
@@ -72,6 +76,9 @@ export default function StepParent({ parent, onUpdate, guardianConfig }) {
         config={guardianConfig}
         value={parent.guardian2}
         onChange={(v) => onUpdate({ guardian2: v })}
+        // Signed in only: a guest's child is always a new record (the guardian
+        // typed here is saved) and a guest has no family page to point at.
+        checkoutNote={confirmed ? 'If a child already has a second guardian on file, change it on your family page.' : null}
       />
     </div>
   );

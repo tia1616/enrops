@@ -48,7 +48,7 @@ const goodStudent = {
   emergency_contact_name: 'Annabella Byron', emergency_contact_phone: '555-0100',
 };
 const step0 = (over = {}) => ({
-  step: 0, isLean: true, regFields: { std: {}, custom: [] }, conflicts: [],
+  step: 0, isLean: true, regFields: { std: {}, custom: [] }, conflicts: [], checkoutEmail: 'anne@example.com',
   activeChild: { student: { ...goodStudent }, ...over.activeChild },
   ...over,
 });
@@ -255,8 +255,25 @@ blocked('a name on both lists blocks', step0({ conflicts: ['Pat Byron'] }), 'bot
 
 const goodParent = { first_name: 'Anne', last_name: 'Byron', email: 'anne@example.com', phone: '555-0111' };
 const step1 = (over = {}) => ({
-  step: 1, regFields: { std: {}, custom: [] }, activeChild: {}, parent: { ...goodParent }, ...over,
+  step: 1, regFields: { std: {}, custom: [] }, activeChild: {}, parent: { ...goodParent }, checkoutEmail: 'anne@example.com', ...over,
 });
+
+// --- a saved child's lists on file answer the required questions ------------
+{
+  const reqLists = { std: { authorized_pickup: { required: true }, do_not_release: { required: true } }, custom: [] };
+  const saved = (over) => step0({ regFields: reqLists, activeChild: { student: { ...goodStudent }, existing_student_id: 'abc', ...over } });
+  clear('both lists on file: nothing more to ask', saved({ saved_pickup_on_file: true, saved_dnr_on_file: true }));
+  blocked('pickup on file, do-not-release not: still asks for do-not-release', saved({ saved_pickup_on_file: true }), 'not release');
+  blocked('a flag without a picked saved child changes nothing',
+    step0({ regFields: reqLists, activeChild: { student: { ...goodStudent }, saved_pickup_on_file: true, saved_dnr_on_file: true } }), 'pick up');
+}
+
+// --- the email step (2026-12-04): signed in, or a guest's typed email -------
+blocked('step 0 blocks until the email step is done', step0({ checkoutEmail: '' }), 'Finish the email step above to continue');
+focusOf('no email yet points at the email card', step0({ checkoutEmail: null }), 'checkout_email');
+blocked('step 1 blocks without the first step\'s email', step1({ checkoutEmail: undefined }), 'enter your email');
+blocked('step 1 blocks an email other than the first step\'s', step1({ checkoutEmail: 'other@example.com' }), 'Use the email from the first step');
+clear('the first step\'s email matches whatever its case', step1({ checkoutEmail: 'Anne@Example.com ' }));
 
 clear('a complete parent advances', step1());
 blocked('missing parent first name', step1({ parent: { ...goodParent, first_name: '' } }), 'first name');

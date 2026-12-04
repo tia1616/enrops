@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useMemo } from 'react';
 import { calculateCart } from '../lib/pricing.js';
+import { supabase } from '../lib/supabase.js';
 
 const CartContext = createContext(null);
 
@@ -64,6 +65,8 @@ function emptyCart() {
     },
     children: [emptyChild(0)],
     active_child_index: 0,
+    // See setGuestEmail. '' = not chosen yet (or signed in instead).
+    guest_email: '',
     promo: null, // { code, discount_type, discount_value }
     promo_input: '',
     promo_error: '',
@@ -115,6 +118,16 @@ export function CartProvider({ children }) {
 
   function updateParent(patch) {
     setCart((c) => ({ ...c, parent: { ...c.parent, ...patch } }));
+  }
+
+  // GUEST CHECKOUT (2026-12-04). The email a family typed on the first step when
+  // they are not signed in: either we did not recognize it (a new family), or
+  // they tapped Skip instead of typing the code. It is the registration's email,
+  // so it is written to the parent too. '' puts them back on the email step.
+  // Stored with the cart so a reload does not ask again.
+  function setGuestEmail(email) {
+    const clean = String(email ?? '').trim().toLowerCase();
+    setCart((c) => ({ ...c, guest_email: clean, parent: { ...c.parent, email: clean } }));
   }
 
   function setActiveChildItem(item) {
@@ -208,6 +221,75 @@ export function CartProvider({ children }) {
     setCart((c) => ({ ...c, timezone: tz }));
   }
 
+  // WHOSE DETAILS ARE IN THIS CART (2026-12-01; sign-out added 2026-12-04). A
+  // cart filled in while signed in records that login. When a DIFFERENT login
+  // is signed in, OR THAT LOGIN SIGNS OUT, everything about that family - parent,
+  // second guardian, every child's details, pickup lists and answers, which saved
+  // children were picked - is cleared, keeping only the classes chosen. Since
+  // guests can check out too, sign-out matters as much as a switch: on a shared
+  // computer the next person may continue as a guest, and must not be shown the
+  // signed-in family's children (nor carry a picked child's id a guest request
+  // would refuse). Stored with the cart (not in a component), so it holds across
+  // reloads, other pages and other tabs.
+  //
+  // A GUEST'S TYPING IS CLEARED WHEN SOMEONE SIGNS IN TOO (2026-12-04). It used
+  // to be kept ("their own typing"), but nothing proves the person signing in is
+  // the person who typed: on a shared computer guest A's name and phone stayed in
+  // the parent boxes (the family's record only fills BLANK boxes), and paying
+  // signed in then wrote A's name and phone onto family B's record - found in
+  // the staging regression pass, where "Robin Regress" replaced the Mergetest
+  // parent. The email step comes first, so a family signing in has typed nothing
+  // yet and loses nothing; the classes chosen are always kept.
+  //
+  // SIGN-OUT IS THE SIGNED_OUT EVENT, NOT "NO USER RIGHT NOW". A missing user id
+  // also happens when a stored session could not be refreshed on load (a flaky
+  // phone connection: getSession returns no session while supabase-js keeps the
+  // stored one and retries). Treating that as a sign-out would wipe a family's
+  // typing for a network blip. So claimCartFor ignores a missing id, and the
+  // listener below clears on supabase-js's own SIGNED_OUT, which it fires for a
+  // real sign-out (any page's button, "Use a different email") and when a
+  // session is truly gone.
+  function familyCleared(c, owner) {
+    const fresh = emptyCart();
+    return {
+      ...c,
+      owner_user_id: owner,
+      parent: fresh.parent,
+      guest_email: '',
+      promo: null,
+      promo_input: '',
+      promo_error: '',
+      children: c.children.map((ch, i) => ({
+        ...emptyChild(i),
+        program_location_id: ch.program_location_id,
+        school_name: ch.school_name,
+        district: ch.district,
+        items: ch.items,
+      })),
+    };
+  }
+  function claimCartFor(userId) {
+    setCart((c) => {
+      if (!userId || c.owner_user_id === userId) return c;
+      return familyCleared(c, userId);
+    });
+  }
+  useEffect(() => {
+    // Signed out while this cart was not on screen (another part of the site, or
+    // the session ended while the tab was closed): no stored session AT ALL on
+    // this device. A failed refresh keeps the stored session, so this cannot fire
+    // for a network blip.
+    try {
+      const hasStoredSession = Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k));
+      if (!hasStoredSession) setCart((c) => (c.owner_user_id ? familyCleared(c, null) : c));
+    } catch (_) { /* storage unavailable: nothing stored to compare */ }
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (event !== 'SIGNED_OUT') return;
+      setCart((c) => (c.owner_user_id ? familyCleared(c, null) : c));
+    });
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
   function setActiveChildIndex(i) {
     setCart((c) => ({ ...c, active_child_index: i }));
   }
@@ -243,6 +325,8 @@ export function CartProvider({ children }) {
     setOrgTimeZone,
     setActiveChildIndex,
     clearCart,
+    claimCartFor,
+    setGuestEmail,
   };
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

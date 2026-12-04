@@ -114,12 +114,19 @@ export function advanceProblem({
   // the child in front of the parent, and passing it is what lets the last press
   // before the card speak for all of them.
   children,
+  // The registration's email, from the first step: the signed-in family's (they
+  // typed the code we sent, or were already signed in), or the one a guest typed
+  // (a new family, or one who chose Skip). '' or null when the family has not
+  // done the email step yet (2026-12-04).
+  checkoutEmail,
 } = {}) {
   const std = regFields?.std || {};
   const child = activeChild || {};
+  const confirmedEmail = String(checkoutEmail ?? '').trim().toLowerCase();
 
   switch (step) {
     case 0: {
+      if (!confirmedEmail) return stop('checkout_email', 'Finish the email step above to continue.');
       const s = child.student || {};
       if (!s.first_name) return stop('student_first_name', "Add your child's first name.");
       if (!s.last_name) return stop('student_last_name', "Add your child's last name.");
@@ -182,12 +189,18 @@ export function advanceProblem({
 
       // THE WALL THIS FILE WAS WRITTEN FOR. Says "first and last name" out loud,
       // because a half-filled row looks answered and reads as a working form.
-      if (std.authorized_pickup?.required && (needsAuthorizedPickup(s.dismissal_method) || !std.dismissal_method)) {
+      // A saved child's list that is ON FILE is shown, not edited, at checkout
+      // (it is edited on the family page). It already answers the question, so it
+      // is never asked again here - even when a saved name lacks a surname, which
+      // the read-only list gives the family no way to add.
+      const pickupOnFile = !!(child.existing_student_id && child.saved_pickup_on_file);
+      const dnrOnFile = !!(child.existing_student_id && child.saved_dnr_on_file);
+      if (std.authorized_pickup?.required && !pickupOnFile && (needsAuthorizedPickup(s.dismissal_method) || !std.dismissal_method)) {
         if (fullyNamed(child.authorized_pickup).length === 0) {
           return stop('authorized_pickup', 'Add a first and last name for at least one person who can pick up your child.');
         }
       }
-      if (std.do_not_release?.required && fullyNamed(child.do_not_release).length === 0) {
+      if (std.do_not_release?.required && !dnrOnFile && fullyNamed(child.do_not_release).length === 0) {
         return stop('do_not_release', 'Add a first and last name for anyone we should not release your child to.');
       }
 
@@ -223,6 +236,10 @@ export function advanceProblem({
       if (!p.first_name) return stop('parent_first_name', 'Add your first name.');
       if (!p.last_name) return stop('parent_last_name', 'Add your last name.');
       if (!p.email) return stop('parent_email', 'Add your email address.');
+      if (!confirmedEmail) return stop('parent_email', 'Go back to the first step and enter your email.');
+      if (String(p.email).trim().toLowerCase() !== confirmedEmail) {
+        return stop('parent_email', 'Use the email from the first step, or choose "Use a different email".');
+      }
       if (!p.phone) return stop('parent_phone', 'Add your phone number.');
       if (std.guardian_secondary?.required) {
         const g = p.guardian2 || {};

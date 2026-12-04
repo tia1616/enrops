@@ -67,7 +67,18 @@ function Req({ on }) {
 // yet, and an operator is exactly who is meant to be able to remove one. The
 // flag names what it does to SAVED rows rather than naming a role, so a fourth
 // caller cannot get the rule by accident.
-export function PickupDismissalSection({ std, dismissalMethod, onDismissalChange, aftercareProvider, onAftercareProviderChange, pickup, onPickupChange, doNotRelease, onDoNotReleaseChange, instanceKey = 'single', lockSavedDoNotRelease = false }) {
+//
+// `savedListsNote` + `pickupOnFile` / `dnrOnFile` — checkout only, for a child the
+// signed-in family picked from their saved children. A list that already has
+// people on file is SHOWN, not edited: it is edited as a whole on the family page
+// (StudentCare), and create-registration leaves that role untouched, so inputs
+// would collect names that go nowhere. A list with nobody on file stays an
+// ordinary input. Decided per list, so a business that requires a pickup person
+// can still be answered for a child whose record only holds a guardian. The note
+// (a sentence linking to that page) is rendered under each list shown on file.
+export function PickupDismissalSection({ std, dismissalMethod, onDismissalChange, aftercareProvider, onAftercareProviderChange, pickup, onPickupChange, doNotRelease, onDoNotReleaseChange, instanceKey = 'single', lockSavedDoNotRelease = false, savedListsNote = null, pickupOnFile = false, dnrOnFile = false }) {
+  const pickupShownOnFile = !!savedListsNote && pickupOnFile;
+  const dnrShownOnFile = !!savedListsNote && dnrOnFile;
   const providerInputId = `aftercare-provider-${instanceKey}`;
   // From the shared module, not a hardcoded pair. Which answers this provider
   // offers comes from their own config. A provider who stored an explicit list
@@ -184,6 +195,9 @@ export function PickupDismissalSection({ std, dismissalMethod, onDismissalChange
           <label className="label-field">
             {std.authorized_pickup.label || 'Besides the parent(s) listed in registration, who else is allowed to pick up your child?'}<Req on={std.authorized_pickup.required} />
           </label>
+          {pickupShownOnFile ? (
+            <SavedPeople rows={list} emptyText="Nobody else is on file." note={savedListsNote} />
+          ) : (<>
           <p className="help-text">You don't need to list yourself. Add up to {MAX_PICKUP} other people we're allowed to release your child to.</p>
           <div className="mt-2 grid gap-3">
             {(list.length ? list : [{ first_name: '', last_name: '', phone: '' }]).map((row, i) => (
@@ -206,6 +220,7 @@ export function PickupDismissalSection({ std, dismissalMethod, onDismissalChange
               + Add another person
             </button>
           )}
+          </>)}
         </div>
       )}
 
@@ -214,6 +229,9 @@ export function PickupDismissalSection({ std, dismissalMethod, onDismissalChange
           <label className="label-field">
             {std.do_not_release.label || 'Anyone we should NOT release your child to?'}<Req on={std.do_not_release.required} />
           </label>
+          {dnrShownOnFile ? (
+            <SavedPeople rows={dnr} emptyText="Nobody is on file." note={savedListsNote} />
+          ) : (<>
           <p className="help-text">{std.do_not_release.required ? 'Required.' : 'Optional.'} Shared with our staff and your child's instructors for safe dismissal, never with other families.</p>
           {conflicts.length > 0 && (
             <div className="mt-2 rounded-lg border-2 border-j2s-orange-dark/30 bg-j2s-orange-dark/5 px-4 py-3 text-sm text-j2s-orange-dark" role="alert">
@@ -261,14 +279,32 @@ export function PickupDismissalSection({ std, dismissalMethod, onDismissalChange
           <button type="button" onClick={addDnr} className="mt-2 text-sm font-semibold text-j2s-purple hover:underline">
             + Add a name
           </button>
+          </>)}
         </div>
       )}
     </div>
   );
 }
 
+// A saved list, shown as a record rather than as a form - the same "On file" line
+// the locked do-not-release rows above use.
+function SavedPeople({ rows, emptyText, note }) {
+  const named = (rows || []).filter((r) => `${r?.first_name || ''}${r?.last_name || ''}`.trim());
+  return (
+    <div className="mt-2 grid gap-2">
+      {named.length ? named.map((row, i) => (
+        <div key={i} className="flex items-center gap-2 rounded-lg border-2 border-j2s-purple/10 bg-j2s-purple-soft/20 px-4 py-3">
+          <span className="text-sm font-semibold text-j2s-ink">{`${row.first_name || ''} ${row.last_name || ''}`.trim()}</span>
+          <span className="ml-auto text-xs text-j2s-ink/50">On file</span>
+        </div>
+      )) : <p className="text-sm text-j2s-ink/70">{emptyText}</p>}
+      <p className="help-text">{note}</p>
+    </div>
+  );
+}
+
 // ── Second guardian ─────────────────────────────────────────────────────────
-export function GuardianSecondarySection({ config, value, onChange }) {
+export function GuardianSecondarySection({ config, value, onChange, checkoutNote = null }) {
   if (!config) return null;
   const g = value || {};
   const set = (patch) => onChange({ ...g, ...patch });
@@ -279,6 +315,11 @@ export function GuardianSecondarySection({ config, value, onChange }) {
         {!config.required && <span className="ml-2 text-sm font-normal text-j2s-ink/50">(optional)</span>}
       </h2>
       <p className="mt-1 text-sm text-j2s-ink/60">Another adult who can receive updates about your child.</p>
+      {/* Checkout only (the family page uses this section too, where the
+          sentence would point at itself): create-registration adds this person
+          only to a child with no second guardian on file yet, so a returning
+          family must not believe a new one replaced the old one. */}
+      {checkoutNote && <p className="mt-1 text-sm text-j2s-ink/60">{checkoutNote}</p>}
       <div className="mt-4 grid gap-5 sm:grid-cols-2">
         <div>
           <label className="label-field">First name<Req on={config.required} /></label>
