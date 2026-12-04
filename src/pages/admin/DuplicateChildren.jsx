@@ -31,6 +31,9 @@ const MUTED = "#6b6b6b";
 const RULE = "#e2dfd5";
 const OK = "#3a7c3a";
 const RED = "#b53737";
+// Same amber pair as EarlyReleaseChoice / InstructorDocuments: "needs a person".
+const AMBER_INK = "#a16207";
+const AMBER_BG = "#fefce8";
 
 function childName(c) {
   return [c?.first_name, c?.last_name].map((x) => (x ?? "").trim()).filter(Boolean).join(" ") || "Unnamed child";
@@ -158,9 +161,16 @@ export default function DuplicateChildren() {
               <span style={{ color: MUTED, fontSize: 13 }}>
                 {g.parent_name || g.parent_email || "Family"} &middot; {g.children.length} records
               </span>
-              <span style={{ marginLeft: "auto", color: isMergeable(g) ? BRIGHT : MUTED, fontSize: 13 }}>
-                {open ? "Close" : isMergeable(g) ? "Review" : "Needs support"}
-              </span>
+              {isMergeable(g) || open ? (
+                <span style={{ marginLeft: "auto", color: BRIGHT, fontSize: 13 }}>{open ? "Close" : "Review"}</span>
+              ) : (
+                <span style={{
+                  marginLeft: "auto", color: AMBER_INK, background: AMBER_BG, border: `1px solid ${AMBER_INK}55`,
+                  borderRadius: 999, padding: "2px 10px", fontSize: 12, fontWeight: 600,
+                }}>
+                  enrops support will merge
+                </span>
+              )}
             </button>
             {open && <GroupMerge group={g} onDone={(text) => finish(key, text)} />}
           </section>
@@ -286,9 +296,14 @@ function GroupMerge({ group, onDone }) {
       {/* Blocked: no Merge (the database refuses it) and no "Not the same
           child" (it dismisses every pair, so it would hide the real duplicate). */}
       {blocked ? (
-        <p style={{ color: INK, fontSize: 13, margin: "8px 0", lineHeight: 1.5 }}>
+        <p style={{
+          color: AMBER_INK, background: AMBER_BG, border: `1px solid ${AMBER_INK}55`, borderRadius: 6,
+          fontSize: 13, margin: "8px 0", padding: "10px 12px", lineHeight: 1.5,
+        }}>
           Two of these records were marked &ldquo;Not the same child&rdquo; earlier, so we can&rsquo;t tell
-          which copy belongs to which child. Contact support to merge the right ones.
+          which copy belongs to which child. Email{" "}
+          <a href="mailto:hello@enrops.com" style={{ color: AMBER_INK, fontWeight: 600 }}>hello@enrops.com</a>
+          {" "}with the child&rsquo;s name and we&rsquo;ll merge the right ones for you.
         </p>
       ) : (
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginTop: 12 }}>
