@@ -36,14 +36,22 @@ function loadReader() {
 export function pdfFirstPage(url, width = 240) {
   return runLimited(async () => {
     let doc = null;
+    let canvas = null;
+    let worker = null;
     try {
-      const { pdfjs, worker } = await loadReader();
-      doc = await pdfjs.getDocument({ url, worker, disableAutoFetch: true, isEvalSupported: false }).promise;
+      const reader = await loadReader();
+      worker = reader.worker;
+      // disableStream + disableAutoFetch: fetch only the byte ranges page 1
+      // needs, not the whole file (pdf.js ignores disableAutoFetch while
+      // streaming). If the server won't serve ranges, pdf.js reads it whole.
+      doc = await reader.pdfjs.getDocument({
+        url, worker, disableStream: true, disableAutoFetch: true, isEvalSupported: false,
+      }).promise;
       const page = await doc.getPage(1);
       const base = page.getViewport({ scale: 1 });
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
       const viewport = page.getViewport({ scale: (width * ratio) / base.width });
-      const canvas = document.createElement("canvas");
+      canvas = document.createElement("canvas");
       canvas.width = Math.ceil(viewport.width);
       canvas.height = Math.ceil(viewport.height);
       const ctx = canvas.getContext("2d");
@@ -53,10 +61,16 @@ export function pdfFirstPage(url, width = 240) {
       // JPEG: a third of a PNG's size, and the page is already on white.
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
       return blob ? URL.createObjectURL(blob) : null;
-    } catch {
+    } catch (err) {
+      // No URL in the message: it carries a signed token.
+      console.warn("Flyer preview: couldn't draw this PDF", err?.name || "", err?.message || "");
+      // A dead shared reader would fail every card after this one: start fresh next time.
+      if (worker?.destroyed) readerPromise = null;
       return null;
     } finally {
       doc?.destroy();
+      // iOS Safari frees canvas memory late and caps the total; give it back now.
+      if (canvas) { canvas.width = 0; canvas.height = 0; }
     }
   });
 }
