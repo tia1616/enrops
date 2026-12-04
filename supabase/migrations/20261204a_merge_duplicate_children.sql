@@ -147,6 +147,13 @@ begin
   )
   select coalesce(jsonb_agg(jsonb_build_object(
            'parent_id', og.parent_id,
+           -- A new copy can reopen a group that holds a pair an operator called
+           -- "Not the same child". merge_students refuses such a group (it can't
+           -- know which copy is which child), so the screen says so instead of
+           -- offering a Merge that will fail, and the Rosters nudge skips it.
+           'has_dismissed_pair', exists (
+             select 1 from student_duplicate_dismissals d
+             where d.student_a = any(og.ids) and d.student_b = any(og.ids)),
            'parent_name', nullif(btrim(coalesce(pa.first_name,'') || ' ' || coalesce(pa.last_name,'')), ''),
            'parent_email', pa.email,
            'children', (
@@ -214,6 +221,7 @@ as $fn$
 declare
   v_org uuid;
   v_n   integer;
+  v_k   text;
 begin
   if p_student_ids is null or cardinality(p_student_ids) < 2 then
     raise exception 'Pick at least two children.' using errcode = 'MG001';
@@ -228,6 +236,18 @@ begin
   end if;
   if not (is_org_owner_or_admin(v_org) or is_platform_admin()) then
     raise exception 'not authorized' using errcode = '42501';
+  end if;
+
+  -- Take merge_students' per-family lock, then re-check under it: a merge of
+  -- this family running now would otherwise delete a copy mid-insert and fail
+  -- here with a raw foreign-key error. Sorted, so two callers lock in one order.
+  for v_k in select distinct coalesce(parent_id::text, id::text)
+               from students where id = any(p_student_ids) order by 1 loop
+    perform pg_advisory_xact_lock(hashtext('student_merge:' || v_k));
+  end loop;
+  if (select count(*) from students where id = any(p_student_ids))
+     <> (select count(distinct x) from unnest(p_student_ids) x) then
+    raise exception 'One of these records was merged or removed. Refresh the page and try again.' using errcode = 'MG001';
   end if;
 
   insert into student_duplicate_dismissals (organization_id, student_a, student_b, dismissed_by)

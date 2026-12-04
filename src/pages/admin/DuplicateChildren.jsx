@@ -5,7 +5,8 @@
 // child can end up with several. This screen is the norm every comparable
 // platform uses (CampSite, Playground, Sandbox, Planning Center, ASQ): a list of
 // likely duplicates, a side-by-side choice of which answers to keep, one merge,
-// and "Not the same child" to hide a pair for good.
+// and "Not the same child" to stop suggesting a group (it comes back only if a
+// new record for that child is added; merge_students then refuses the group).
 //
 // The database does all the moving (merge_students, migration 20261204a) in one
 // transaction and reads every value itself; the screen only sends WHICH copy
@@ -238,6 +239,7 @@ function GroupMerge({ group, onDone }) {
         ))}
       </div>
 
+      {!group.has_dismissed_pair && <>
       <h3 style={{ fontSize: 14, margin: "0 0 4px", color: INK }}>
         {fields.length ? "Choose what to keep" : "These records match"}
       </h3>
@@ -268,6 +270,7 @@ function GroupMerge({ group, onDone }) {
           </div>
         </fieldset>
       ))}
+      </>}
 
       {error && (
         <div role="alert" style={{ background: `${RED}1A`, color: RED, padding: 10, borderRadius: 6, fontSize: 13, margin: "8px 0" }}>
@@ -275,8 +278,15 @@ function GroupMerge({ group, onDone }) {
         </div>
       )}
 
+      {group.has_dismissed_pair && (
+        <p style={{ color: INK, fontSize: 13, margin: "8px 0", lineHeight: 1.5 }}>
+          Two of these records were marked &ldquo;Not the same child&rdquo; earlier, so we can&rsquo;t tell
+          which copy belongs to which child. Contact support to merge the right ones.
+        </p>
+      )}
+
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginTop: 12 }}>
-        <button
+        {!group.has_dismissed_pair && <button
           type="button"
           onClick={merge}
           disabled={busy}
@@ -286,7 +296,7 @@ function GroupMerge({ group, onDone }) {
           }}
         >
           {busy ? "Working…" : "Merge into one record"}
-        </button>
+        </button>}
         <button
           type="button"
           onClick={dismiss}
@@ -298,7 +308,7 @@ function GroupMerge({ group, onDone }) {
         >
           Not the same child
         </button>
-        <span style={{ color: MUTED, fontSize: 12 }}>Merging can&rsquo;t be undone.</span>
+        {!group.has_dismissed_pair && <span style={{ color: MUTED, fontSize: 12 }}>Merging can&rsquo;t be undone.</span>}
       </div>
     </div>
   );

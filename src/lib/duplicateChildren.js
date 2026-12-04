@@ -45,7 +45,7 @@ function blank(v) {
   return v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
 }
 
-// The value a row compares on. Text is compared trimmed and case-blind, so
+// The value a row compares on. Text is compared trimmed but CASE-SENSITIVE, so
 // "JACK" and "Jack" ARE shown as a choice (the operator sees two spellings) -
 // see sameValue - but "Jack " and "Jack" are not.
 function raw(field, child) {

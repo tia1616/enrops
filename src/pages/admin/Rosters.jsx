@@ -105,7 +105,9 @@ function DuplicateChildrenNotice({ orgId }) {
       const { data, error } = await supabase.rpc("find_duplicate_students", { p_organization_id: orgId });
       if (cancelled) return;
       if (error) { console.error("[Rosters] duplicate-children count failed", error); return; }
-      setCount(Array.isArray(data) ? data.length : 0);
+      // Groups holding a "Not the same child" pair can't be merged from the
+      // screen; counting them would leave a nudge nobody can clear.
+      setCount(Array.isArray(data) ? data.filter((g) => !g.has_dismissed_pair).length : 0);
     })();
     return () => { cancelled = true; };
   }, [orgId]);
