@@ -92,6 +92,9 @@ We did, so your page wasn't missing one. Read it and make it yours. See **Read y
 ### How do parents get into the parent portal? {#faq-parent-portal}
 They go to your page, tap sign in, and get a link by email. To nudge them, use **Invite families →** on the class roster. See **Invite families to the parent portal**.
 
+### Do families need an account to register? {#faq-returning-family}
+No. Checkout starts with **Let's start with your email**. A new family types their email and carries on. If we already know that email, they see **Welcome back!** and get a code by email. Typing it fills in their children's details from last time and keeps each child on the record they already have. They can tap **Skip the code, I'll type the details in** and check out as usual. Skipping never changes what's on file. A child added that way can show up in **Merge a child listed more than once**.
+
 ### Can a second parent get their own login? {#faq-second-parent}
 Not yet. Only the parent who registered can sign in. The second parent does get the messages you send from **Message families**.
 

@@ -79,6 +79,7 @@ Two weeks out, make sure families know what's coming and your school knows who's
 5. If they are two different children (twins, or a sibling with the same name), tap **Not the same child** instead.
 
 **Ennie's advice**
+- A returning family who types the emailed code at checkout stays on their child's existing record, so new duplicates mostly come from families who skip the code. See **Do families need an account to register?**
 - Merging can't be undone. Read the choices before you tap.
 - Every allergy and medical note is kept from every record, and an EpiPen "Yes" on any record wins.
 - Classes, attendance and pickup lists all move to the one record. A pickup person listed on both records shows once.
