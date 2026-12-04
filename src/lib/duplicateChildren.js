@@ -148,6 +148,12 @@ export function defaultChoices(children) {
     const opts = optionsFor(f, children);
     const bothOpt = opts.find((o) => o.both);
     if (bothOpt) { choices[f.key] = 'both'; continue; }
+    // A yes/no safety flag (Needs an EpiPen): any copy saying Yes wins. An
+    // unticked box on a later form is not the family saying "no longer".
+    if (f.kind === 'bool') {
+      const yes = opts.find((o) => o.child?.[f.key] === true);
+      if (yes) { choices[f.key] = yes.value; continue; }
+    }
     if (NAME_KEYS.has(f.key)) {
       const cased = opts.find((o) => properlyCased(o.child?.[f.key]));
       if (cased) { choices[f.key] = cased.value; continue; }
@@ -186,10 +192,14 @@ export function regStatusLabel(r) {
 }
 
 // The database's refusals carry their own plain sentence (errcode MG001-3).
-// Anything else is shown as a generic failure, never as raw SQL.
-export function mergeErrorMessage(err) {
+// Anything else is shown as a generic failure, never as raw SQL. The generic
+// line does not promise "nothing changed": a request that timed out may have
+// committed, so it sends the operator to the current state instead.
+export function mergeErrorMessage(err, action = 'merge') {
   const code = err?.code ?? '';
   if (/^MG00[1-3]$/.test(code) && err?.message) return err.message;
-  if (code === '42501') return "You don't have permission to merge children for this organization.";
-  return "That didn't merge. Nothing was changed. Please try again.";
+  if (code === '42501') return "You don't have permission to change children's records for this organization.";
+  return action === 'dismiss'
+    ? "That didn't go through. Refresh the page to see where things stand, then try again."
+    : "That didn't go through. Refresh the page to see whether the merge happened before trying again.";
 }

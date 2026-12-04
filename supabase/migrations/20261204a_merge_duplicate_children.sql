@@ -50,7 +50,9 @@
 create table if not exists public.student_merges (
   id               uuid primary key default gen_random_uuid(),
   organization_id  uuid not null references public.organizations(id) on delete cascade,
-  kept_student_id  uuid not null references public.students(id) on delete cascade,
+  -- No FK: if the kept child is itself merged later, a cascade would delete the
+  -- very snapshot this table exists to keep.
+  kept_student_id  uuid not null,
   merged_student_id uuid not null,            -- the row is deleted; no FK on purpose
   merged_student   jsonb not null,            -- the deleted students row, whole
   merged_contacts  jsonb not null default '[]'::jsonb,  -- contacts that were dropped as duplicates
@@ -222,7 +224,7 @@ begin
     having count(distinct organization_id) = 1
        and count(*) = (select count(distinct x) from unnest(p_student_ids) x);
   if v_org is null then
-    raise exception 'Those children are not all in one organization.' using errcode = 'MG001';
+    raise exception 'One of these records was merged or removed. Refresh the page and try again.' using errcode = 'MG001';
   end if;
   if not (is_org_owner_or_admin(v_org) or is_platform_admin()) then
     raise exception 'not authorized' using errcode = '42501';
@@ -303,11 +305,18 @@ begin
   end if;
   v_all := array_append(p_merge_ids, p_keep_id);
 
-  -- ---- lock, then read (the read must happen under the lock) -------------
+  -- ---- authorize BEFORE taking any lock ----------------------------------
+  -- A caller with no authority over these rows must not be able to hold locks
+  -- on them, even briefly.
   select * into v_keep from students where id = p_keep_id;
   if not found then
     raise exception 'That child record no longer exists. Refresh and try again.' using errcode = 'MG002';
   end if;
+  if not (is_org_owner_or_admin(v_keep.organization_id) or is_platform_admin()) then
+    raise exception 'not authorized' using errcode = '42501';
+  end if;
+
+  -- ---- lock, then read (the read must happen under the lock) -------------
   perform pg_advisory_xact_lock(hashtext('student_merge:' || coalesce(v_keep.parent_id::text, p_keep_id::text)));
   select * into v_keep from students where id = p_keep_id for update;
   if not found then
@@ -320,16 +329,52 @@ begin
     raise exception 'One of those records was already merged or removed. Refresh and try again.' using errcode = 'MG002';
   end if;
 
-  -- ---- authority + tenancy ----------------------------------------------
-  if not (is_org_owner_or_admin(v_keep.organization_id) or is_platform_admin()) then
-    raise exception 'not authorized' using errcode = '42501';
-  end if;
-  if exists (
+  -- ---- tenancy + the same rule the finder uses ---------------------------
+  -- Same org, same (non-null) account parent, same name. Without the name and
+  -- non-null parent checks a direct call could fold two siblings, or two
+  -- parentless children, into one record with both medical and pickup lists.
+  if v_keep.parent_id is null or exists (
     select 1 from students s where s.id = any(p_merge_ids)
       and (s.organization_id is distinct from v_keep.organization_id
-           or s.parent_id is distinct from v_keep.parent_id)
+           or s.parent_id is distinct from v_keep.parent_id
+           or private.student_dup_key(s.first_name, s.last_name)
+              is distinct from private.student_dup_key(v_keep.first_name, v_keep.last_name))
   ) then
-    raise exception 'Only copies under the same family can be merged.' using errcode = 'MG001';
+    raise exception 'Only copies of the same child, under the same family, can be merged.' using errcode = 'MG001';
+  end if;
+
+  -- An operator said two of these are DIFFERENT children. A later copy can
+  -- reopen the group, and merging the whole group would fold that child in.
+  select string_agg(distinct btrim(coalesce(s.first_name,'') || ' ' || coalesce(s.last_name,'')), ', ')
+    into v_val
+    from student_duplicate_dismissals d
+    join students s on s.id = d.student_a
+   where d.student_a = any(v_all) and d.student_b = any(v_all);
+  if v_val is not null then
+    raise exception 'Two of these records were marked "Not the same child" earlier (%). Contact support to merge the others.', v_val
+      using errcode = 'MG003';
+  end if;
+
+  -- One copy says do-not-release and another says the same person may pick up
+  -- or is a guardian. That is a custody question for a person, not the merge.
+  -- Checked here with the same name rule the merge matches people by; the
+  -- per-record trigger compares first and last separately and misses
+  -- "Mary Ann | Smith" vs "Mary | Ann Smith", and does not cover guardians.
+  select string_agg(distinct btrim(coalesce(d.first_name,'') || ' ' || coalesce(d.last_name,'')), ', ')
+    into v_val
+    from student_contacts d
+    join student_contacts p
+      on p.student_id = any(v_all)
+     and p.student_id <> d.student_id
+     and p.role in ('authorized_pickup', 'guardian')
+     and private.norm_person_name(coalesce(p.first_name,'') || ' ' || coalesce(p.last_name,''))
+       = private.norm_person_name(coalesce(d.first_name,'') || ' ' || coalesce(d.last_name,''))
+   where d.student_id = any(v_all)
+     and d.role = 'do_not_release'
+     and private.norm_person_name(coalesce(d.first_name,'') || ' ' || coalesce(d.last_name,'')) <> '';
+  if v_val is not null then
+    raise exception 'One copy lists % as do-not-release and another lists them as allowed to pick up or as a guardian. Take them off one list from the child''s View / Edit on Rosters, then merge.', v_val
+      using errcode = 'MG003';
   end if;
 
   -- ---- the chosen values -------------------------------------------------
@@ -397,7 +442,9 @@ begin
   begin
     update registrations set student_id = p_keep_id where student_id = any(p_merge_ids);
   exception when unique_violation then
-    raise exception 'Both copies are booked into the same camp week or are on the same waiting list. Cancel one of those first, then merge.'
+    -- The camp index counts cancelled and unfinished registrations too, so
+    -- "cancel one first" would not help. Say what blocks it and hand it on.
+    raise exception 'Both copies have a registration for the same camp week (even a cancelled or unfinished one), or are on the same waiting list. Contact support to merge these.'
       using errcode = 'MG003';
   end;
 
@@ -419,16 +466,54 @@ begin
   where d.student_id = any(p_merge_ids)
   order by d.id, k.sort_order, k.created_at, k.id;
 
+  -- Three or more copies: the same person can sit on two of the copies being
+  -- merged away and not on the kept one (prod 2026-12-04: 16 groups of 3+, and
+  -- 97 groups with one contact repeated across copies). Fold each such contact
+  -- into the EARLIEST of its matches, which then moves across in the step below,
+  -- so the kept list never carries one person twice. The SELECT reads the map as
+  -- it stood before this INSERT, so the earliest match is never itself mapped.
+  insert into pg_temp._merge_contact_map (dup_id, keep_id)
+  select distinct on (d.id) d.id, e.id
+  from student_contacts d
+  join student_contacts e
+    on e.student_id = any(p_merge_ids)
+   and e.id <> d.id
+   and e.role = d.role
+   and private.norm_person_name(coalesce(e.first_name,'') || ' ' || coalesce(e.last_name,''))
+     = private.norm_person_name(coalesce(d.first_name,'') || ' ' || coalesce(d.last_name,''))
+   and (e.created_at, e.id) < (d.created_at, d.id)
+  where d.student_id = any(p_merge_ids)
+    and not exists (select 1 from pg_temp._merge_contact_map mp where mp.dup_id = d.id)
+    and not exists (select 1 from pg_temp._merge_contact_map mp where mp.dup_id = e.id)
+  order by d.id, e.created_at, e.id;
+
+  -- Fill the surviving contact from its duplicates. Aggregated per surviving
+  -- contact: with 3+ copies several duplicates map to one, and UPDATE ... FROM
+  -- over several rows uses an arbitrary one. Blank phone / email / relationship
+  -- take the NEWEST duplicate's non-blank value. Notes are never dropped: every
+  -- distinct note is kept (a do-not-release note can be a court order).
   update student_contacts k set
-    phone        = coalesce(nullif(btrim(k.phone), ''), d.phone),
-    email        = coalesce(nullif(btrim(k.email), ''), d.email),
-    relationship = coalesce(nullif(btrim(k.relationship), ''), d.relationship),
+    phone        = coalesce(nullif(btrim(k.phone), ''), f.phone),
+    email        = coalesce(nullif(btrim(k.email), ''), f.email),
+    relationship = coalesce(nullif(btrim(k.relationship), ''), f.relationship),
+    notes        = (select nullif(string_agg(n, '; ' order by o), '')
+                      from (select distinct on (lower(btrim(x.notes))) btrim(x.notes) n, x.created_at o
+                              from student_contacts x
+                             where (x.id = k.id or x.id in (select mp2.dup_id from pg_temp._merge_contact_map mp2
+                                                             where mp2.keep_id = k.id))
+                               and nullif(btrim(x.notes), '') is not null
+                             order by lower(btrim(x.notes)), x.created_at) z),
     updated_at   = now()
-  from pg_temp._merge_contact_map mp
-  join student_contacts d on d.id = mp.dup_id
-  where k.id = mp.keep_id
-    and (nullif(btrim(k.phone), '') is null or nullif(btrim(k.email), '') is null
-         or nullif(btrim(k.relationship), '') is null);
+  from (
+    select mp.keep_id,
+           (array_agg(nullif(btrim(d.phone), '')        order by d.created_at desc) filter (where nullif(btrim(d.phone), '') is not null))[1]        as phone,
+           (array_agg(nullif(btrim(d.email), '')        order by d.created_at desc) filter (where nullif(btrim(d.email), '') is not null))[1]        as email,
+           (array_agg(nullif(btrim(d.relationship), '') order by d.created_at desc) filter (where nullif(btrim(d.relationship), '') is not null))[1] as relationship
+    from pg_temp._merge_contact_map mp
+    join student_contacts d on d.id = mp.dup_id
+    group by mp.keep_id
+  ) f
+  where k.id = f.keep_id;
 
   begin
     update student_contacts c
@@ -450,9 +535,15 @@ begin
              (select mp.keep_id from pg_temp._merge_contact_map mp where mp.dup_id = a.released_to_contact_id),
              a.released_to_contact_id)
      where a.student_id = any(p_merge_ids);
-  exception when unique_violation then
-    raise exception 'Both copies have attendance taken for the same class on the same day. Contact support to merge these.'
-      using errcode = 'MG003';
+  exception
+    when unique_violation then
+      raise exception 'Both copies have attendance taken for the same class on the same day. Contact support to merge these.'
+        using errcode = 'MG003';
+    when raise_exception then
+      -- set_attendance_records_org_and_timestamp re-checks each moved row, e.g. a
+      -- past release to someone the merged record lists as do-not-release.
+      raise exception 'One copy''s attendance history does not fit the merged record (for example, a past pickup by someone now on the do-not-release list). Contact support to merge these.'
+        using errcode = 'MG003';
   end;
 
   -- ---- 4. drop the duplicate contacts, keeping a copy in the log --------
@@ -484,6 +575,18 @@ begin
       to_jsonb(v_keep), coalesce(p_choices, '{}'::jsonb), auth.uid());
   end loop;
 
+  -- A copy marked "Not the same child" against some OTHER child keeps that
+  -- answer: the pair moves onto the kept record instead of vanishing (which
+  -- would re-suggest a pair an operator already said no to).
+  insert into student_duplicate_dismissals (organization_id, student_a, student_b, dismissed_by, dismissed_at)
+  select organization_id, least(na, nb), greatest(na, nb), dismissed_by, dismissed_at
+  from (select d.organization_id, d.dismissed_by, d.dismissed_at,
+               case when d.student_a = any(p_merge_ids) then p_keep_id else d.student_a end na,
+               case when d.student_b = any(p_merge_ids) then p_keep_id else d.student_b end nb
+          from student_duplicate_dismissals d
+         where d.student_a = any(p_merge_ids) or d.student_b = any(p_merge_ids)) z
+  where na <> nb
+  on conflict do nothing;
   delete from student_duplicate_dismissals
    where student_a = any(p_merge_ids) or student_b = any(p_merge_ids);
   delete from students where id = any(p_merge_ids);

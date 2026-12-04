@@ -69,6 +69,10 @@ eq(defaultChoices([{ ...older, first_name: 'RILEY' }, { ...newer, first_name: 'r
   'no properly capitalised spelling -> newest');
 const d2 = defaultChoices([older, { ...newer, allergies: 'bees' }]);
 eq(d2.allergies, 'both', 'two DIFFERENT allergy answers default to keep all');
+eq(defaultChoices([{ ...older, epipen_required: true }, { ...newer, epipen_required: false }]).epipen_required, 'a',
+  'an older EpiPen Yes beats a newer unticked No');
+eq(defaultChoices([{ ...older, epipen_required: false }, { ...newer, epipen_required: true }]).epipen_required, 'b',
+  'a newer EpiPen Yes is kept');
 const opts = optionsFor(MERGE_FIELDS.find((f) => f.key === 'grade'), [older, newer, { ...newer, id: 'c', created_at: '2026-10-01' }]);
 eq(opts.length, 2, 'two copies with the same answer show as one option');
 ok(!optionsFor(MERGE_FIELDS.find((f) => f.key === 'grade'), [older, newer]).some((o) => o.both),
@@ -100,6 +104,8 @@ eq(mergeErrorMessage({ code: 'MG003', message: 'One copy lists a person...' }), 
   'database refusals pass through as written');
 ok(!/syntax|relation|column/i.test(mergeErrorMessage({ code: '42703', message: 'column x does not exist' })),
   'unknown errors never show raw SQL');
+ok(!/merge/i.test(mergeErrorMessage({ code: 'XX000' }, 'dismiss')), 'a failed "Not the same child" does not talk about merging');
+ok(!/nothing was changed/i.test(mergeErrorMessage({ code: 'XX000' })), 'generic error never promises nothing changed');
 
 console.log(`duplicateChildren: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

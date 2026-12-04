@@ -189,8 +189,9 @@ function GroupMerge({ group, onDone }) {
       setError(mergeErrorMessage(e));
       return;
     }
-    const classes = children.reduce((n, c) => n + (c.registrations?.length ?? 0), 0);
-    onDone(`Merged. ${name} now has one record${classes ? ` with ${classes} ${classes === 1 ? "class" : "classes"}` : ""}.`);
+    // No class count: registrations are not classes (a retried checkout leaves
+    // two registrations for ONE class), and "2 classes" would be false.
+    onDone(`Merged. ${name} now has one record.`);
   }
 
   async function dismiss() {
@@ -200,10 +201,10 @@ function GroupMerge({ group, onDone }) {
     setBusy(false);
     if (e) {
       console.error("[DuplicateChildren] dismiss failed", e);
-      setError(mergeErrorMessage(e));
+      setError(mergeErrorMessage(e, "dismiss"));
       return;
     }
-    onDone(`Kept separate. ${name}'s records won't be listed here again.`);
+    onDone(`Kept separate. These records won't be suggested again unless a new record for ${name} is added.`);
   }
 
   return (
@@ -242,7 +243,7 @@ function GroupMerge({ group, onDone }) {
       </h3>
       <p style={{ color: MUTED, fontSize: 13, margin: "0 0 10px", lineHeight: 1.5 }}>
         {fields.length
-          ? "Only the answers that differ are shown. We picked the newest answer, and kept every allergy and medical note when the records disagree."
+          ? "Only the answers that differ are shown. We pre-selected one for you, and kept every allergy and medical note, and any EpiPen “Yes”, when the records disagree. Change anything that looks wrong."
           : "Nothing to choose. Merging keeps everything."}
         {" "}Classes, attendance, and pickup and do-not-release lists from every record are combined.
       </p>
