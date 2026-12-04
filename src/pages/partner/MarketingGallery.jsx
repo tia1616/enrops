@@ -4,12 +4,13 @@
 // picture to view it; Share sends the file itself (a park's marketing team);
 // "Download all" hands back one zip per term. Same section on both pages.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   marketingFileUrl, openMarketingFile, copyMarketingLink, canShareFiles, prepareShareFile, shareFile,
   makeZip, COPY_LINK_DAYS,
 } from "../../lib/partnerMarketing.js";
-import { isPicture, zipName, uniqueNames, itemOf } from "../../lib/partnerMarketingLogic.js";
+import { isPicture, zipName, uniqueNames, itemOf, extOfPath } from "../../lib/partnerMarketingLogic.js";
+import { pdfFirstPage } from "../../lib/pdfThumb.js";
 
 // `onAsk()` (partner logins that can edit the asks): "Change what you ask ... for"
 // beside the heading, where a partner looks (Jessica 2026-11-25).
@@ -84,12 +85,46 @@ function Card({ card }) {
   const [note, setNote] = useState(null);
   const [prepared, setPrepared] = useState(null);
   const picture = isPicture(file.storage_path);
+  const isPdf = extOfPath(file.storage_path) === "pdf";
+  const tileRef = useRef(null);
+  const [seen, setSeen] = useState(false);
+  const [pdfDone, setPdfDone] = useState(false); // tried; null thumb = keep the "PDF" tile
 
   useEffect(() => {
     let cancelled = false;
     if (picture) marketingFileUrl(file.storage_path, { days: 1 }).then((u) => { if (!cancelled) setThumb(u); }).catch(() => {});
     return () => { cancelled = true; };
   }, [file.storage_path, picture]);
+
+  // A PDF's first page, drawn once its card scrolls into view (lib/pdfThumb.js).
+  useEffect(() => {
+    if (!isPdf || seen) return undefined;
+    const el = tileRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") { setSeen(true); return undefined; }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { setSeen(true); io.disconnect(); }
+    }, { rootMargin: "200px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [isPdf, seen]);
+
+  useEffect(() => {
+    if (!isPdf || !seen) return undefined;
+    let cancelled = false;
+    let made = null;
+    setPdfDone(false);
+    setThumb(null);
+    marketingFileUrl(file.storage_path, { days: 1 })
+      .then((u) => pdfFirstPage(u))
+      .catch(() => null)
+      .then((img) => {
+        if (cancelled) { if (img) URL.revokeObjectURL(img); return; }
+        made = img;
+        setThumb(img);
+        setPdfDone(true);
+      });
+    return () => { cancelled = true; if (made) URL.revokeObjectURL(made); };
+  }, [file.storage_path, isPdf, seen]);
 
   async function run(kind, fn) {
     setBusy(kind);
@@ -118,10 +153,10 @@ function Card({ card }) {
   return (
     <li className="overflow-hidden rounded-xl border border-j2s-ink/10 bg-white">
       <button type="button" onClick={view} className="block w-full" aria-label={`View ${name}`}>
-        <span className="flex aspect-[4/5] w-full items-center justify-center bg-j2s-ink/[0.04]">
-          {picture && thumb
+        <span ref={tileRef} className="flex aspect-[4/5] w-full items-center justify-center bg-j2s-ink/[0.04]">
+          {thumb
             ? <img src={thumb} alt="" className="h-full w-full object-contain" loading="lazy" />
-            : <span className="text-sm font-bold text-j2s-ink/45">{picture ? "…" : "PDF"}</span>}
+            : <span className="text-sm font-bold text-j2s-ink/45">{picture || (isPdf && seen && !pdfDone) ? "…" : "PDF"}</span>}
         </span>
       </button>
       <div className="p-1.5">

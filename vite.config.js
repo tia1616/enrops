@@ -95,6 +95,11 @@ export default defineConfig({
         // chunk, NOT to raise the number. Raising it is what let the main
         // bundle grow unnoticed to 3.14 MB in the first place.
         maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
+        // The PDF reader for flyer previews (lib/pdfThumb.js, 2026-12-04) is
+        // used only by partner/provider flyer cards. Keep it out of the
+        // precache so parents don't download ~409 kB they never use; it loads
+        // from the network the first time a flyer card appears.
+        globIgnores: ["**/node_modules/**", "assets/pdf-*.js", "assets/pdf.worker*"],
         // Inline the workbox runtime into sw.js instead of emitting it as a
         // separate workbox-<hash>.js that sw.js pulls in with importScripts().
         //
