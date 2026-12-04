@@ -98,6 +98,40 @@ async function findPartnerGrant(supabase: any, email: string, orgId: string | nu
   };
 }
 
+// Does this business already have a child for the family with this email? That
+// is what "recognized" means at checkout: someone a code would actually help,
+// because there are children to fill in. A parent record with no children here
+// (another business's family, or one who only joined a mailing list) is not.
+// Any failure answers false: the family gets ordinary checkout, never an error.
+const ORG_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+async function checkoutFamilyRecognized(supabase: any, email: string, orgId: unknown): Promise<boolean> {
+  if (typeof orgId !== 'string' || !ORG_UUID_RE.test(orgId)) return false;
+  // Same escaped case-insensitive match the family-on-file branch uses.
+  const { data: parentRows, error: pErr } = await supabase
+    .from('parents')
+    .select('id')
+    .ilike('email', email.replace(/[\\%_]/g, (c: string) => `\\${c}`))
+    .limit(5);
+  if (pErr) {
+    console.warn('checkout recognition: parent lookup failed', pErr.message);
+    return false;
+  }
+  const ids = (parentRows || []).map((r: { id: string }) => r.id);
+  if (!ids.length) return false;
+  const { data: kid, error: kErr } = await supabase
+    .from('students')
+    .select('id')
+    .in('parent_id', ids)
+    .eq('organization_id', orgId)
+    .limit(1)
+    .maybeSingle();
+  if (kErr) {
+    console.warn('checkout recognition: child lookup failed', kErr.message);
+    return false;
+  }
+  return !!kid;
+}
+
 function normalizeEmail(v: unknown): string {
   return String(v ?? '').trim().toLowerCase();
 }
@@ -141,6 +175,7 @@ serve(async (req: Request) => {
     let isOnboarding = context === 'onboarding';
     const isSignup = context === 'signup';
     const isPartner = context === 'partner';
+    const isCheckout = context === 'checkout';
 
     // PARTNER CONTEXT DECIDES EVERYTHING HERE, before any account is looked up
     // or created. It sends ONLY the partner email, ONLY to a partner contact
@@ -161,6 +196,28 @@ serve(async (req: Request) => {
         return quiet('suppressed_on_staging');
       }
     }
+    // CHECKOUT ASKS "HAVE YOU REGISTERED HERE BEFORE?" (Jessica, 2026-12-04).
+    // A code goes ONLY to a family this business already has children for, and
+    // the answer says so: { recognized: true } and a code is on its way, or
+    // { recognized: false } and the page carries on with ordinary checkout, no
+    // code, exactly as before. A new family is never made to wait for an email.
+    //
+    // THE TRADE, stated once: that answer tells whoever typed the address that it
+    // belongs to a family here. Shop Pay makes the same trade (it recognizes an
+    // email and offers a code); requiring a code from EVERY family instead (the
+    // 2026-12-01 version) hid it, and Jessica turned that down as friction for
+    // every new family. It reveals no child, no name, nothing else: the children
+    // appear only after the code.
+    //
+    // Fails toward NOT recognized - a failed read means ordinary checkout, which
+    // is what every family had before this existed. Staging's email allowlist
+    // counts as not recognized, so no code is sent to a real family's copied
+    // address.
+    if (isCheckout) {
+      const recognized = isEmailAllowed(email) && await checkoutFamilyRecognized(supabase, email, org_id);
+      if (!recognized) return json({ sent: false, recognized: false });
+    }
+
     // Onboarding emails are sent to contractors who have an instructors row but may not
     // yet have an auth.users row (admin invited them but they haven't signed in). Same
     // auto-create-on-first-sign-in behavior as instructor context.
@@ -221,6 +278,26 @@ serve(async (req: Request) => {
         user = created.user;
         createdNewAccount = true;
         console.log(`Auto-created auth user for operator signup ${email}`);
+      } else if (isCheckout) {
+        // A RECOGNIZED FAMILY WITH NO LOGIN YET (only recognized families reach
+        // here - see the checkout block above). Same auto-create as the
+        // family-on-file branch below: only the inbox owner can use the code that
+        // is sent, and on_auth_user_created_link_parent links the family's record
+        // to the new login at creation. (The staging allowlist was applied above.)
+        const { data: created, error: createErr } = await supabase.auth.admin.createUser({
+          email,
+          email_confirm: true,
+        });
+        if (created?.user) {
+          user = created.user;
+          console.log(`Auto-created auth user at checkout (org=${org_id ?? 'none'})`);
+        } else {
+          // A double-tap on "Send code" - the first request made the account.
+          user = await findUserByEmail(supabase, email);
+          if (!user) {
+            throw new Error(`Couldn't create auth user: ${createErr?.message ?? 'unknown error'}`);
+          }
+        }
       } else {
         // A FAMILY ON FILE WITH NO LOGIN YET. Same auto-create-on-first-sign-in
         // the instructor branch has, for the same reason: the address is on a
@@ -272,9 +349,60 @@ serve(async (req: Request) => {
       }
     }
 
+    // A LOGIN NOBODY HAS EVER CONFIRMED IS NOT THE FAMILY'S YET. Public sign-up is
+    // on (Google and operator signup rely on it) and email confirmation is
+    // required, so anyone can create an UNCONFIRMED login for someone else's
+    // address with a password of their choosing - and on_auth_user_created_link_parent
+    // links the family's record to it at creation. The code we send below
+    // confirms that login when the real owner types it, and from then on the
+    // stranger's password would open the family's account: their children,
+    // their pickup lists.
+    //
+    // So before sending anything to an unconfirmed login, wipe any password on
+    // it. The only way in is then the code, which only the inbox owner has.
+    // Every context, not just checkout: the family sign-in page has always
+    // confirmed logins the same way. A login someone legitimately made with a
+    // password (staff, AdminLogin) is confirmed already and never reaches this.
+    if (!user.email_confirmed_at) {
+      const { data: hardened, error: hardenErr } = await supabase.auth.admin.updateUserById(user.id, {
+        // 68 characters: under GoTrue's 72 maximum, with upper, lower, digit and
+        // symbol so no password-strength setting can refuse it.
+        password: `${crypto.randomUUID()}${crypto.randomUUID()}`.replaceAll('-', '') + 'Aa1!',
+      });
+      if (hardenErr) {
+        console.error('could not clear the password on an unconfirmed login', hardenErr.message);
+        throw new Error('Could not send a sign-in code');
+      }
+      user = hardened?.user ?? user;
+    }
+
+    // ONE CODE EMAIL PER ADDRESS PER 30 SECONDS. This endpoint is public, and the
+    // checkout context emails any address we recognize, so without this a script
+    // could flood a real family's inbox in a business's name. Within the 30
+    // seconds no new code is made, so the one already sent stays valid and a
+    // family who taps "Send a new code" twice is not stuck. Same
+    // { sent: true } either way. (Best effort: the stamp is read, then written
+    // after the send, so requests fired at the same instant can each send.)
+    //
+    // The stamp is OUR OWN, in app_metadata (server-only - a family cannot edit
+    // it). GoTrue's recovery_sent_at was the first choice and does not work: an
+    // admin generateLink does not set it, which a live test on staging showed
+    // (two requests a second apart both sent).
+    const lastCodeSentAt = Date.parse(String(user.app_metadata?.checkout_code_sent_at ?? ''));
+    if (isCheckout && Number.isFinite(lastCodeSentAt) && Date.now() - lastCodeSentAt < 30_000) {
+      console.log('checkout code throttled (sent within the last 30s)');
+      return json({ sent: true, recognized: true });
+    }
+
     // Generate the magic link server-side
     const redirectTo = redirect_to || `${SUPABASE_URL}`;
     let signInUrl = redirectTo;
+    // The numeric code GoTrue mints alongside every magic link. Only the
+    // checkout email uses it: a link would open a NEW tab, and the cart lives
+    // in this tab's sessionStorage, so a family who tapped it would land
+    // signed in with an empty cart. The code is typed back into the page they
+    // are already on (supabase.auth.verifyOtp, type 'email').
+    let emailOtp = '';
 
     try {
       const { data: linkData, error: linkErr } = await supabase.auth.admin.generateLink({
@@ -290,6 +418,7 @@ serve(async (req: Request) => {
         // (proven on staging 2026-12-03): the page must verify it as what it is.
         signInUrl = scannerSafeLink(linkData.properties.action_link, linkData.properties.hashed_token, linkData.properties.verification_type || 'magiclink')
           ?? linkData.properties.action_link;
+        emailOtp = String(linkData.properties.email_otp ?? '');
         console.log(`Magic link generated for ${email}`);
       } else {
         console.warn('generateLink returned no action_link:', linkErr?.message);
@@ -317,8 +446,18 @@ serve(async (req: Request) => {
 
     // Contractor still mid-onboarding keeps the gentler onboarding copy so we
     // never say "view your schedule" before they have one.
-    let template: 'admin' | 'onboarding' | 'instructor' | 'parent' | 'signup' | 'partner';
-    if (isSignup) {
+    let template: 'admin' | 'onboarding' | 'instructor' | 'parent' | 'signup' | 'partner' | 'checkout';
+    if (isCheckout) {
+      // Whatever else this person is (instructor, admin), at checkout they are
+      // a family mid-registration and need the CODE, not a dashboard link.
+      // The length is a per-project auth setting (staging issues 8 digits), so
+      // accept any all-digit code GoTrue hands back rather than assuming 6.
+      if (!/^\d{6,10}$/.test(emailOtp)) {
+        // Fail loudly rather than send an email with no usable code in it.
+        throw new Error('Could not create a sign-in code');
+      }
+      template = 'checkout';
+    } else if (isSignup) {
       template = 'signup';
     } else if (isOnboarding) {
       template = 'onboarding';
@@ -374,7 +513,7 @@ serve(async (req: Request) => {
     const partnerBrandOrg = template === 'partner' && !org_id
       ? (partnerGrant?.provider_count === 1 ? partnerGrant.organization_id : null)
       : null;
-    const tenantBrand = (template === 'parent' || template === 'instructor' || template === 'onboarding' || template === 'partner')
+    const tenantBrand = (template === 'parent' || template === 'checkout' || template === 'instructor' || template === 'onboarding' || template === 'partner')
       ? await loadOrgBrand(supabase, org_id ?? partnerBrandOrg ?? instructorRow?.organization_id ?? null)
       : null;
     const partnerSeveralProviders = template === 'partner' && !org_id && (partnerGrant?.provider_count ?? 0) > 1;
@@ -387,7 +526,8 @@ serve(async (req: Request) => {
     const partnerNote = cleanPartnerNote(rawNote, partnerInvite);
 
     const subject =
-      template === 'signup' ? 'Finish setting up your enrops page'
+      template === 'checkout' ? `${emailOtp} is your ${tenantBrand?.org_name ?? 'enrops'} code`
+      : template === 'signup' ? 'Finish setting up your enrops page'
       : template === 'admin' ? 'Sign in to Enrops Admin'
       : template === 'onboarding' ? `Continue your ${tenantBrand?.org_name ?? 'enrops'} onboarding`
       : template === 'instructor' ? 'Sign in to view your schedule'
@@ -402,7 +542,8 @@ serve(async (req: Request) => {
       : `Sign in to ${tenantBrand?.org_name ?? 'enrops'}`;
 
     const html =
-      template === 'signup' ? buildSignupEmail(signInUrl)
+      template === 'checkout' ? buildCheckoutCodeEmail(emailOtp, tenantBrand)
+      : template === 'signup' ? buildSignupEmail(signInUrl)
       : template === 'admin' ? buildAdminEmail(firstName, signInUrl)
       : template === 'onboarding' ? buildOnboardingEmail(firstName, signInUrl, tenantBrand)
       : template === 'instructor' ? buildInstructorEmail(firstName, signInUrl, tenantBrand)
@@ -455,6 +596,15 @@ serve(async (req: Request) => {
 
     console.log(`Magic link email sent to ${email} (${context || 'parent'})`);
 
+    // Stamp the send for the 30-second throttle above. Best effort: the email has
+    // gone, and a failed stamp only means the next request is not throttled.
+    if (isCheckout) {
+      const { error: stampErr } = await supabase.auth.admin.updateUserById(user.id, {
+        app_metadata: { ...(user.app_metadata ?? {}), checkout_code_sent_at: new Date().toISOString() },
+      });
+      if (stampErr) console.warn('could not stamp checkout_code_sent_at', stampErr.message);
+    }
+
     // So the provider can see when THEY last sent a partner a link. Stamped
     // only for a send the provider's own admin asked for: anyone can request a
     // link from the public sign-in form, and "Link sent <date>" must not report
@@ -488,7 +638,11 @@ serve(async (req: Request) => {
       });
     }
 
-    return json(isPartner && adminCaller ? { sent: true, partner_link: 'sent' } : { sent: true });
+    return json(
+      isPartner && adminCaller ? { sent: true, partner_link: 'sent' }
+      : isCheckout ? { sent: true, recognized: true }
+      : { sent: true },
+    );
   } catch (e) {
     console.error('auth-send-magic-link error:', (e as Error).message);
     return json({ error: (e as Error).message }, 400);
@@ -611,6 +765,38 @@ function buildInstructorEmail(firstName: string, signInUrl: string, brand: any):
 // Parent (family) sign-in email, tenant-branded. `brand` comes from loadOrgBrand
 // (the family's own org, or the enrops fallback — never J2S). Shows the org's
 // logo (or its name when no logo), its primary color, and its support/reply-to.
+// The code a family types back into the registration page. No link on purpose:
+// see emailOtp above. No first name either - at checkout we may not have one,
+// and "Hi there" adds nothing to a message whose whole job is the number.
+function buildCheckoutCodeEmail(code: string, brand: any): string {
+  const orgName = brand?.org_name || 'enrops';
+  const support = brand?.reply_to || 'jessica@enrops.com';
+  const accent = brand?.primary_color || '#5847C9';
+  const logoBlock = brand?.logo_url
+    ? `<img src="${escapeAttr(brand.logo_url)}" alt="${escapeHtml(orgName)}" style="max-height:44px;width:auto;display:inline-block;" />`
+    : `<div style="color:#fff;font-size:14px;font-weight:700;letter-spacing:1px;text-transform:uppercase;">${escapeHtml(orgName)}</div>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:0;background:#f5f3ff;font-family:'Poppins',Arial,sans-serif;">
+<div style="max-width:500px;margin:40px auto;background:#fff;border-radius:8px;overflow:hidden;">
+  <div style="background:${escapeAttr(accent)};padding:28px;text-align:center;">
+    ${logoBlock}
+  </div>
+  <div style="padding:28px;">
+    <p style="margin:0 0 16px;font-size:15px;color:#1A1530;line-height:1.6;">
+      Here's your code to keep registering with ${escapeHtml(orgName)}:
+    </p>
+    <div style="text-align:center;margin:24px 0;font-size:34px;font-weight:700;letter-spacing:8px;color:#1A1530;">
+      ${escapeHtml(code)}
+    </div>
+    <p style="margin:0 0 16px;font-size:15px;color:#1A1530;line-height:1.6;">
+      Type it into the registration page you have open. If you've registered with us before, your children's details will be ready for you.
+    </p>
+    <p style="margin:0;font-size:13px;color:#6b6880;">Didn't ask for this? You can ignore it. Questions? Reach us at <a href="mailto:${escapeAttr(support)}" style="color:${escapeAttr(accent)};">${escapeHtml(support)}</a></p>
+  </div>
+</div>
+</body></html>`;
+}
+
 function buildParentEmail(firstName: string, signInUrl: string, brand: any): string {
   const orgName = brand?.org_name || 'enrops';
   const support = brand?.reply_to || 'jessica@enrops.com';

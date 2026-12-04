@@ -425,7 +425,56 @@ serve(async (req) => {
     // to the fee already snapshotted onto the plan - and guessing it here would
     // bake an answer into a payment plan the family cannot undo. The donation
     // path takes the same line on the same branch, for the same reason.
-    const creditEligible = !use_installments && !!cartParentId && !!giftOrgId;
+    //
+    // CREDIT IS SPENT ONLY BY THE FAMILY IT BELONGS TO (2026-12-04). The rows
+    // above say whose registrations these are, but a GUEST checkout finds its
+    // family record by the email typed into the form - so anyone who knew a
+    // parent's email could register under that record and have this function
+    // spend that family's credit for them (or learn the balance from the Stripe
+    // total). So the caller must be signed in, and their login must own the
+    // parent record: the page sends the family's session when they are signed
+    // in, the anon key otherwise. A guest pays full price; their credit is
+    // untouched and there when they sign in. Fails toward full price.
+    let callerOwnsCartParent = false;
+    if (cartParentId) {
+      const bearer = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+      const namesAPerson = (() => {
+        try {
+          const payload = JSON.parse(atob(bearer.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+          return typeof payload?.sub === 'string' && payload.sub.length > 0;
+        } catch {
+          return false;
+        }
+      })();
+      if (namesAPerson) {
+        const { data: who, error: whoErr } = await guardAdmin.auth.getUser(bearer);
+        const callerId = whoErr ? null : who?.user?.id ?? null;
+        if (callerId && who?.user?.email_confirmed_at) {
+          const { data: ownRow, error: ownErr } = await guardAdmin
+            .from('parents')
+            .select('id')
+            .eq('id', cartParentId)
+            .eq('auth_id', callerId)
+            .maybeSingle();
+          if (ownErr) console.error('[create-checkout] credit owner check failed:', ownErr.message);
+          callerOwnsCartParent = !ownErr && !!ownRow;
+        }
+      }
+    }
+    // THE SCREEN QUOTED CREDIT BUT WE COULD NOT CONFIRM WHOSE IT IS (a sign-in
+    // check that errored, or a session that ended between Review and Pay).
+    // Charging full price here would be the silent surprise the guard further
+    // down exists to prevent, so refuse the same way; the page re-reads the
+    // balance on this flag, and the retry is either confirmed or quoted honestly.
+    // Says nothing about the balance, and a guest's page always quotes 0.
+    const quotedForGate = Math.max(0, Math.floor(Number(quoted_credit_cents) || 0));
+    if (!use_installments && cartParentId && !callerOwnsCartParent && quotedForGate > 0) {
+      return json({
+        error: 'We could not confirm your sign-in to apply your account credit. Please reload and try again.',
+        credit_held_elsewhere: true,
+      }, 409);
+    }
+    const creditEligible = !use_installments && !!cartParentId && !!giftOrgId && callerOwnsCartParent;
 
     if (creditEligible) {
       const { data: availRaw, error: availErr } = await guardAdmin.rpc(
