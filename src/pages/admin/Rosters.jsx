@@ -92,6 +92,39 @@ const DEDICATED_REVIEW_KEYS = new Set([
 ]);
 const EXTRA_FIELD_DEFS = FIELD_DEFS.filter((d) => !DEDICATED_REVIEW_KEYS.has(d.key));
 
+// The one way in to "Children listed more than once" (/admin/rosters/duplicate-children).
+// Shown only when there is something to review, so it empties itself as the
+// operator works through the list. If the count can't be read it shows nothing:
+// a missing nudge is safe, a wrong number is not.
+function DuplicateChildrenNotice({ orgId }) {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (!orgId) return;
+    let cancelled = false;
+    (async () => {
+      const { data, error } = await supabase.rpc("find_duplicate_students", { p_organization_id: orgId });
+      if (cancelled) return;
+      if (error) { console.error("[Rosters] duplicate-children count failed", error); return; }
+      setCount(Array.isArray(data) ? data.length : 0);
+    })();
+    return () => { cancelled = true; };
+  }, [orgId]);
+  if (!count) return null;
+  return (
+    <div style={{
+      display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap",
+      background: CREAM, border: `1px solid ${RULE}`, borderRadius: 8, padding: "10px 14px", marginBottom: 16, fontSize: 14,
+    }}>
+      <span style={{ color: INK }}>
+        {count} {count === 1 ? "child has" : "children have"} more than one record.
+      </span>
+      <Link to="/admin/rosters/duplicate-children" style={{ color: BRIGHT, fontWeight: 600, textDecoration: "none" }}>
+        Review and merge &rarr;
+      </Link>
+    </div>
+  );
+}
+
 export default function Rosters() {
   const { org, orgMember } = useOutletContext() ?? {};
   const [camps, setCamps] = useState(null); // null = loading
@@ -187,6 +220,8 @@ export default function Rosters() {
           Who&rsquo;s in each class. Anyone who registers through enrops shows up here automatically, and you can add or upload the rest.
         </p>
       </header>
+
+      {canManage && <DuplicateChildrenNotice orgId={org?.id} />}
 
       {/* Tabs: each roster group is its own tab so neither buries the other. */}
       <div style={{ display: "flex", gap: 4, borderBottom: `1px solid ${RULE}`, marginBottom: 18 }}>
