@@ -350,7 +350,19 @@ export default function Register() {
   async function signOutOfRegistration() {
     // Whoever signs in next is checked against the login that filled this cart
     // (claimCartFor): someone else starts clean, the same person keeps their work.
-    await signOut();
+    //
+    // THIS BROWSER ONLY (scope 'local'). The default ('global') asks the server
+    // to end the account's sessions everywhere, and when that request fails (a
+    // session already revoked elsewhere, a refresh that cannot complete)
+    // supabase-js keeps the session here - "Not you?" then left the family
+    // signed in (Jessica's staging walk-through, 2026-12-04). Local sign-out
+    // always clears this browser, and "not you" on a laptop must not sign the
+    // parent out on their phone.
+    const { error } = await supabase.auth.signOut({ scope: 'local' });
+    if (error) {
+      console.warn('[register] sign-out:', error.message);
+      await signOut();
+    }
   }
 
   // "Use a different email" (first page and parent page). Signed in: sign out,
