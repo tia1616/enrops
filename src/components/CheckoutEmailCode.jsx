@@ -142,7 +142,7 @@ export default function CheckoutEmailCode({ org, initialEmail = '', onSignedIn =
               <label className="sr-only" htmlFor="checkout-code">Code from the email</label>
               <input
                 id="checkout-code"
-                className="input-field tracking-[0.4em]"
+                className={`input-field ${code ? 'tracking-[0.4em]' : ''}`}
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 maxLength={12}
@@ -162,7 +162,7 @@ export default function CheckoutEmailCode({ org, initialEmail = '', onSignedIn =
               It can take a minute to arrive.{resent && ' If more than one email arrives, use the newest.'}
             </p>
             <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-              <button type="button" className="font-semibold text-j2s-purple hover:underline" onClick={() => onGuest(sentTo)} disabled={busy}>
+              <button type="button" className="font-semibold text-j2s-purple hover:underline" onClick={() => onGuest(sentTo, true)} disabled={busy}>
                 Skip, I'll type the details in
               </button>
               <button type="button" className="font-semibold text-j2s-purple hover:underline" onClick={resendCode} disabled={busy}>

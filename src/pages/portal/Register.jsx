@@ -1468,6 +1468,7 @@ export default function Register() {
               // One answer to "may we offer a plan", shared with the rule that
               // decides whether the charge is one. See canOfferPaymentPlan.
               canOfferPaymentPlan={canOfferPaymentPlan}
+              isGuest={!signedInEmail && cart.guest_recognized === true}
               onPromoApply={async (code) => {
                 setPromoInput(code);
                 const { data } = await supabase

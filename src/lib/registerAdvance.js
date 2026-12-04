@@ -126,7 +126,7 @@ export function advanceProblem({
 
   switch (step) {
     case 0: {
-      if (!confirmedEmail) return stop('checkout_email', 'Enter your email to start.');
+      if (!confirmedEmail) return stop('checkout_email', 'Finish the email step above to continue.');
       const s = child.student || {};
       if (!s.first_name) return stop('student_first_name', "Add your child's first name.");
       if (!s.last_name) return stop('student_last_name', "Add your child's last name.");

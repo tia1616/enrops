@@ -66,6 +66,7 @@ function emptyCart() {
     active_child_index: 0,
     // See setGuestEmail. '' = not chosen yet (or signed in instead).
     guest_email: '',
+    guest_recognized: false,
     promo: null, // { code, discount_type, discount_value }
     promo_input: '',
     promo_error: '',
@@ -124,9 +125,17 @@ export function CartProvider({ children }) {
   // they tapped Skip instead of typing the code. It is the registration's email,
   // so it is written to the parent too. '' puts them back on the email step.
   // Stored with the cart so a reload does not ask again.
-  function setGuestEmail(email) {
+  // `recognized`: we know this email (they tapped Skip). Only then can a typed
+  // child match a child on file, so only then does the review step explain what
+  // happens to a returning child's pickup list.
+  function setGuestEmail(email, recognized = false) {
     const clean = String(email ?? '').trim().toLowerCase();
-    setCart((c) => ({ ...c, guest_email: clean, parent: { ...c.parent, email: clean } }));
+    setCart((c) => ({
+      ...c,
+      guest_email: clean,
+      guest_recognized: !!clean && recognized === true,
+      parent: { ...c.parent, email: clean },
+    }));
   }
 
   function setActiveChildItem(item) {
@@ -238,6 +247,7 @@ export function CartProvider({ children }) {
         owner_user_id: userId,
         parent: fresh.parent,
         guest_email: '',
+        guest_recognized: false,
         promo: null,
         promo_input: '',
         promo_error: '',

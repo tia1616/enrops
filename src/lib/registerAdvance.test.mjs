@@ -269,7 +269,7 @@ const step1 = (over = {}) => ({
 }
 
 // --- the email step (2026-12-04): signed in, or a guest's typed email -------
-blocked('step 0 blocks until the email step is done', step0({ checkoutEmail: '' }), 'Enter your email to start');
+blocked('step 0 blocks until the email step is done', step0({ checkoutEmail: '' }), 'Finish the email step above to continue');
 focusOf('no email yet points at the email card', step0({ checkoutEmail: null }), 'checkout_email');
 blocked('step 1 blocks without the first step\'s email', step1({ checkoutEmail: undefined }), 'enter your email');
 blocked('step 1 blocks an email other than the first step\'s', step1({ checkoutEmail: 'other@example.com' }), 'Use the email from the first step');
