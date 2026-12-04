@@ -25,7 +25,7 @@ eq('one entry per child, enrolled record preferred, newest otherwise, nameless d
   pickSavedChildren(rows).map((r) => r.id), ['d', 'a']);
 eq('empty input', pickSavedChildren(null), []);
 
-// Grade and homeroom are never pre-filled from last year.
+// Grade is never pre-filled from last year; homeroom is shown so it can be changed.
 const pre = studentPrefill({
   first_name: ' Molly ', last_name: 'Smith', grade: 2, homeroom_teacher: 'Ms. Lee',
   birthdate: '2018-04-02T00:00:00', allergies: null, medical_notes: 'asthma',

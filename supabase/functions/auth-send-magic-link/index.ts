@@ -377,10 +377,12 @@ serve(async (req: Request) => {
     }
 
     // ONE CODE EMAIL PER ADDRESS PER 30 SECONDS. This endpoint is public, and the
-    // checkout context will email any address, so without this a script could
-    // flood someone's inbox in a business's name. The previous code stays valid,
-    // so a family who taps "Send a new code" twice is not stuck. Same
-    // { sent: true } either way.
+    // checkout context emails any address we recognize, so without this a script
+    // could flood a real family's inbox in a business's name. Within the 30
+    // seconds no new code is made, so the one already sent stays valid and a
+    // family who taps "Send a new code" twice is not stuck. Same
+    // { sent: true } either way. (Best effort: the stamp is read, then written
+    // after the send, so requests fired at the same instant can each send.)
     //
     // The stamp is OUR OWN, in app_metadata (server-only - a family cannot edit
     // it). GoTrue's recovery_sent_at was the first choice and does not work: an

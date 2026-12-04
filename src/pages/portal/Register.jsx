@@ -111,9 +111,10 @@ export default function Register() {
   const [closedProgram, setClosedProgram] = useState(null); // { program, status } | null
 
   // ---------------------------------------------------------------------
-  // THE SIGNED-IN FAMILY (2026-12-01). Every registration starts by confirming
-  // the family's email with a code (CheckoutEmailCode), and create-registration
-  // refuses a request without that session. Once signed in we know who they are,
+  // THE SIGNED-IN FAMILY (2026-12-01; guests 2026-12-04). A family we recognize
+  // may confirm their email with a code (CheckoutEmailCode); a new email, or Skip,
+  // checks out as a guest, and create-registration then writes nothing already on
+  // file. Once signed in we know who they are,
   // so their saved children are offered instead of being typed again - and
   // re-registering a child reuses their record rather than making a duplicate.
   const { user: authUser, signOut, loading: authLoading } = useAuth();
@@ -170,7 +171,12 @@ export default function Register() {
             emergency_contact_name, emergency_contact_phone, dismissal_method, aftercare_provider,
             created_at, registrations(status)`)
           .eq('parent_id', parentRow.id)
-          .eq('organization_id', ORG_ID);
+          .eq('organization_id', ORG_ID)
+          // A child a GUEST filed under this family is never offered: the guest
+          // may not have been this family (see 20261204b). Needs that migration
+          // on the database first - a missing column fails this read, which
+          // only hides the picker (the catch below), never blocks checkout.
+          .eq('added_by_guest_checkout', false);
         if (kErr) throw kErr;
         const children = pickSavedChildren(kids || []);
         const ids = children.map((c) => c.id);
@@ -241,7 +247,8 @@ export default function Register() {
   });
 
   // A DIFFERENT PERSON NOW. The cart records which login filled it
-  // (CartContext.claimCartFor), and a different login clears everything the
+  // (CartContext.claimCartFor; a sign-out is handled there too, on the
+  // SIGNED_OUT event), and a different login clears everything the
   // previous family entered before any of it is shown. Never while the session is
   // still loading: AuthContext starts at null before getSession resolves.
   useEffect(() => {
@@ -1214,7 +1221,10 @@ export default function Register() {
         headers: {
           'Content-Type': 'application/json',
           apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+          // The same token create-registration got: create-checkout spends
+          // account credit only for a caller whose login owns the family record
+          // (a guest who typed someone's email must not spend their credit).
+          Authorization: `Bearer ${accessToken}`,
         },
         body: JSON.stringify(checkoutPayload),
       });
@@ -1431,7 +1441,8 @@ export default function Register() {
               checkoutEmail={checkoutEmail}
               confirmed={!!signedInEmail}
               onChangeEmail={async () => {
-                // Signed in: sign out (claimCartFor guards the next login). A guest:
+                // Signed in: sign out, which clears this family's details from the
+                // cart (CartContext, on SIGNED_OUT) and keeps the classes. A guest:
                 // forget the typed email. Either way, back to the email step.
                 if (signedInEmail) await signOutOfRegistration();
                 else setGuestEmail('');
@@ -1468,7 +1479,6 @@ export default function Register() {
               // One answer to "may we offer a plan", shared with the rule that
               // decides whether the charge is one. See canOfferPaymentPlan.
               canOfferPaymentPlan={canOfferPaymentPlan}
-              isGuest={!signedInEmail && cart.guest_recognized === true}
               onPromoApply={async (code) => {
                 setPromoInput(code);
                 const { data } = await supabase

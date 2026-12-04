@@ -118,6 +118,8 @@ export default function StepStudent({ student, onUpdate, childIndex, regFields =
           {pickedId && (
             <p className="mt-3 text-sm text-j2s-ink/70">
               We filled in what we have on file. Check it, and add this year's grade{std.homeroom_teacher ? ' and homeroom' : ''}.
+              {' '}Clearing a box here doesn't remove what's on file; to remove something
+              (an allergy your child has outgrown, say), use your family page.
             </p>
           )}
         </div>

@@ -1,8 +1,9 @@
 // A SIGNED-IN FAMILY'S SAVED CHILDREN, shaped for the registration wizard.
 //
-// Every checkout confirms its email with a code (2026-12-01), so by the time a
-// family reaches "About your student" we know who they are and can offer the
-// children already on their account instead of making them type everything again
+// A family we recognize can confirm their email with a code (2026-12-04; a new
+// family, or one who taps Skip, checks out as a guest and sees none of this). Once
+// they have, we know who they are and can offer the children already on their
+// account instead of making them type everything again
 // - and instead of creating a second record for the same child, which is how prod
 // reached 96 duplicate child records.
 //

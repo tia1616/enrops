@@ -64,12 +64,6 @@ export default function StepReview({
   // cart above the minimum. Decided in Register.jsx so the checkbox and the
   // charge cannot answer it differently. Undefined falls back below.
   canOfferPaymentPlan,
-  // A family we recognized by email that tapped Skip instead of typing the code
-  // (a new email has no child on file to match). create-registration then keeps
-  // what a returning child already has on file for pickup and dismissal (it
-  // only fills blanks) and only ADDS do-not-release names - so the pickup
-  // section says so rather than implying the typed list replaces it.
-  isGuest = false,
 }) {
   // ACCOUNT CREDIT COMES OFF BEFORE THE FEE, exactly as the Pay step and
   // create-checkout do it. This screen used to know nothing about credit, and
@@ -287,13 +281,6 @@ export default function StepReview({
                 )}
               </div>
             ))}
-            {isGuest && (
-              <p className="mt-3 border-t border-j2s-purple/10 pt-3 text-xs text-j2s-ink/60">
-                If a child has registered with us before, we keep the pickup people and
-                dismissal already on file and add any new do-not-release names. To change
-                what's on file, sign in to your family page.
-              </p>
-            )}
           </div>
         );
       })()}
