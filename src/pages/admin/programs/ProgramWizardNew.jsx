@@ -266,6 +266,7 @@ export default function ProgramWizardNew() {
     status: "open",
     runsOwnRegistration: formData.runs_own_registration,
     priceTier: formData.price_tier,
+    firstSessionDate: formData.first_session_date || null,
   });
   // What the curriculum pick ACTUALLY filled, as display labels — not a boolean.
   // It was a boolean behind copy that named three specific things ("number of

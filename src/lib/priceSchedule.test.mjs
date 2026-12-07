@@ -3,7 +3,7 @@
 // rule (SQL price_schedule_fields).
 import {
   scheduleStepsProblem, describeScheduleSteps, describeStayAllDaySteps, scheduleStepOn,
-  campLengthKind, autoRuleMatches, autoScheduleFor,
+  campLengthKind, autoRuleMatches, autoScheduleFor, scheduleStartsTooLateProblem,
 } from './priceSchedule.js';
 
 let failed = 0;
@@ -76,6 +76,44 @@ check('no rule never matches', autoRuleMatches({ id: 'x' }, halfCamp), false);
 check('specific beats any', autoScheduleFor([anyRule, halfRule], halfCamp)?.id, 'h');
 check('any catches full-day', autoScheduleFor([anyRule, halfRule], { ...halfCamp, end_time: '3:00 PM' })?.id, 'a');
 check('nothing matches = null', autoScheduleFor([halfRule], { ...halfCamp, term: 'FA27' }), null);
+
+// Full price before the first session (20261207c), the form's copy of
+// full_price_before_start_problem. The camp that started all this: the summer
+// schedule on a Feb 15 camp.
+const feb15 = { curriculum: 'Intro to Robotics', status: 'open', first_session_date: '2027-02-15', program_locations: { name: 'Camas Community Center' } };
+check('summer steps on a Feb 15 camp name step 1',
+  scheduleStartsTooLateProblem(summer, [feb15], 'Half-day 2027 (same as summer)'),
+  'Full price has to start before the first session. "Intro to Robotics" at Camas Community Center starts Feb 15, 2027, '
+  + 'but price step 1 of the "Half-day 2027 (same as summer)" schedule ($250 through Feb 21, 2027) runs to or past that day. '
+  + "Move that step's end date before Feb 15, 2027, or untick that camp.");
+const mar22 = { ...feb15, first_session_date: '2027-03-22' };
+check('Mar 22 camp: step 2 is the one that runs past',
+  /price step 2 .*\$265 through Apr 15, 2027/.test(scheduleStartsTooLateProblem(summer, [mar22], 'S') ?? ''), true);
+const camas = [
+  { price_cents: 25000, ends_on: '2027-01-17' },
+  { price_cents: 26500, ends_on: '2027-01-31' },
+  { price_cents: 27500, ends_on: null },
+];
+check('a fitting schedule is fine', scheduleStartsTooLateProblem(camas, [feb15], 'C'), null);
+check('a step ending the day BEFORE is fine',
+  scheduleStartsTooLateProblem([{ price_cents: 1, ends_on: '2027-02-14' }, { price_cents: 2, ends_on: null }], [feb15], 'C'), null);
+check('a step ending ON the first day is not',
+  scheduleStartsTooLateProblem([{ price_cents: 1, ends_on: '2027-02-15' }, { price_cents: 2, ends_on: null }], [feb15], 'C') !== null, true);
+check('draft is checked', scheduleStartsTooLateProblem(summer, [{ ...feb15, status: 'draft' }], 'S') !== null, true);
+check('cancelled is not', scheduleStartsTooLateProblem(summer, [{ ...feb15, status: 'cancelled' }], 'S'), null);
+check('no first date yet is not', scheduleStartsTooLateProblem(summer, [{ ...feb15, first_session_date: null }], 'S'), null);
+check('no camps ticked is fine', scheduleStartsTooLateProblem(summer, [], 'S'), null);
+// The builder's auto pick skips a schedule the camp would never reach full price on.
+const autoSummer = { id: 'sum', auto_term: 'WI27', auto_camp_length: 'any', steps: summer };
+const autoCamp = { term: 'WI27', class_days: ['monday', 'tuesday'], start_time: '9:00 AM', end_time: '12:00 PM' };
+check('auto pick: no date yet still picks', autoScheduleFor([autoSummer], autoCamp)?.id, 'sum');
+check('auto pick: Feb 15 camp skips summer steps', autoScheduleFor([autoSummer], { ...autoCamp, first_session_date: '2027-02-15' }), null);
+check('auto pick: July camp keeps it', autoScheduleFor([autoSummer], { ...autoCamp, first_session_date: '2027-07-12' })?.id, 'sum');
+check('a camp already over is skipped (reused schedule stays editable)',
+  scheduleStartsTooLateProblem(summer, [{ ...feb15, first_session_date: '2026-07-06', end_date: '2026-07-10' }], 'S', '2026-12-07'), null);
+check('a camp still running is checked',
+  scheduleStartsTooLateProblem(summer, [{ ...feb15, end_date: '2027-02-19' }], 'S', '2026-12-07') !== null, true);
+check('summer camp in July is fine', scheduleStartsTooLateProblem(summer, [{ ...feb15, first_session_date: '2027-07-12' }], 'S'), null);
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }
 console.log('\nall passed');
