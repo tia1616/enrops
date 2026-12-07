@@ -2165,9 +2165,11 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
     status: program.status,
     runsOwnRegistration: draft.runs_own_registration,
     priceTier: draft.price_tier,
-    // The typed date: in range mode the stored first session is derived at
-    // save time and is never earlier than this, so this errs toward skipping.
-    firstSessionDate: draft.first_session_date || null,
+    // In range mode the stored first session is the first meeting day on or
+    // after the typed start, the same derivation the save uses for a camp.
+    firstSessionDate: (draft.schedule_mode === "range" && Array.isArray(draft.class_days) && draft.class_days.length > 0
+      ? firstMeetingDayOnOrAfter(draft.first_session_date, draft.class_days)
+      : null) || draft.first_session_date || null,
   });
 
   // How many OCCASIONAL early-release days land on this class's weekday.
@@ -2685,6 +2687,19 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
           ? !!draft.list_in_public_catalog
           : false,
       };
+      // FULL PRICE BEFORE THE FIRST SESSION (20261207c). Moving the first class
+      // to on or before the STORED early-bird end would be refused by the
+      // database, and the early-bird switch is greyed out in that state
+      // (starts_before_deadline), so she could never get past it. Clear the
+      // stored early bird with the move instead, the way a skipped class is
+      // cleared everywhere else. A schedule's camp is priced by its schedule.
+      if (!isLean && !program.price_schedule_id && !draft.price_schedule_id
+          && !("early_bird_deadline" in patch) && program.early_bird_deadline
+          && patch.first_session_date
+          && String(patch.first_session_date).slice(0, 10) <= String(program.early_bird_deadline).slice(0, 10)) {
+        patch.early_bird_price_cents = null;
+        patch.early_bird_deadline = null;
+      }
       // Live-program guard: if this save actually CHANGES the schedule and the
       // program already has enrolled families, confirm first -- a schedule change
       // moves their real class dates. Checked at save time against live registrations
