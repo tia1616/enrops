@@ -13,11 +13,13 @@
 --
 -- The fix: after a merge, the kept record is marked only if EVERY copy was
 -- marked. If any copy came from a non-guest checkout (the family signed in with
--- the emailed code, or it predates 20261204b), a person has now judged the
--- copies to be one child, and that child belongs to the family. Merging already
--- moves every copy's pickup and guardian list onto the kept record, so clearing
--- the mark exposes nothing the merge did not. A group made only of guest copies
--- stays marked: nothing says the real family ever claimed it.
+-- the emailed code, or it predates 20261204b), the family has claimed that
+-- child, and an operator has said the copies are one child. The merge screen
+-- does not show which copy a guest added, so this is not a review of the guest
+-- copy's details. It does not need to be: merging already moves every copy's
+-- pickup and guardian list onto the kept record, whichever copy is kept, so
+-- clearing the mark exposes nothing the merge did not. A group made only of
+-- guest copies stays marked: nothing says the real family ever claimed it.
 --
 -- The rest of merge_students is unchanged from 20261204a. The log row's
 -- kept_before still records the kept record as it was, mark included.

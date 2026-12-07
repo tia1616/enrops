@@ -30,6 +30,10 @@ function sqlArray(name) {
 eq([...MERGE_COLUMNS].sort(), sqlArray('c_fields'), 'screen columns == merge_students c_fields');
 eq(MERGE_FIELDS.filter((f) => f.both).map((f) => f.key).sort(), sqlArray('c_both_ok'),
   '"Keep all of these" fields == merge_students c_both_ok');
+// 20261207a: a merge clears the kept record's "added by a guest" mark when any
+// copy was not guest-added. Without it, a marked child is duplicated every term.
+ok(/set added_by_guest_checkout = false[\s\S]*?not s\.added_by_guest_checkout/.test(sql),
+  'latest merge_students clears the guest mark when a copy is not guest-added');
 
 // ---- fixtures ---------------------------------------------------------------
 const older = {
