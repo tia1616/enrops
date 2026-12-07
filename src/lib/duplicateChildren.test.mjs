@@ -34,6 +34,10 @@ eq(MERGE_FIELDS.filter((f) => f.both).map((f) => f.key).sort(), sqlArray('c_both
 // copy was not guest-added. Without it, a marked child is duplicated every term.
 ok(/set added_by_guest_checkout = false[\s\S]*?not s\.added_by_guest_checkout/.test(sql),
   'latest merge_students clears the guest mark when a copy is not guest-added');
+// 20261207b: a merge moves the automation send log's keys to the kept record,
+// or the cron re-sends birthdays, welcomes and recaps to a merged child.
+ok(/update automation_run_recipients r\s+set context_key = replace\(r\.context_key, v_merged_id::text, p_keep_id::text\)/.test(sql),
+  'latest merge_students moves send-log keys to the kept record');
 
 // ---- fixtures ---------------------------------------------------------------
 const older = {
