@@ -68,13 +68,16 @@ export function scheduleStepsProblem(steps) {
 // with a step that ends on or after its first session, or it never reaches full
 // price. The database trigger is the enforcement; this lets the schedule editor
 // say so BEFORE it writes anything, naming the camp and the step.
-// camps: [{ curriculum, status, first_session_date, program_locations: { name } }]
+// camps: [{ curriculum, status, first_session_date, end_date, program_locations: { name } }]
+// today: 'YYYY-MM-DD' in the org's timezone; a camp whose end_date is before it
+// is over and skipped, as in the trigger.
 // Returns null when every camp fits, else one sentence about the first that doesn't.
-export function scheduleStartsTooLateProblem(steps, camps, scheduleName) {
+export function scheduleStartsTooLateProblem(steps, camps, scheduleName, today = null) {
   if (!Array.isArray(steps) || !Array.isArray(camps)) return null;
   for (const p of camps) {
     const status = p?.status ?? 'open';
     if ((status !== 'draft' && status !== 'open') || !p?.first_session_date) continue;
+    if (today && p.end_date && String(p.end_date).slice(0, 10) < today) continue;
     const first = String(p.first_session_date).slice(0, 10);
     for (let i = 0; i < steps.length - 1; i++) {
       const end = steps[i]?.ends_on;

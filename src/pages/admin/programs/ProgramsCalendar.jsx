@@ -2165,6 +2165,9 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
     status: program.status,
     runsOwnRegistration: draft.runs_own_registration,
     priceTier: draft.price_tier,
+    // The typed date: in range mode the stored first session is derived at
+    // save time and is never earlier than this, so this errs toward skipping.
+    firstSessionDate: draft.first_session_date || null,
   });
 
   // How many OCCASIONAL early-release days land on this class's weekday.

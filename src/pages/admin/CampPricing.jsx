@@ -373,7 +373,9 @@ function CampPriceSchedules({ org, programs, narrow, onSaved }) {
     : !editing.name.trim() ? "Give the schedule a name."
     : (scheduleStepsProblem(draftSteps)
       ?? (editing.auto && !editing.autoTerm ? "Pick the season new camps join this schedule in." : null)
-      ?? scheduleStartsTooLateProblem(draftSteps, programs.filter((p) => editing.campIds.has(p.id)), editing.name.trim()));
+      ?? scheduleStartsTooLateProblem(draftSteps, programs.filter((p) => editing.campIds.has(p.id)), editing.name.trim(),
+        // Org's today, 'YYYY-MM-DD' (en-CA), so camps already over are skipped as the trigger does.
+        new Intl.DateTimeFormat("en-CA", { timeZone: org?.timezone || "UTC" }).format(new Date())));
 
   async function save() {
     if (draftProblem) { setFormError(draftProblem); return; }

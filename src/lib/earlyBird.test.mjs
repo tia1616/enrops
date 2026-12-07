@@ -16,6 +16,7 @@ import {
   skipReasonSentence,
   skipReasonLabel,
   isReasonReversible,
+  withStartDate,
 } from './earlyBird.js';
 
 let pass = 0, fail = 0;
@@ -171,6 +172,21 @@ ok('the deadline day itself still counts',
 // live offer to join, and none to opt out of.
 eq('after the deadline, switching off writes nothing either',
    earlyBirdPatch(OFFER, false, DAY_AFTER), null);
+
+// withStartDate (20261207c): a class starting on or before the term deadline is
+// skipped, and that skip CLEARS its early bird rather than writing a deadline
+// the database would refuse.
+eq('starts before deadline is marked', withStartDate(OFFER, '2026-10-20')?.skip_reason, 'starts_before_deadline');
+eq('starts ON the deadline is marked', withStartDate(OFFER, '2026-11-02')?.skip_reason, 'starts_before_deadline');
+eq('starts the day after is left alone', withStartDate(OFFER, '2026-11-03'), OFFER);
+eq('no date yet is left alone', withStartDate(OFFER, null), OFFER);
+eq('an existing reason wins', withStartDate({ ...OFFER, skip_reason: 'free' }, '2026-10-20')?.skip_reason, 'free');
+eq('still asking stays still asking', withStartDate(undefined, '2026-10-20'), undefined);
+eq('failed lookup stays failed', withStartDate(null, '2026-10-20'), null);
+{
+  const p = earlyBirdPatch(withStartDate(OFFER, '2026-10-20'), true, NOW);
+  ok('a marked class clears its early bird', p && p.early_bird_price_cents === null && p.early_bird_deadline === null);
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

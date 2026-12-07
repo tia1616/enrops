@@ -109,6 +109,10 @@ const autoCamp = { term: 'WI27', class_days: ['monday', 'tuesday'], start_time: 
 check('auto pick: no date yet still picks', autoScheduleFor([autoSummer], autoCamp)?.id, 'sum');
 check('auto pick: Feb 15 camp skips summer steps', autoScheduleFor([autoSummer], { ...autoCamp, first_session_date: '2027-02-15' }), null);
 check('auto pick: July camp keeps it', autoScheduleFor([autoSummer], { ...autoCamp, first_session_date: '2027-07-12' })?.id, 'sum');
+check('a camp already over is skipped (reused schedule stays editable)',
+  scheduleStartsTooLateProblem(summer, [{ ...feb15, first_session_date: '2026-07-06', end_date: '2026-07-10' }], 'S', '2026-12-07'), null);
+check('a camp still running is checked',
+  scheduleStartsTooLateProblem(summer, [{ ...feb15, end_date: '2027-02-19' }], 'S', '2026-12-07') !== null, true);
 check('summer camp in July is fine', scheduleStartsTooLateProblem(summer, [{ ...feb15, first_session_date: '2027-07-12' }], 'S'), null);
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }

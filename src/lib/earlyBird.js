@@ -81,6 +81,22 @@ const LABELS = {
   starts_before_deadline: "Starts before the early bird ends",
 };
 
+// FULL PRICE BEFORE THE FIRST SESSION (20261207c). program_early_bird_preview
+// does not know the class's dates, so the form adds the one reason that needs
+// them: a class whose first session is on or before the term's deadline would
+// never reach full price, and the database refuses that write. Same test as
+// apply_term_early_bird's 'starts_before_deadline'. Marking the preview makes
+// the row explain it and earlyBirdPatch clear the early bird, instead of the
+// save failing. An existing reason wins, as it does in the SQL coalesce.
+export function withStartDate(preview, firstSessionDate) {
+  if (!preview || preview.needs_price || preview.skip_reason || !preview.deadline || !firstSessionDate) {
+    return preview;
+  }
+  return String(firstSessionDate).slice(0, 10) <= String(preview.deadline).slice(0, 10)
+    ? { ...preview, skip_reason: "starts_before_deadline" }
+    : preview;
+}
+
 export function skipReasonSentence(code) {
   if (!code) return "";
   return SENTENCES[code] ?? "This class isn't offered the term's early bird.";

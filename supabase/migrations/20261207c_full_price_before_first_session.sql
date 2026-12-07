@@ -30,7 +30,9 @@
 --
 -- Error code ENRPS = the publish gate's code; publishErrorMessage passes the
 -- message straight to the operator. Statuses other than draft/open (cancelled,
--- closed) are not checked, nor is a program with no first session date yet.
+-- closed) are not checked, nor is a program with no first session date yet, nor
+-- one whose last day (end_date) has passed in the org's timezone - it sells
+-- nothing more, and a reused schedule must stay editable.
 --
 -- Data at the time of writing: 0 programs or camp_sessions break the rule on
 -- prod or staging once the 4 camps were moved (query in the closing report).
@@ -46,7 +48,7 @@ returns text language sql immutable set search_path to 'public', 'pg_temp' as $$
 $$;
 
 create or replace function public.fmt_price_step_date(p_date date)
-returns text language sql immutable set search_path to 'public', 'pg_temp' as $$
+returns text language sql stable set search_path to 'public', 'pg_temp' as $$
   select to_char(p_date, 'FMMon FMDD, YYYY');
 $$;
 
@@ -57,7 +59,7 @@ create or replace function public.full_price_before_start_problem(
   p_steps jsonb, p_schedule_name text, p_label text)
 returns text
 language plpgsql
-immutable
+stable
 set search_path to 'public', 'pg_temp'
 as $$
 declare
@@ -105,6 +107,14 @@ begin
   if coalesce(new.status, 'open') not in ('draft', 'open') or new.first_session_date is null then
     return new;
   end if;
+  -- A program whose last day has passed sells nothing more. Without this, a
+  -- schedule reused next year could never be edited while last year's camps
+  -- are still Open: the edit re-saves every camp on it.
+  if new.end_date is not null and new.end_date < (
+       select (now() at time zone coalesce(o.timezone, 'UTC'))::date
+         from organizations o where o.id = new.organization_id) then
+    return new;
+  end if;
   if new.price_schedule_id is not null then
     select s.steps, s.name into v_steps, v_name
       from price_schedules s where s.id = new.price_schedule_id;
@@ -136,6 +146,12 @@ declare
   v_msg text;
 begin
   if coalesce(new.status, 'active') = 'cancelled' then
+    return new;
+  end if;
+  -- Already over: nothing left to sell (same reason as the programs trigger).
+  if new.ends_on is not null and new.ends_on < (
+       select (now() at time zone coalesce(o.timezone, 'UTC'))::date
+         from organizations o where o.id = new.organization_id) then
     return new;
   end if;
   v_msg := full_price_before_start_problem(

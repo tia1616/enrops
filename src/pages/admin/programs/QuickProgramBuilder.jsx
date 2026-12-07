@@ -801,6 +801,7 @@ export default function QuickProgramBuilder() {
     // hardcodes the same false.
     runsOwnRegistration: false,
     priceTier,
+    firstSessionDate: startDate || null,
   });
 
   // An org that already has programs is demonstrably not setting up its FIRST

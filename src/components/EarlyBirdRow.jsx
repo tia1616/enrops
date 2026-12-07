@@ -15,7 +15,7 @@
 // A cancelled $285 class comes back as early_bird_cents 26000, skip_reason
 // 'cancelled'. The price is only ever shown when skip_reason is null.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase.js";
 import { totalWithFee } from "../lib/platformFee.js";
 import { isEarlyBirdActive } from "../lib/pricing.js";
@@ -26,6 +26,7 @@ import {
   formatDollars,
   skipReasonSentence,
   isReasonReversible,
+  withStartDate,
 } from "../lib/earlyBird.js";
 
 const PURPLE = "#1C004F";
@@ -42,7 +43,9 @@ const GREEN_INK = "#166534";
 // an early bird at all" -- so that turning the switch off doesn't erase the
 // explanation of what it would get if turned back on. Whether the operator has
 // switched it off is this component's own state, not a question for the rule.
-export function useEarlyBirdPreview({ orgId, term, priceCents, status, runsOwnRegistration, priceTier }) {
+// firstSessionDate (20261207c) is applied AFTER the answer, not sent with the
+// question, so changing the date never re-asks the database (see withStartDate).
+export function useEarlyBirdPreview({ orgId, term, priceCents, status, runsOwnRegistration, priceTier, firstSessionDate = null }) {
   // undefined = still asking. null = the lookup failed, which is NOT "no early
   // bird": a save must leave the stored value alone rather than act on a guess.
   // { needs_price: true } = there is nothing to ask about yet.
@@ -86,7 +89,7 @@ export function useEarlyBirdPreview({ orgId, term, priceCents, status, runsOwnRe
     return () => { cancelled = true; clearTimeout(t); };
   }, [orgId, term, priceCents, noPriceYet, status, runsOwnRegistration, priceTier]);
 
-  return preview;
+  return useMemo(() => withStartDate(preview, firstSessionDate), [preview, firstSessionDate]);
 }
 
 // earlyBirdPatch -- which columns a save writes -- lives in src/lib/earlyBird.js
