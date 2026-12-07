@@ -63,6 +63,35 @@ export function scheduleStepsProblem(steps) {
   return null;
 }
 
+// FULL PRICE BEFORE THE FIRST SESSION (20261207c). The form's copy of
+// full_price_before_start_problem: a Draft or Open camp can't follow a schedule
+// with a step that ends on or after its first session, or it never reaches full
+// price. The database trigger is the enforcement; this lets the schedule editor
+// say so BEFORE it writes anything, naming the camp and the step.
+// camps: [{ curriculum, status, first_session_date, program_locations: { name } }]
+// Returns null when every camp fits, else one sentence about the first that doesn't.
+export function scheduleStartsTooLateProblem(steps, camps, scheduleName) {
+  if (!Array.isArray(steps) || !Array.isArray(camps)) return null;
+  for (const p of camps) {
+    const status = p?.status ?? 'open';
+    if ((status !== 'draft' && status !== 'open') || !p?.first_session_date) continue;
+    const first = String(p.first_session_date).slice(0, 10);
+    for (let i = 0; i < steps.length - 1; i++) {
+      const end = steps[i]?.ends_on;
+      if (end && end >= first) {
+        const site = p.program_locations?.name ? ` at ${p.program_locations.name}` : '';
+        const name = scheduleName ? `the "${scheduleName}" schedule` : 'this schedule';
+        return `Full price has to start before the first session. "${p.curriculum || 'This camp'}"${site} starts ${fmtYear(first)}, `
+          + `but price step ${i + 1} of ${name} (${dollars(steps[i].price_cents)} through ${fmtYear(end)}) runs to or past that day. `
+          + `Move that step's end date before ${fmtYear(first)}, or untick that camp.`;
+      }
+    }
+  }
+  return null;
+}
+const fmtYear = (d) =>
+  new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+
 // "$250 through Feb 21 · $265 through Apr 15 · then $275"
 export function describeScheduleSteps(steps) {
   if (!Array.isArray(steps) || steps.length === 0) return '';
@@ -132,7 +161,11 @@ export function autoRuleMatches(schedule, program) {
 
 // The schedule a new camp will start on, or null. A specific length beats
 // "any", like the trigger's ORDER BY; the unique index makes each pick single.
+// 20261207c: like the trigger, never a schedule with a step that runs to or past
+// the camp's first session (when the form knows that date yet).
 export function autoScheduleFor(schedules, program) {
-  const hits = (schedules ?? []).filter((s) => autoRuleMatches(s, program));
+  const first = program?.first_session_date ? String(program.first_session_date).slice(0, 10) : null;
+  const fits = (s) => !first || !(s.steps ?? []).some((st) => st?.ends_on && st.ends_on >= first);
+  const hits = (schedules ?? []).filter((s) => autoRuleMatches(s, program) && fits(s));
   return hits.find((s) => s.auto_camp_length !== 'any') ?? hits[0] ?? null;
 }

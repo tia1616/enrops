@@ -47,12 +47,13 @@ eq('zero is a price',              formatDollars(0), '$0');
 eq('no price is no text',          formatDollars(null), '');
 
 // --- every reason the SQL can return has a sentence ------------------------
-// This list must match the CASE in early_bird_skip_reason (migration 20261006b).
+// This list must match the CASE in early_bird_skip_reason (migration 20261006b),
+// plus 'starts_before_deadline', which apply_term_early_bird adds (20261207c).
 // A reason added there without being added here renders the generic fallback,
 // which is survivable; a reason added there and rendered as "undefined" is not,
 // and that is what the fallback and this test exist to prevent.
 const CODES = ['cancelled', 'closed', 'partner_run', 'preschool', 'free',
-               'discount_exceeds_price', 'opted_out'];
+               'discount_exceeds_price', 'opted_out', 'starts_before_deadline'];
 for (const c of CODES) {
   ok(`${c} has its own sentence`,
      skipReasonSentence(c) !== '' &&

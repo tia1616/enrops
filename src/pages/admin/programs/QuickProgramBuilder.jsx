@@ -688,7 +688,7 @@ export default function QuickProgramBuilder() {
   // isLean is declared further down (component TDZ).
   const scheduleTier = isCamp && org?.instructor_pay_model !== "enrops_platform";
   const autoSchedule = scheduleTier
-    ? autoScheduleFor(priceSchedules, { term: effectiveTerm, class_days: campDays, start_time: startTime, end_time: endTime })
+    ? autoScheduleFor(priceSchedules, { term: effectiveTerm, class_days: campDays, start_time: startTime, end_time: endTime, first_session_date: startDate || null })
     : null;
   const appliedSchedule = !scheduleTier ? null
     : pickedScheduleId === "none" && !autoSchedule ? null

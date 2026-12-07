@@ -63,6 +63,9 @@ const SENTENCES = {
   discount_exceeds_price:
     "The term's discount is more than this class costs, so it would come to $0.",
   opted_out: "Early bird is turned off for this class.",
+  // 20261207c: full price has to start before the first session.
+  starts_before_deadline:
+    "This class starts before the term's early bird ends, so it would never reach full price.",
 };
 
 // Short form for the skipped list on the Discounts card, where the program name
@@ -75,6 +78,7 @@ const LABELS = {
   free: "Free class",
   discount_exceeds_price: "Discount is bigger than the price",
   opted_out: "Turned off for this class",
+  starts_before_deadline: "Starts before the early bird ends",
 };
 
 export function skipReasonSentence(code) {

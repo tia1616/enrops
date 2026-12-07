@@ -20,8 +20,9 @@ import { isOnRoster } from "../../lib/rosterOrder.js";
 import { formatTermLabel } from "../../lib/terms.js";
 import {
   scheduleStepsProblem, describeScheduleSteps, describeStayAllDaySteps,
-  autoRuleMatches, CAMP_LENGTH_LABELS,
+  autoRuleMatches, CAMP_LENGTH_LABELS, scheduleStartsTooLateProblem,
 } from "../../lib/priceSchedule.js";
+import { PUBLISH_GATE_SQLSTATE } from "../../lib/publishGate.js";
 
 const PURPLE = "#1C004F";
 const BRIGHT = "#5847C9";
@@ -371,7 +372,8 @@ function CampPriceSchedules({ org, programs, narrow, onSaved }) {
   const draftProblem = !editing ? null
     : !editing.name.trim() ? "Give the schedule a name."
     : (scheduleStepsProblem(draftSteps)
-      ?? (editing.auto && !editing.autoTerm ? "Pick the season new camps join this schedule in." : null));
+      ?? (editing.auto && !editing.autoTerm ? "Pick the season new camps join this schedule in." : null)
+      ?? scheduleStartsTooLateProblem(draftSteps, programs.filter((p) => editing.campIds.has(p.id)), editing.name.trim()));
 
   async function save() {
     if (draftProblem) { setFormError(draftProblem); return; }
@@ -388,6 +390,10 @@ function CampPriceSchedules({ org, programs, narrow, onSaved }) {
       ? (String(error.message).includes("auto_rule")
         ? `Another schedule already takes new ${CAMP_LENGTH_LABELS[editing.autoLength]} in ${prettyTerm(editing.autoTerm)}.`
         : "You already have a schedule with that name.")
+      // 20261207c: editing a schedule's steps re-saves its camps, and the
+      // database refuses one that would never reach full price. Its sentence
+      // names the camp and the step, so pass it through.
+      : error.code === PUBLISH_GATE_SQLSTATE ? error.message
       : "Couldn't save the schedule.";
     let id = editing.id;
     if (id) {
@@ -416,7 +422,10 @@ function CampPriceSchedules({ org, programs, narrow, onSaved }) {
     setSaving(false);
     await load();
     if (results.some((r) => r.error)) {
-      setFormError("The schedule saved, but some camps couldn't be changed. Check the list and save again.");
+      const gate = results.find((r) => r.error?.code === PUBLISH_GATE_SQLSTATE)?.error?.message;
+      setFormError(gate
+        ? `The schedule saved, but its camps didn't change. ${gate}`
+        : "The schedule saved, but some camps couldn't be changed. Check the list and save again.");
       await onSaved("Schedule saved. Some camps didn't change.");
       return;
     }
