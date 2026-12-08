@@ -875,11 +875,15 @@ async function runAutomation(
   // 5. Finalize run row
   const finalStatus = failed > 0 && sent === 0 ? "failed" : "sent";
   const timeSavedMinutes = sent * a.template.time_saved_minutes_per_send;
+  // Families held for a later run (review ask batch cap) are not this run's
+  // audience: count only who this run was responsible for.
+  const runAudience = audience.length - deferred;
   await supabase.from("automation_runs")
     .update({
       status: finalStatus,
       time_saved_minutes: timeSavedMinutes,
-      error_message: failed > 0 ? `${failed} of ${audience.length} sends failed` : null,
+      ...(deferred > 0 ? { audience_size: runAudience } : {}),
+      error_message: failed > 0 ? `${failed} of ${runAudience} sends failed` : null,
     })
     .eq("id", runRow.id);
 
@@ -905,7 +909,7 @@ async function runAutomation(
   }
 
   return {
-    audience: audience.length, sent, failed, skipped, run_id: runRow.id, time_saved_minutes: timeSavedMinutes,
+    audience: runAudience, sent, failed, skipped, run_id: runRow.id, time_saved_minutes: timeSavedMinutes,
     ...(deferred > 0 ? { deferred_to_next_run: deferred } : {}),
   };
 }
@@ -1418,10 +1422,13 @@ async function runTestSend(supabase: SupabaseClient, params: TestSendParams): Pr
       return { ok: false, error: "review_ask_not_found" };
     }
     const { data: ask, error: askErr } = await supabase
-      .from("review_asks").select("id, organization_id, family_email, asked_at")
+      .from("review_asks").select("id, organization_id, family_email, asked_at, batch_id")
       .eq("id", params.review_ask_id).maybeSingle();
     if (askErr) return { ok: false, error: `review ask lookup failed: ${askErr.message}` };
     if (!ask || ask.organization_id !== params.organization_id) return { ok: false, error: "review_ask_not_found" };
+    // A batch letter has its own copy and sender, which this editor send does
+    // not render: refuse rather than show the operator the wrong email.
+    if (ask.batch_id) return { ok: false, error: "review_ask_is_batch_letter" };
     if (!ask.asked_at) return { ok: false, error: "review_ask_not_asked" };
     if (String(ask.family_email).trim().toLowerCase() !== params.test_to_email.trim().toLowerCase()) {
       return { ok: false, error: "review_ask_not_for_test_email" };
@@ -4039,11 +4046,27 @@ interface ReviewBatchRow {
   include_signature: boolean;
 }
 
+// The From a batch sends under, or "invalid". An override is only built on the
+// org's OWN verified sender (sender_source 'tenant'): on a platform fallback it
+// would put a tenant person's name on the platform's domain.
+function batchFrom(batch: ReviewBatchRow, orgSender: Pick<OrgBrand, "sender_email" | "sender_source">): string | null | "invalid" {
+  return batchFromAddress(batch.sender_name, batch.sender_local_part, orgSender.sender_email, orgSender.sender_source);
+}
+
+// A batch whose sender cannot be built sends NOTHING (a letter signed by one
+// person must never go out under another's name), and says so where the
+// operator looks: a failed automation_runs row, once per batch per run.
+async function reportBadBatchSender(supabase: SupabaseClient, a: AutomationRow, batch: ReviewBatchRow, families: number) {
+  const msg = `Review letter "${batch.id}" did not send to ${families} ${families === 1 ? "family" : "families"}: its sender could not be set up on your sending address.`;
+  console.error(`[lifecycle-automations-cron] ${msg}`);
+  const { error } = await supabase.from("automation_runs").insert({
+    automation_id: a.id, organization_id: a.organization_id, audience_size: families, status: "failed", error_message: msg,
+  });
+  if (error) console.error("[lifecycle-automations-cron] could not record the bad batch sender run:", error);
+}
+
 // One family's email for a review ask batch: the ask, or its one reminder.
-// orgSender is the org's usual sender address (loadOrgBrand): a batch's From
-// keeps its DOMAIN (see batchFromAddress). Returns null (no send, logged) when
-// the batch's sender cannot be built: a letter signed by one person must never
-// go out under another's name.
+// `from` comes from batchFrom (never "invalid" here: the caller skips those).
 async function makeBatchReviewEntry(
   a: AutomationRow,
   batch: ReviewBatchRow,
@@ -4051,13 +4074,8 @@ async function makeBatchReviewEntry(
   mark: "asked" | "reminded",
   now: Date,
   nextTermAvailable: boolean,
-  orgSender: string,
-): Promise<AudienceEntry | null> {
-  const from = batchFromAddress(batch.sender_name, batch.sender_local_part, orgSender);
-  if (from === "invalid") {
-    console.error(`[lifecycle-automations-cron] review ask batch ${batch.id}: sender cannot be built, family skipped`);
-    return null;
-  }
+  from: string | null,
+): Promise<AudienceEntry> {
   const names = row.child_first_names ?? [];
   const entry = makeReviewEntry({
     year: now.getUTCFullYear(), parentId: null, email: row.family_email,
@@ -4241,8 +4259,20 @@ async function resolveReviewLastSessionAudience(
   const batchById = new Map<string, ReviewBatchRow>();
   for (const b of (batches ?? []) as ReviewBatchRow[]) batchById.set(b.id, b);
   // Read once, only when a batch email is built (asks here, reminders below).
-  let orgSenderP: Promise<string> | null = null;
-  const orgSender = () => (orgSenderP ??= loadOrgBrand(supabase, a.organization_id).then((b) => b.sender_email));
+  let orgSenderP: Promise<OrgBrand> | null = null;
+  const orgSender = () => (orgSenderP ??= loadOrgBrand(supabase, a.organization_id));
+  // Families held back this run because their batch's sender is unusable,
+  // reported once per batch after both passes.
+  const badSender = new Map<string, { batch: ReviewBatchRow; families: number }>();
+  const fromFor = async (batch: ReviewBatchRow): Promise<string | null | "invalid"> => {
+    const f = batchFrom(batch, await orgSender());
+    if (f === "invalid") {
+      const cur = badSender.get(batch.id) ?? { batch, families: 0 };
+      cur.families += 1;
+      badSender.set(batch.id, cur);
+    }
+    return f;
+  };
   if (batchById.size > 0) {
     const { rows: pending, error: pendErr } = await readAllPages<any>(
       (after, limit) => {
@@ -4259,8 +4289,10 @@ async function resolveReviewLastSessionAudience(
     if (pendErr) throw new Error(`review ask batch: pending read failed: ${pendErr}`);
     for (const r of pending) {
       if (skip.has(r.family_email)) continue;
-      const entry = await makeBatchReviewEntry(a, batchById.get(r.batch_id)!, r, "asked", now, nextTermAvailable, await orgSender());
-      if (entry) out.push(entry);
+      const batch = batchById.get(r.batch_id)!;
+      const from = await fromFor(batch);
+      if (from === "invalid") continue;
+      out.push(await makeBatchReviewEntry(a, batch, r, "asked", now, nextTermAvailable, from));
     }
   }
 
@@ -4275,7 +4307,7 @@ async function resolveReviewLastSessionAudience(
     const { rows: openRows, error: oErr } = await readAllPages<any>(
       (after, limit) => {
         let q = supabase.from("review_asks")
-          .select("id, term, family_email, variant, asked_at, reminded_at, first_clicked_at, program_id, registration_id, batch_id, parent_first_name, child_first_names, registrations ( parent_id, students ( first_name ), parents ( id, first_name, email ) ), programs ( curriculum ), review_ask_batches ( id, send_after, subject, body, body_multi_child, sender_name, sender_local_part, reply_to, include_signature )")
+          .select("id, term, family_email, variant, asked_at, reminded_at, first_clicked_at, program_id, registration_id, batch_id, parent_first_name, child_first_names, registrations ( parent_id, students ( first_name ), parents ( id, first_name, email ) ), programs ( curriculum ), review_ask_batches ( id, automation_id, send_after, subject, body, body_multi_child, sender_name, sender_local_part, reply_to, include_signature )")
           .eq("automation_id", a.id)
           .not("asked_at", "is", null)
           .gte("asked_at", since);
@@ -4302,9 +4334,13 @@ async function resolveReviewLastSessionAudience(
       // A batch ask (one row per family, no registration): the batch's copy and
       // sender, names from the row.
       if (first.batch_id) {
-        if (!first.review_ask_batches) continue;
-        const entry = await makeBatchReviewEntry(a, first.review_ask_batches, first, "reminded", now, nextTermAvailable, await orgSender());
-        if (entry) out.push(entry);
+        const batch = first.review_ask_batches as (ReviewBatchRow & { automation_id: string }) | null;
+        // The DB ties a row to its own automation's batch (composite FK); this
+        // re-check keeps another automation's copy out even if that ever slips.
+        if (!batch || batch.automation_id !== a.id) continue;
+        const from = await fromFor(batch);
+        if (from === "invalid") continue;
+        out.push(await makeBatchReviewEntry(a, batch, first, "reminded", now, nextTermAvailable, from));
         continue;
       }
       const parent = first.registrations?.parents;
@@ -4328,6 +4364,7 @@ async function resolveReviewLastSessionAudience(
       out.push(entry);
     }
   }
+  for (const { batch, families } of badSender.values()) await reportBadBatchSender(supabase, a, batch, families);
   return out;
 }
 

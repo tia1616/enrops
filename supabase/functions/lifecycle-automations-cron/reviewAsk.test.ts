@@ -92,11 +92,16 @@ Deno.test("batchBodyFor: one child name = body, 0 or 2+ = the multi-child body",
 });
 
 Deno.test("batchFromAddress: always the org's own sending domain", () => {
-  assertEquals(batchFromAddress(null, null, "jessica@updates.example.com"), null);
-  assertEquals(batchFromAddress("Arielle Hammond", "arielle", "jessica@updates.example.com"), "Arielle Hammond <arielle@updates.example.com>");
-  assertEquals(batchFromAddress("Arielle Hammond", null, "jessica@updates.example.com"), "Arielle Hammond <jessica@updates.example.com>");
-  assertEquals(batchFromAddress("Dr. Arielle Hammond, Ed.D.", "arielle", "j@d.example.com"), "\"Dr. Arielle Hammond, Ed.D.\" <arielle@d.example.com>");
-  assertEquals(batchFromAddress(null, "arielle@evil.com", "j@d.example.com"), "invalid");
-  assertEquals(batchFromAddress("A", "Arielle", "j@d.example.com"), "invalid"); // upper case never passes the DB check either
-  assertEquals(batchFromAddress("A", "arielle", "no-at-sign"), "invalid");
+  assertEquals(batchFromAddress(null, null, "jessica@updates.example.com", "tenant"), null);
+  assertEquals(batchFromAddress("Arielle Hammond", "arielle", "jessica@updates.example.com", "tenant"), "Arielle Hammond <arielle@updates.example.com>");
+  assertEquals(batchFromAddress("Arielle Hammond", null, "jessica@updates.example.com", "tenant"), "Arielle Hammond <jessica@updates.example.com>");
+  assertEquals(batchFromAddress("Dr. Arielle Hammond, Ed.D.", "arielle", "j@d.example.com", "tenant"), "\"Dr. Arielle Hammond, Ed.D.\" <arielle@d.example.com>");
+  assertEquals(batchFromAddress(null, "arielle@evil.com", "j@d.example.com", "tenant"), "invalid");
+  assertEquals(batchFromAddress("A", "Arielle", "j@d.example.com", "tenant"), "invalid"); // upper case never passes the DB check either
+  assertEquals(batchFromAddress("A", "arielle", "no-at-sign", "tenant"), "invalid");
+  // An org on the platform's fallback sender never gets an override (would be
+  // a tenant person's name on the platform domain); no override still sends.
+  assertEquals(batchFromAddress("Sam Lee", "sam", "hello@mail.enrops.com", "platform"), "invalid");
+  assertEquals(batchFromAddress("Sam Lee", null, "hello@mail.enrops.com", "hardcoded"), "invalid");
+  assertEquals(batchFromAddress(null, null, "hello@mail.enrops.com", "platform"), null);
 });
