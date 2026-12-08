@@ -1,6 +1,7 @@
 // Review ask rules (J2S Reviews Playbook section 4, built for every provider).
 // Pure functions only, so each rule is pinned by reviewAsk.test.ts; index.ts
 // does the reads and the sends.
+import { encodeDisplayName } from "../_shared/orgBrand.ts";
 //
 // THE RULES, in one place:
 //   - WHEN: N days after the class or camp's LAST session date (the last element
@@ -152,4 +153,45 @@ export function groupReviewFamilies(
 export function reminderSubject(subject: string): string {
   const s = subject.trim();
   return /^following up:/i.test(s) ? s : `Following up: ${s}`;
+}
+
+// ─── Review ask batches (review_ask_batches, migration 20261208a) ───────────
+// A one-off letter to past families. Each review_asks row is one FAMILY.
+
+/** Most batch emails (asks + reminders) one run sends. The evening sweep runs
+ *  every 15 minutes for two hours, so 200 a run clears 1,600 an evening while
+ *  keeping each run far inside the edge function's time limit. */
+export const REVIEW_BATCH_PER_RUN = 200;
+/** Pause between rounds of 5 concurrent batch sends: at most 5 a second,
+ *  half of Resend's account-wide 10 requests a second, leaving room for any
+ *  other sender running at the same time. */
+export const REVIEW_BATCH_PACE_MS = 1000;
+
+/** Which body a family gets: the one-child body only when exactly one child
+ *  name is on file; 0 or 2+ names use body_multi_child when the batch has one. */
+export function batchBodyFor(
+  batch: { body: string; body_multi_child: string | null },
+  childNames: Array<string | null | undefined>,
+): string {
+  const n = new Set(childNames.map((x) => x?.trim().toLowerCase()).filter((x) => !!x)).size;
+  return n === 1 || !batch.body_multi_child ? batch.body : batch.body_multi_child;
+}
+
+/** The batch's From, always on the org's own sending domain (the domain of
+ *  the org's sender address), so a batch can never send from a domain Resend
+ *  has not verified. null when the batch sets no override, "invalid" when the
+ *  override cannot be built (the caller fails closed: no send). */
+export function batchFromAddress(
+  senderName: string | null,
+  localPart: string | null,
+  orgSenderEmail: string,
+): string | null | "invalid" {
+  if (!senderName && !localPart) return null;
+  const at = orgSenderEmail.lastIndexOf("@");
+  if (at < 1) return "invalid";
+  const domain = orgSenderEmail.slice(at + 1);
+  const local = localPart ?? orgSenderEmail.slice(0, at);
+  if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(local)) return "invalid";
+  const name = encodeDisplayName(senderName ?? "");
+  return name ? `${name} <${local}@${domain}>` : `${local}@${domain}`;
 }

@@ -74,7 +74,9 @@ import { claimSend, loadPriorSends, type PriorSend } from "./sendLedger.ts";
 import {
   EVENING_HOUR, eveningDue, plusDays, groupReviewFamilies, reviewAskContextKey,
   reviewReminderContextKey, reminderSubject, type ReviewCandidateRow,
+  REVIEW_BATCH_PER_RUN, REVIEW_BATCH_PACE_MS, batchBodyFor, batchFromAddress,
 } from "./reviewAsk.ts";
+import { readAllPages } from "../_shared/keysetPages.ts";
 import { venueLabel } from "../_shared/roomLabel.ts";
 import { runWaitlistSweep } from "./waitlistSweep.ts";
 import { offeringIdOf, buildResolvedIndex, isGenuinelyAbandoned } from "./abandonedSuppression.ts";
@@ -310,6 +312,17 @@ interface AudienceEntry {
   // sendOne after a successful send.
   review_ask_ids?: string[];
   review_ask_mark?: "asked" | "reminded";
+  // ── review ask BATCH (review_ask_batches) only ──
+  // A one-off letter's own sender, set by the batch. from_override is already
+  // a full From on the org's sending domain (batchFromAddress); undefined =
+  // the org's usual From / reply-to.
+  from_override?: string;
+  reply_to_override?: string;
+  // The letter carries its own sign-off, so the org signature is left off.
+  omit_signature?: boolean;
+  // Counted against REVIEW_BATCH_PER_RUN and paced (REVIEW_BATCH_PACE_MS) by
+  // runAutomation. Entries over the cap wait for the next run.
+  review_batch?: boolean;
   // ── class_photos only ──
   // drives {{photos_url}}: the family's Photos tab in the parent portal. The
   // photos themselves are never in the email; the portal visit is the point.
@@ -811,8 +824,15 @@ async function runAutomation(
   // scale-target audience sizes.
   let sent = 0, failed = 0, skipped = 0;
   const BATCH_SIZE = 5;
-  const toSend = audience.filter((e) => !isDone(e.context_key));
-  skipped = audience.length - toSend.length;
+  const notDone = audience.filter((e) => !isDone(e.context_key));
+  skipped = audience.length - notDone.length;
+  // Review ask batches: at most REVIEW_BATCH_PER_RUN this run, counted AFTER
+  // the done-filter so an already-sent family never takes a slot. The rest are
+  // left for the next run (deferred, not skipped: they are still due).
+  let batchSlots = REVIEW_BATCH_PER_RUN;
+  const toSend = notDone.filter((e) => !e.review_batch || batchSlots-- > 0);
+  const deferred = notDone.length - toSend.length;
+  const paced = toSend.some((e) => e.review_batch);
 
   // Resolve this automation's comms attachments ONCE (shared across recipients).
   // Every entry -> a Download button appended to the bottom of the email; entries
@@ -844,6 +864,11 @@ async function runAutomation(
       if (r.value === "sent") sent += 1;
       else if (r.value === "skipped") skipped += 1;
       else failed += 1;
+    }
+    // A big review batch is paced under Resend's account-wide rate limit;
+    // every other run keeps its old speed.
+    if (paced && i + BATCH_SIZE < toSend.length) {
+      await new Promise((resolve) => setTimeout(resolve, REVIEW_BATCH_PACE_MS));
     }
   }
 
@@ -879,7 +904,10 @@ async function runAutomation(
     }
   }
 
-  return { audience: audience.length, sent, failed, skipped, run_id: runRow.id, time_saved_minutes: timeSavedMinutes };
+  return {
+    audience: audience.length, sent, failed, skipped, run_id: runRow.id, time_saved_minutes: timeSavedMinutes,
+    ...(deferred > 0 ? { deferred_to_next_run: deferred } : {}),
+  };
 }
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -934,7 +962,7 @@ async function sendOne(
     a.template?.audience,
     entry.recipient_role,
   );
-  const fullHtml = wrapInShell(innerBody, brand, unsubscribeUrl, platformSurface);
+  const fullHtml = wrapInShell(innerBody, brand, unsubscribeUrl, platformSurface, !entry.omit_signature);
   const platformFooterText = renderPlatformFooterText(platformSurface);
   const plainBody = htmlToPlainText(renderedHtml) + downloadButtonsText
     + (platformFooterText ? `\n\n${platformFooterText}` : "");
@@ -969,9 +997,9 @@ async function sendOne(
   // provider hiccup no longer costs a whole day. A 4xx (e.g. invalid address) is
   // permanent — fail fast, don't burn retries.
   const send = await sendResendEmail({
-    from: formatFromAddress(brand),
+    from: entry.from_override ?? formatFromAddress(brand),
     to: entry.parent_email,
-    reply_to: brand.reply_to,
+    reply_to: entry.reply_to_override ?? brand.reply_to,
     subject,
     html: fullHtml,
     text: plainText,
@@ -3999,6 +4027,58 @@ function reviewCopyFor(a: AutomationRow, variant: "standard" | "withdrawn"): { s
   return { subject: a.subject_override ?? a.template.default_subject, body: a.body_override ?? a.template.default_body };
 }
 
+interface ReviewBatchRow {
+  id: string;
+  send_after: string;
+  subject: string;
+  body: string;
+  body_multi_child: string | null;
+  sender_name: string | null;
+  sender_local_part: string | null;
+  reply_to: string | null;
+  include_signature: boolean;
+}
+
+// One family's email for a review ask batch: the ask, or its one reminder.
+// orgSender is the org's usual sender address (loadOrgBrand): a batch's From
+// keeps its DOMAIN (see batchFromAddress). Returns null (no send, logged) when
+// the batch's sender cannot be built: a letter signed by one person must never
+// go out under another's name.
+async function makeBatchReviewEntry(
+  a: AutomationRow,
+  batch: ReviewBatchRow,
+  row: { id: string; term: string; family_email: string; parent_first_name: string | null; child_first_names: string[] | null },
+  mark: "asked" | "reminded",
+  now: Date,
+  nextTermAvailable: boolean,
+  orgSender: string,
+): Promise<AudienceEntry | null> {
+  const from = batchFromAddress(batch.sender_name, batch.sender_local_part, orgSender);
+  if (from === "invalid") {
+    console.error(`[lifecycle-automations-cron] review ask batch ${batch.id}: sender cannot be built, family skipped`);
+    return null;
+  }
+  const names = row.child_first_names ?? [];
+  const entry = makeReviewEntry({
+    year: now.getUTCFullYear(), parentId: null, email: row.family_email,
+    parentFirstName: row.parent_first_name, childFirstName: formatChildNameList(names) || null,
+    programName: "", orgSlug: a.org.slug, nextTermAvailable,
+  });
+  entry.context_key = mark === "asked"
+    ? reviewAskContextKey(row.term, row.family_email)
+    : reviewReminderContextKey(row.term, row.family_email);
+  entry.subject_template = mark === "asked" ? batch.subject : reminderSubject(batch.subject);
+  entry.body_template = batchBodyFor(batch, names);
+  entry.review_link_url = await reviewGoUrl(row.id);
+  entry.review_ask_ids = [row.id];
+  entry.review_ask_mark = mark;
+  if (from) entry.from_override = from;
+  if (batch.reply_to) entry.reply_to_override = batch.reply_to;
+  entry.omit_signature = !batch.include_signature;
+  entry.review_batch = true;
+  return entry;
+}
+
 // Exclusions shared by the ask and the reminder: staff / instructor / owner
 // households and marketing opt-outs. Both reads THROW on error.
 async function loadReviewSkipSet(supabase: SupabaseClient, orgId: string): Promise<Set<string>> {
@@ -4148,22 +4228,67 @@ async function resolveReviewLastSessionAudience(
     } // terms.length > 0
   }
 
+  // ── 1b. Review ask BATCHES (review_ask_batches): a one-off letter to a list
+  // of families, each row one family with no registration. Due once the
+  // batch's send_after has passed; runAutomation caps and paces these.
+  const { data: batches, error: bErr } = await supabase
+    .from("review_ask_batches")
+    .select("id, send_after, subject, body, body_multi_child, sender_name, sender_local_part, reply_to, include_signature")
+    .eq("automation_id", a.id)
+    .eq("organization_id", a.organization_id)
+    .lte("send_after", now.toISOString());
+  if (bErr) throw bErr;
+  const batchById = new Map<string, ReviewBatchRow>();
+  for (const b of (batches ?? []) as ReviewBatchRow[]) batchById.set(b.id, b);
+  // Read once, only when a batch email is built (asks here, reminders below).
+  let orgSenderP: Promise<string> | null = null;
+  const orgSender = () => (orgSenderP ??= loadOrgBrand(supabase, a.organization_id).then((b) => b.sender_email));
+  if (batchById.size > 0) {
+    const { rows: pending, error: pendErr } = await readAllPages<any>(
+      (after, limit) => {
+        let q = supabase.from("review_asks")
+          .select("id, term, family_email, parent_first_name, child_first_names, batch_id")
+          .eq("automation_id", a.id)
+          .in("batch_id", [...batchById.keys()])
+          .is("asked_at", null);
+        if (after) q = q.gt("id", after);
+        return q.order("id", { ascending: true }).limit(limit);
+      },
+      (r) => r.id,
+    );
+    if (pendErr) throw new Error(`review ask batch: pending read failed: ${pendErr}`);
+    for (const r of pending) {
+      if (skip.has(r.family_email)) continue;
+      const entry = await makeBatchReviewEntry(a, batchById.get(r.batch_id)!, r, "asked", now, nextTermAvailable, await orgSender());
+      if (entry) out.push(entry);
+    }
+  }
+
   // ── 2. The one reminder, N days after the ask, to families with no click.
   // Clicks only: nothing about how the family felt is read here.
   const remDays = a.reminder_days_after ?? 0;
   if (remDays >= 1) {
     const since = new Date(now.getTime() - (remDays + 5) * 86400000).toISOString();
-    const { data: open, error: oErr } = await supabase
-      .from("review_asks")
-      .select("id, term, family_email, variant, asked_at, reminded_at, first_clicked_at, program_id, registration_id, registrations ( parent_id, students ( first_name ), parents ( id, first_name, email ) ), programs ( curriculum )")
-      .eq("automation_id", a.id)
-      .not("asked_at", "is", null)
-      .gte("asked_at", since)
-      .order("asked_at", { ascending: true })
-      .order("id", { ascending: true });
-    if (oErr) throw oErr;
+    // Paged: a review ask batch puts a thousand-plus families in this window,
+    // past PostgREST's 1000-row cap. Re-sorted by asked_at below, which is the
+    // order the grouping relies on (a family's first row is its first ask).
+    const { rows: openRows, error: oErr } = await readAllPages<any>(
+      (after, limit) => {
+        let q = supabase.from("review_asks")
+          .select("id, term, family_email, variant, asked_at, reminded_at, first_clicked_at, program_id, registration_id, batch_id, parent_first_name, child_first_names, registrations ( parent_id, students ( first_name ), parents ( id, first_name, email ) ), programs ( curriculum ), review_ask_batches ( id, send_after, subject, body, body_multi_child, sender_name, sender_local_part, reply_to, include_signature )")
+          .eq("automation_id", a.id)
+          .not("asked_at", "is", null)
+          .gte("asked_at", since);
+        if (after) q = q.gt("id", after);
+        return q.order("id", { ascending: true }).limit(limit);
+      },
+      (r) => r.id,
+    );
+    if (oErr) throw new Error(`review ask reminder: read failed: ${oErr}`);
+    const open = openRows.slice().sort((x, y) =>
+      x.asked_at < y.asked_at ? -1 : x.asked_at > y.asked_at ? 1 : x.id < y.id ? -1 : x.id > y.id ? 1 : 0);
     const byFamily = new Map<string, any[]>();
-    for (const r of (open ?? []) as any[]) {
+    for (const r of open) {
       const k = `${r.term}|${r.family_email}`;
       if (!byFamily.has(k)) byFamily.set(k, []);
       byFamily.get(k)!.push(r);
@@ -4174,6 +4299,14 @@ async function resolveReviewLastSessionAudience(
       if (skip.has(first.family_email)) continue;
       const target = plusDays(orgToday(a.org.timezone, new Date(first.asked_at)), remDays);
       if (!eveningDue(target, today, hour)) continue;
+      // A batch ask (one row per family, no registration): the batch's copy and
+      // sender, names from the row.
+      if (first.batch_id) {
+        if (!first.review_ask_batches) continue;
+        const entry = await makeBatchReviewEntry(a, first.review_ask_batches, first, "reminded", now, nextTermAvailable, await orgSender());
+        if (entry) out.push(entry);
+        continue;
+      }
       const parent = first.registrations?.parents;
       if (!parent?.email) continue;
       const variant = rows.some((r) => r.variant === "standard") ? "standard" : "withdrawn";
@@ -5022,7 +5155,7 @@ async function buildReviewRateUrls(registrationId: string | null, orgId: string)
 // _shared/platformFooter.ts). null renders NO line, which is what instructor
 // automations get — the checklist scopes the line to parents and partners — so
 // those emails stay byte-for-byte unchanged.
-function wrapInShell(innerBody: string, brand: OrgBrand, unsubscribeUrl = "", surface: string | null = null): string {
+function wrapInShell(innerBody: string, brand: OrgBrand, unsubscribeUrl = "", surface: string | null = null, includeSignature = true): string {
   // White-background shell with the tenant logo on top — no generic gradient
   // banner. Every provider will brand differently and a hardcoded purple
   // bleeds platform color into their identity. Wordmark fallback only when
@@ -5055,7 +5188,7 @@ function wrapInShell(innerBody: string, brand: OrgBrand, unsubscribeUrl = "", su
 <div style="padding:32px 30px 8px;text-align:center;">${logoBlock}</div>
 <div style="padding:16px 30px 32px;color:#1A1530;font-size:16px;line-height:1.6;">
 ${innerBody}
-${renderSignatureBlock(brand)}
+${includeSignature ? renderSignatureBlock(brand) : ""}
 </div>
 <div style="padding:18px 30px;text-align:center;color:#888;font-size:11px;border-top:1px solid #eee;">
 ${escapeHtml(brand.org_name)} · ${new Date().getFullYear()}${addressBlock}${unsubBlock}

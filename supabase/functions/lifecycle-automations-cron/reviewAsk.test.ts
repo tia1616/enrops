@@ -1,6 +1,6 @@
 import { assertEquals } from "https://deno.land/std@0.168.0/testing/asserts.ts";
 import {
-  eveningDue, groupReviewFamilies, plusDays, reminderSubject, reviewAskContextKey,
+  batchBodyFor, batchFromAddress, eveningDue, groupReviewFamilies, plusDays, reminderSubject, reviewAskContextKey,
   reviewReminderContextKey, reviewVariantFor, type ReviewCandidateRow,
 } from "./reviewAsk.ts";
 
@@ -79,4 +79,24 @@ Deno.test("groupReviewFamilies: a second program the same evening is not folded 
 Deno.test("reminderSubject never doubles", () => {
   assertEquals(reminderSubject("Two minutes?"), "Following up: Two minutes?");
   assertEquals(reminderSubject("Following up: Two minutes?"), "Following up: Two minutes?");
+});
+
+Deno.test("batchBodyFor: one child name = body, 0 or 2+ = the multi-child body", () => {
+  const b = { body: "ONE", body_multi_child: "MANY" };
+  assertEquals(batchBodyFor(b, ["Ava"]), "ONE");
+  assertEquals(batchBodyFor(b, ["Ava", " ava "]), "ONE"); // same child twice is one child
+  assertEquals(batchBodyFor(b, []), "MANY");
+  assertEquals(batchBodyFor(b, [null, "  "]), "MANY");
+  assertEquals(batchBodyFor(b, ["Ava", "Leo"]), "MANY");
+  assertEquals(batchBodyFor({ body: "ONE", body_multi_child: null }, ["Ava", "Leo"]), "ONE");
+});
+
+Deno.test("batchFromAddress: always the org's own sending domain", () => {
+  assertEquals(batchFromAddress(null, null, "jessica@updates.example.com"), null);
+  assertEquals(batchFromAddress("Arielle Hammond", "arielle", "jessica@updates.example.com"), "Arielle Hammond <arielle@updates.example.com>");
+  assertEquals(batchFromAddress("Arielle Hammond", null, "jessica@updates.example.com"), "Arielle Hammond <jessica@updates.example.com>");
+  assertEquals(batchFromAddress("Dr. Arielle Hammond, Ed.D.", "arielle", "j@d.example.com"), "\"Dr. Arielle Hammond, Ed.D.\" <arielle@d.example.com>");
+  assertEquals(batchFromAddress(null, "arielle@evil.com", "j@d.example.com"), "invalid");
+  assertEquals(batchFromAddress("A", "Arielle", "j@d.example.com"), "invalid"); // upper case never passes the DB check either
+  assertEquals(batchFromAddress("A", "arielle", "no-at-sign"), "invalid");
 });
