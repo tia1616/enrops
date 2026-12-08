@@ -376,8 +376,13 @@ serve(async (req) => {
   // Four modes:
   //   cron mode      → POST {} (or no body) — scan all enabled automations
   //   event mode     → POST {registration_id: "UUID"} — fire eligible Welcome
-  //                    for a specific registration (stripe-webhook → late
-  //                    registrants who confirm inside the 7-day window)
+  //                    for a specific registration. Callers must send the
+  //                    service-role key (delivery-issue-action does). NOTE
+  //                    2026-12-08: stripe-webhook still calls this with the ANON
+  //                    key, which the caller check below now refuses, so a late
+  //                    registrant's Welcome comes from the 15-minute sweep
+  //                    instead of instantly, until stripe-webhook sends the
+  //                    service key.
   //   sweep mode     → POST {sweep_welcome: true} — Welcome only, every 15
   //                    minutes. The daily run is once a day at 8am, so a parent
   //                    signing up at 10am for a 4pm class used to get nothing:
