@@ -31,11 +31,21 @@ for (const fn of ["lifecycle-automations-cron", "email-program-roster", "email-c
   });
 }
 
+Deno.test("lifecycle: a failed recipients read costs only that class, never the whole run", () => {
+  const text = read("../../lifecycle-automations-cron/index.ts");
+  const calls = [...text.matchAll(/await resolveRosterRecipients\(/g)].length;
+  const caught = [...text.matchAll(/try \{\s*contactIds = await resolveRosterRecipients\(prog\);\s*\} catch/g)].length;
+  assert(calls === 2, `expected 2 callers of resolveRosterRecipients, found ${calls}`);
+  assert(caught === calls, "every caller of resolveRosterRecipients must catch per class");
+});
+
 Deno.test("migration: marking a contact gone removes the login, and a gone contact cannot be given one", () => {
   const sql = read("../../../migrations/20261208b_partner_contact_no_longer_here.sql");
   assert(/new\.inactive_at is not null and old\.inactive_at is null/.test(sql), "revoke trigger must fire on inactive_at");
   assert(/after update of contact_email, partner_id, organization_id, inactive_at/.test(sql), "trigger must watch inactive_at");
   assert(/if v_gone then\s+raise exception/.test(sql), "grant guard must refuse a gone contact");
   const msg = sql.slice(sql.indexOf("function public.create_partner_message"));
-  assert(/c\.inactive_at is null/.test(msg), "partner messages must skip gone contacts");
+  assert(/c\.inactive_at is null/.test(msg.slice(0, msg.indexOf("function public.accept_partner_invitation"))), "partner messages must skip gone contacts");
+  const accept = sql.slice(sql.indexOf("function public.accept_partner_invitation"));
+  assert(/set inactive_at = null/.test(accept), "accepting an invite must mark a gone inviter back, not fail");
 });

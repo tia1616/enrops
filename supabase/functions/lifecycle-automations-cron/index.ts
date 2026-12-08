@@ -3134,8 +3134,9 @@ async function runPartnerRosterAutomation(
     const partnerId = prog.program_locations?.partner_id;
     if (!partnerId) return null;
     // A contact marked "No longer here" (inactive_at set) never gets a roster.
-    // A failed read throws (the per-automation catch records it) rather than
-    // reading as "no contacts" and sending to the site address alone.
+    // A failed read throws rather than reading as "no contacts" and sending to
+    // the site address alone. BOTH callers catch it per class and count that
+    // class as failed, so one bad read never costs every other class its roster.
     const { data: contacts, error: contactsErr } = await supabase
       .from("partner_contacts")
       .select("id")
@@ -3182,7 +3183,14 @@ async function runPartnerRosterAutomation(
       continue;
     }
 
-    const contactIds = await resolveRosterRecipients(prog);
+    let contactIds: string[] | null;
+    try {
+      contactIds = await resolveRosterRecipients(prog);
+    } catch (e) {
+      console.error(`[partner_roster] program ${prog.id}:`, (e as Error).message);
+      failed++;
+      continue;
+    }
     if (contactIds === null) { skippedCount++; continue; }
 
     if (await sendRoster(prog, contactIds)) sent++; else failed++;
@@ -3360,7 +3368,14 @@ async function runRosterChangeResends(
       continue;
     }
 
-    const contactIds = await resolveRosterRecipients(prog);
+    let contactIds: string[] | null;
+    try {
+      contactIds = await resolveRosterRecipients(prog);
+    } catch (e) {
+      console.error(`[partner_roster] resend for program ${prog.id}:`, (e as Error).message);
+      out.failed++;
+      continue;
+    }
     if (contactIds === null) { out.skipped++; continue; }
 
     // Only now, for a class that genuinely changed, is it worth resolving dates.

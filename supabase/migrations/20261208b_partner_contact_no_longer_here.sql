@@ -203,4 +203,92 @@ $$;
 revoke all on function public.create_partner_message(uuid, text, text, text, uuid[], boolean) from public, anon;
 grant execute on function public.create_partner_message(uuid, text, text, text, uuid[], boolean) to authenticated;
 
+-- Restated from 20261105a with one change: an inviter who was marked No
+-- longer here at this partner is plainly back (they just sent the invite), so
+-- accepting marks them back instead of failing on the login guard above.
+create or replace function public.accept_partner_invitation(p_token text, p_org uuid, p_consent boolean)
+returns uuid
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v public.partner_invitations;
+  v_partner uuid;
+  v_contact uuid;
+  v_type text;
+begin
+  if not public.partner_invites_enabled() then
+    raise exception 'Invitations are not open yet' using errcode = 'PI001';
+  end if;
+  if p_consent is not true then
+    raise exception 'Tick the box to share your record' using errcode = 'PI002';
+  end if;
+  if p_org is null or not public.can_admin_org(p_org) then
+    raise exception 'Only an owner or admin of the business can accept' using errcode = 'PI003';
+  end if;
+  select * into v from public.partner_invitations i
+  where encode(extensions.digest(p_token, 'sha256'), 'hex') = any(i.token_hashes)
+  for update;
+  if v.id is null or v.state not in ('sent', 'opened') then
+    raise exception 'This invitation is no longer open' using errcode = 'PI004';
+  end if;
+  if v.expires_at is not null and v.expires_at < now() then
+    update public.partner_invitations set state = 'expired' where id = v.id;
+    raise exception 'This invitation has expired' using errcode = 'PI005';
+  end if;
+  if p_org = v.from_organization_id then
+    raise exception 'This invitation is from your own partner' using errcode = 'PI006';
+  end if;
+
+  select p.partner_type into v_type from public.partners p where p.id = v.partner_id;
+  -- One partner row per name per provider (partners UNIQUE): reuse it.
+  select p.id into v_partner from public.partners p where p.organization_id = p_org and p.partner_name = v.host_name;
+  if v_partner is null then
+    insert into public.partners (organization_id, partner_name, partner_type, source)
+    values (p_org, v.host_name, v_type, 'partner_invitation')
+    returning id into v_partner;
+  end if;
+
+  select c.id into v_contact from public.partner_contacts c
+  where c.partner_id = v_partner and lower(btrim(c.contact_email::text)) = lower(btrim(v.inviter_email))
+  order by (c.inactive_at is not null), c.created_at
+  limit 1;
+  if v_contact is null then
+    insert into public.partner_contacts (organization_id, partner_id, contact_name, contact_email, contact_role, source)
+    values (p_org, v_partner, v.inviter_name, v.inviter_email, 'operational', 'partner_invitation')
+    returning id into v_contact;
+  else
+    update public.partner_contacts set inactive_at = null
+    where id = v_contact and inactive_at is not null;
+  end if;
+  insert into public.partner_portal_access (organization_id, partner_id, contact_id, role)
+  values (p_org, v_partner, v_contact, 'host_admin')
+  on conflict (contact_id) do nothing;
+
+  -- The inviting row's list and wording, as a starting point the provider owns.
+  insert into public.partner_requirements (partner_id, organization_id, requirement_key, required, updated_at, updated_by)
+  select v_partner, p_org, r.requirement_key, r.required, now(), auth.uid()
+  from public.partner_requirements r where r.partner_id = v.partner_id
+  on conflict (partner_id, requirement_key) do nothing;
+  insert into public.partner_requirement_details (partner_id, organization_id, requirement_key, detail, source, updated_at, updated_by)
+  select v_partner, p_org, x.requirement_key, x.detail, x.source, now(), auth.uid()
+  from public.partner_requirement_details x where x.partner_id = v.partner_id
+  on conflict (partner_id, requirement_key) do nothing;
+
+  update public.partner_invitations
+     set state = 'accepted', accepted_at = now(), accepted_organization_id = p_org, accepted_partner_id = v_partner
+   where id = v.id;
+
+  insert into public.audit_events (organization_id, partner_id, actor_user_id, actor_role, action, subject_type, subject_id, after)
+  values (p_org, v_partner, auth.uid(), 'provider_admin', 'invitation_accepted', 'partner_invitation', v.id,
+          jsonb_build_object('host_name', v.host_name, 'from_partner_id', v.partner_id));
+  return v_partner;
+end;
+$$;
+
+revoke all on function public.accept_partner_invitation(text, uuid, boolean) from public, anon;
+grant execute on function public.accept_partner_invitation(text, uuid, boolean) to authenticated, service_role;
+
 commit;
