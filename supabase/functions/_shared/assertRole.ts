@@ -18,7 +18,69 @@
 // powers can be loosened later by editing one line.
 
 import { json } from './instructor.ts';
+import { constantTimeEquals } from './hmac.ts';
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.39.0';
+
+// ── Machine callers ─────────────────────────────────────────────────────────
+// A function deployed with verify_jwt = false is reachable by anyone holding the
+// public anon key, which ships in every browser bundle. Supabase's own gate does
+// not tell a cron from a stranger, and neither does a decoded-but-unverified JWT
+// claim. These two checks are the ways a machine proves who it is.
+
+/** The value of `Authorization: Bearer <x>`, or null. */
+function bearerToken(req: Request): string | null {
+  const h = req.headers.get('Authorization');
+  if (!h) return null;
+  const t = h.replace(/^Bearer\s+/i, '').trim();
+  return t || null;
+}
+
+/**
+ * True when the caller sent this project's service-role key as its bearer: an
+ * edge function calling another edge function. Compares against the key the
+ * runtime injects, in constant time. Fails closed if the key is not set.
+ */
+export function isServiceRoleCaller(req: Request): boolean {
+  return bearerMatches(req, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'));
+}
+
+/** Pure half of isServiceRoleCaller (tests run without env access). */
+export function bearerMatches(req: Request, key: string | null | undefined): boolean {
+  const token = bearerToken(req);
+  if (!key || !token) return false;
+  return constantTimeEquals(token, key);
+}
+
+/**
+ * True when the caller sent the shared scheduler secret in `X-Cron-Secret`.
+ * pg_cron jobs read it from the vault entry `enrops_cron_secret`; functions read
+ * it from the `CRON_SECRET` env var (same value). Fails closed if either side is
+ * missing - an unset secret must never mean "open".
+ */
+export function hasCronSecret(req: Request): boolean {
+  return cronSecretMatches(req, Deno.env.get('CRON_SECRET'));
+}
+
+/** Pure half of hasCronSecret (tests run without env access). */
+export function cronSecretMatches(req: Request, secret: string | null | undefined): boolean {
+  const sent = req.headers.get('X-Cron-Secret');
+  if (!secret || !sent) return false;
+  return constantTimeEquals(sent, secret);
+}
+
+/** True when `authUserId` is an enrops platform admin (platform_admins row). */
+export async function isPlatformAdmin(supabase: SupabaseClient, authUserId: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('platform_admins')
+    .select('user_id')
+    .eq('user_id', authUserId)
+    .maybeSingle();
+  if (error) {
+    console.error('isPlatformAdmin lookup failed:', error);
+    return false;
+  }
+  return !!data;
+}
 
 export type Tier = 'member' | 'edit' | 'money' | 'admin' | 'owner';
 

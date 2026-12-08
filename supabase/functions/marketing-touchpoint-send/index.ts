@@ -39,6 +39,7 @@ import {
   type TestimonialRow,
 } from "../_shared/testimonialToken.ts";
 import { hmacBase64Url } from "../_shared/hmac.ts";
+import { isPlatformAdmin as isPlatformAdminUser, isServiceRoleCaller } from "../_shared/assertRole.ts";
 import {
   parseEmailAttachments,
   loadCommsAttachments,
@@ -218,6 +219,7 @@ type Campaign = {
   id: string;
   organization_id: string;
   approved_at: string | null;
+  status: string | null;
   draft_inputs: Record<string, unknown> | null;
   name: string | null;
 };
@@ -402,7 +404,7 @@ serve(async (req: Request) => {
   }
 
   // ---- Auth ----
-  const auth = await verifyCaller(req.headers.get("Authorization"), body as unknown as Record<string, unknown>);
+  const auth = await verifyCaller(req, body as unknown as Record<string, unknown>);
   if (!auth.ok) return json({ error: auth.reason }, auth.status);
   if (!body.campaign_id || typeof body.campaign_id !== "string") {
     return json({ error: "campaign_id required" }, 400);
@@ -460,7 +462,7 @@ serve(async (req: Request) => {
   // ---- Load campaign + touchpoint ----
   const { data: campaign, error: cErr } = await supabase
     .from("marketing_campaigns")
-    .select("id, organization_id, approved_at, draft_inputs, name")
+    .select("id, organization_id, approved_at, status, draft_inputs, name")
     .eq("id", body.campaign_id)
     .single<Campaign>();
   if (cErr || !campaign) return json({ error: `campaign not found: ${cErr?.message ?? "unknown"}` }, 404);
@@ -497,6 +499,19 @@ serve(async (req: Request) => {
   }
   if (touchpoint.type !== "email") {
     return json({ error: `touchpoint type '${touchpoint.type}' not supported (email only)` }, 400);
+  }
+  // A real send happens only for what the cron itself would send: an APPROVED
+  // campaign in 'sending', on a touchpoint the cron has claimed ('queued' ->
+  // 'sending' by compare-and-set before it calls here). Caller identity is
+  // checked above; this checks the campaign, so no caller - even a legitimate
+  // one with a stale or wrong id - can deliver a draft or an unclaimed email.
+  if (body.mode === "send") {
+    if (!campaign.approved_at || campaign.status !== "sending") {
+      return json({ error: "campaign is not approved for sending" }, 409);
+    }
+    if (touchpoint.status !== "sending") {
+      return json({ error: `touchpoint is '${touchpoint.status}', not claimed for sending` }, 409);
+    }
   }
   if (!touchpoint.payload?.subject || !touchpoint.payload?.body_html) {
     return json({ error: "touchpoint payload missing subject or body_html" }, 400);
@@ -1255,34 +1270,29 @@ type AuthResult =
   | { ok: true; userId: string | null; userEmail: string | null; isPlatformAdmin: boolean; isServiceRole: boolean; adminOrgIds: Set<string> }
   | { ok: false; reason: string; status: number };
 
-async function verifyCaller(authHeader: string | null, body: Record<string, unknown>): Promise<AuthResult> {
-  // mode='send' is invoked by the touchpoint cron. We can't reliably check
-  // the service-role JWT via signature/role compare (Supabase project key
-  // formats vary; the previous strict checks all failed against the cron's
-  // bearer header). For FA26 we ship this as: 'mode=send' is trusted to be
-  // the cron, with belt-and-suspenders defense being the explicit
-  // verification that ALL recipient_ids belong to the campaign's org_id
-  // inside the handler (so even a rogue caller can't blast a different
-  // tenant's parents).
-  //
-  // FOLLOW-UP (task #23): set MARKETING_CRON_SECRET as a project secret,
-  // have the cron pass it in the request body, have this function verify.
-  // That replaces the trust-the-mode pattern with proper auth.
-  if (body.mode === "send") {
+async function verifyCaller(req: Request, body: Record<string, unknown>): Promise<AuthResult> {
+  // verify_jwt is false on this function, so the gateway admits anyone holding
+  // the public anon key. Until 2026-12-08 mode='send' was trusted on its word,
+  // and any other mode accepted an UNSIGNED token whose payload merely claimed
+  // role=service_role - proven on staging 2026-10-20 to send a draft campaign
+  // with the anon key. Now:
+  //   - the cron (marketing-touchpoint-cron) proves itself by sending this
+  //     project's service-role key as its bearer, compared in constant time;
+  //   - mode='send' is the cron's alone; nobody else may ask for it;
+  //   - test/preview need a real signed-in user (getUser verifies the token
+  //     with the auth server), gated on org admin below.
+  if (isServiceRoleCaller(req)) {
     return { ok: true, userId: null, userEmail: null, isPlatformAdmin: false, isServiceRole: true, adminOrgIds: new Set() };
   }
+  if (body.mode === "send") {
+    return { ok: false, reason: "unauthorized", status: 401 };
+  }
 
+  const authHeader = req.headers.get("Authorization");
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     return { ok: false, reason: "missing bearer token", status: 401 };
   }
   const token = authHeader.slice("Bearer ".length).trim();
-
-  // Try service-role JWT decode for completeness (some deployment configs
-  // might send a JWT with role=service_role for non-cron contexts).
-  const payload = decodeJwtPayload(token);
-  if (payload?.role === "service_role") {
-    return { ok: true, userId: null, userEmail: null, isPlatformAdmin: false, isServiceRole: true, adminOrgIds: new Set() };
-  }
 
   // User token — resolve user + their org admin memberships.
   // getUser() needs the JWT passed explicitly; it does NOT read from the
@@ -1296,12 +1306,7 @@ async function verifyCaller(authHeader: string | null, body: Record<string, unkn
   if (error || !user) return { ok: false, reason: "invalid token", status: 401 };
 
   const svc = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-  const { data: roles } = await svc
-    .from("platform_admins")
-    .select("user_id")
-    .eq("user_id", user.id)
-    .maybeSingle();
-  const isPlatformAdmin = !!roles;
+  const isPlatformAdmin = await isPlatformAdminUser(svc, user.id);
 
   const { data: orgRows } = await svc
     .from("org_members")
@@ -2348,22 +2353,6 @@ async function hmacToken(email: string, orgId: string): Promise<string> {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-// Decode a JWT payload (base64url-decoded middle segment). Does NOT verify
-// the signature — Supabase's middleware already did that before this function
-// ran. We just need to read claims (role, sub, etc.) to route auth.
-function decodeJwtPayload(token: string): Record<string, unknown> | null {
-  try {
-    const parts = token.split(".");
-    if (parts.length !== 3) return null;
-    const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
-    const json = atob(padded);
-    return JSON.parse(json);
-  } catch {
-    return null;
-  }
-}
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
