@@ -42,7 +42,9 @@ create table if not exists public.review_ask_batches (
   created_at timestamptz not null default now()
 );
 comment on table public.review_ask_batches is
-  'One-off review letter to a list of families (review_asks rows with batch_id). Sent by lifecycle-automations-cron on the evening sweep once send_after passes, capped per run. Written by service role only.';
+  'One-off review letter to a list of families (review_asks rows with batch_id). Sent by lifecycle-automations-cron on the evening sweep once send_after passes, capped per run. Sends ONLY while its automation (review_request) is enabled on trigger days_after_last_session: check both before arming. Written by service role only.';
+-- Lets review_asks tie a row to a batch OF ITS OWN automation (composite FK below).
+alter table public.review_ask_batches add constraint review_ask_batches_id_automation_key unique (id, automation_id);
 
 alter table public.review_ask_batches enable row level security;
 create policy review_ask_batches_read on public.review_ask_batches
@@ -66,6 +68,15 @@ alter table public.review_asks add constraint review_asks_variant_check
 alter table public.review_asks add constraint review_asks_registration_or_batch
   check ((registration_id is not null and batch_id is null)
       or (registration_id is null and batch_id is not null and variant = 'past_family'));
+
+-- A row's batch must belong to the row's own automation (and so its org).
+alter table public.review_asks add constraint review_asks_batch_same_automation
+  foreign key (batch_id, automation_id) references public.review_ask_batches (id, automation_id) on delete cascade;
+
+-- family_email is the dedup key everywhere (cron, click record, the index
+-- below): it must already be lower(trim()).
+alter table public.review_asks add constraint review_asks_family_email_normalized
+  check (family_email = lower(trim(family_email)));
 
 -- One past-family letter per family per org, across every batch.
 create unique index if not exists review_asks_past_family_once

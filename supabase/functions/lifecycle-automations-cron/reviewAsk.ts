@@ -185,8 +185,13 @@ export function batchFromAddress(
   senderName: string | null,
   localPart: string | null,
   orgSenderEmail: string,
+  // loadOrgBrand's sender_source. Only the org's OWN sender ('tenant') may
+  // carry an override: a platform fallback would put a tenant person's name
+  // on the platform's domain.
+  orgSenderSource: string,
 ): string | null | "invalid" {
   if (!senderName && !localPart) return null;
+  if (orgSenderSource !== "tenant") return "invalid";
   const at = orgSenderEmail.lastIndexOf("@");
   if (at < 1) return "invalid";
   const domain = orgSenderEmail.slice(at + 1);
