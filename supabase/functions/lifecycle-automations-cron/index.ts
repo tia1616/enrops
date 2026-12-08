@@ -4056,6 +4056,7 @@ function reviewCopyFor(a: AutomationRow, variant: "standard" | "withdrawn"): { s
 
 interface ReviewBatchRow {
   id: string;
+  label: string;
   send_after: string;
   subject: string;
   body: string;
@@ -4077,7 +4078,7 @@ function batchFrom(batch: ReviewBatchRow, orgSender: Pick<OrgBrand, "sender_emai
 // person must never go out under another's name), and says so where the
 // operator looks: a failed automation_runs row, once per batch per run.
 async function reportBadBatchSender(supabase: SupabaseClient, a: AutomationRow, batch: ReviewBatchRow, families: number) {
-  const msg = `Review letter "${batch.id}" did not send to ${families} ${families === 1 ? "family" : "families"}: its sender could not be set up on your sending address.`;
+  const msg = `Review letter "${batch.label}" did not send to ${families} ${families === 1 ? "family" : "families"}: its sender could not be set up on your sending address.`;
   console.error(`[lifecycle-automations-cron] ${msg}`);
   const { error } = await supabase.from("automation_runs").insert({
     automation_id: a.id, organization_id: a.organization_id, audience_size: families, status: "failed", error_message: msg,
@@ -4271,7 +4272,7 @@ async function resolveReviewLastSessionAudience(
   // batch's send_after has passed; runAutomation caps and paces these.
   const { data: batches, error: bErr } = await supabase
     .from("review_ask_batches")
-    .select("id, send_after, subject, body, body_multi_child, sender_name, sender_local_part, reply_to, include_signature")
+    .select("id, label, send_after, subject, body, body_multi_child, sender_name, sender_local_part, reply_to, include_signature")
     .eq("automation_id", a.id)
     .eq("organization_id", a.organization_id)
     .lte("send_after", now.toISOString());
@@ -4327,7 +4328,7 @@ async function resolveReviewLastSessionAudience(
     const { rows: openRows, error: oErr } = await readAllPages<any>(
       (after, limit) => {
         let q = supabase.from("review_asks")
-          .select("id, term, family_email, variant, asked_at, reminded_at, first_clicked_at, program_id, registration_id, batch_id, parent_first_name, child_first_names, registrations ( parent_id, students ( first_name ), parents ( id, first_name, email ) ), programs ( curriculum ), review_ask_batches ( id, automation_id, send_after, subject, body, body_multi_child, sender_name, sender_local_part, reply_to, include_signature )")
+          .select("id, term, family_email, variant, asked_at, reminded_at, first_clicked_at, program_id, registration_id, batch_id, parent_first_name, child_first_names, registrations ( parent_id, students ( first_name ), parents ( id, first_name, email ) ), programs ( curriculum ), review_ask_batches ( id, automation_id, label, send_after, subject, body, body_multi_child, sender_name, sender_local_part, reply_to, include_signature )")
           .eq("automation_id", a.id)
           .not("asked_at", "is", null)
           .gte("asked_at", since);
