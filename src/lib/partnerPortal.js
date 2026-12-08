@@ -19,7 +19,7 @@ export async function listPortalAccess(orgId) {
   return data ?? [];
 }
 
-/** Partner contacts that could be given access: linked to a partner and with an email. */
+/** Partner contacts that could be given access: linked to a partner, with an email, not marked No longer here. */
 export async function listGrantableContacts(orgId) {
   const { data, error } = await supabase
     .from("partner_contacts")
@@ -27,6 +27,7 @@ export async function listGrantableContacts(orgId) {
     .eq("organization_id", orgId)
     .not("partner_id", "is", null)
     .not("contact_email", "is", null)
+    .is("inactive_at", null)
     .order("contact_name", { ascending: true });
   if (error) throw error;
   return (data ?? []).filter((c) => (c.contact_email || "").trim());

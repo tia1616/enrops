@@ -61,7 +61,8 @@ export default function PartnerListSection({ org, refreshKey, onChanged }) {
       const { data: contactRows } = await supabase
         .from('partner_contacts')
         .select('partner_id')
-        .in('partner_id', ids);
+        .in('partner_id', ids)
+        .is('inactive_at', null);
       for (const c of contactRows ?? []) {
         counts.set(c.partner_id, (counts.get(c.partner_id) ?? 0) + 1);
       }
@@ -372,13 +373,31 @@ export function ContactsList({ partnerId, organizationId, onChanged }) {
     setErr('');
     const { data, error } = await supabase
       .from('partner_contacts')
-      .select('id, organization_id, contact_name, contact_email, contact_phone, contact_role, role_description, is_org_inbox, locations_scope, marketing_notes, last_verified')
+      .select('id, organization_id, contact_name, contact_email, contact_phone, contact_role, role_description, is_org_inbox, locations_scope, marketing_notes, last_verified, inactive_at')
       .eq('partner_id', partnerId)
       .order('contact_role', { ascending: true });
     if (error) { setErr(error.message); return; }
     setContacts(data ?? []);
   }
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [partnerId]);
+
+  // "No longer here" keeps the person on file (and their history) but takes
+  // them off every automatic email. The database removes their portal login
+  // when this is set, and coming back does not restore it.
+  async function setGone(c, gone) {
+    setErr('');
+    const { error } = await supabase
+      .from('partner_contacts')
+      .update({ inactive_at: gone ? new Date().toISOString() : null })
+      .eq('id', c.id);
+    if (error) { setErr(error.message); return; }
+    setEditingId(null);
+    await load();
+    if (onChanged) await onChanged();
+  }
+
+  const current = (contacts ?? []).filter((c) => !c.inactive_at);
+  const gone = (contacts ?? []).filter((c) => c.inactive_at);
 
   return (
     <div>
@@ -402,12 +421,12 @@ export function ContactsList({ partnerId, organizationId, onChanged }) {
       )}
 
       {contacts === null && <div style={{ color: MUTED, fontSize: 12 }}>Loading…</div>}
-      {contacts !== null && contacts.length === 0 && !adding && (
-        <div style={{ color: MUTED, fontSize: 12, fontStyle: 'italic' }}>No contacts on file for this partner.</div>
+      {contacts !== null && current.length === 0 && !adding && (
+        <div style={{ color: MUTED, fontSize: 12, fontStyle: 'italic' }}>No current contacts on file for this partner.</div>
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        {(contacts ?? []).map((c) => (
+        {current.map((c) => (
           editingId === c.id ? (
             <ContactEditForm
               key={c.id}
@@ -422,12 +441,40 @@ export function ContactsList({ partnerId, organizationId, onChanged }) {
                 await load();
                 if (onChanged) await onChanged();
               }}
+              onMarkGone={async () => {
+                const who = c.contact_name || c.contact_email;
+                if (!confirm(`Mark ${who} as no longer here?\n\nThey stop getting rosters and partner emails, and their portal login (if they have one) is turned off. They stay on file with their history.`)) return;
+                await setGone(c, true);
+              }}
             />
           ) : (
             <ContactDisplayRow key={c.id} contact={c} onEdit={() => setEditingId(c.id)} />
           )
         ))}
       </div>
+
+      {gone.length > 0 && (
+        <div style={{ marginTop: 10 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: MUTED, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 4 }}>No longer here ({gone.length})</div>
+          <div style={{ fontSize: 11, color: MUTED, marginBottom: 6 }}>
+            They get no rosters or partner emails and can&apos;t sign in. Marking someone back doesn&apos;t give them their login again; add it again on the partner&apos;s page, under &ldquo;Who can log in&rdquo;.
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {gone.map((c) => (
+              <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', background: CREAM, border: `1px solid ${RULE}`, borderRadius: 6, fontSize: 12, color: MUTED }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 600 }}>{c.contact_name || <em style={{ fontWeight: 400 }}>(no name)</em>}</div>
+                  <div style={{ fontSize: 11, marginTop: 1 }}>
+                    {c.contact_email}
+                    {` · since ${new Date(c.inactive_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`}
+                  </div>
+                </div>
+                <button type="button" onClick={() => setGone(c, false)} style={btnGhostStyle()}>They&apos;re back</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -456,7 +503,7 @@ function ContactDisplayRow({ contact, onEdit }) {
   );
 }
 
-function ContactEditForm({ contact, onCancel, onSaved, onDelete }) {
+function ContactEditForm({ contact, onCancel, onSaved, onDelete, onMarkGone }) {
   const isNew = !contact.id;
   const [form, setForm] = useState({
     contact_name: contact.contact_name ?? '',
@@ -536,7 +583,10 @@ function ContactEditForm({ contact, onCancel, onSaved, onDelete }) {
         </label>
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
-        <div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          {!isNew && onMarkGone && (
+            <button type="button" onClick={onMarkGone} disabled={busy} style={btnGhostStyle(MUTED)}>No longer here</button>
+          )}
           {!isNew && onDelete && (
             <button type="button" onClick={onDelete} disabled={busy} style={btnGhostStyle(RED)}>Remove contact</button>
           )}

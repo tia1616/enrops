@@ -19,7 +19,8 @@ export default function EmailsTheyGet({ orgId, partnerId }) {
       try {
         const [contacts, sites, logins, partner, roster] = await Promise.all([
           supabase.from("partner_contacts").select("contact_name, contact_email")
-            .eq("organization_id", orgId).eq("partner_id", partnerId).then((r) => { if (r.error) throw r.error; return r.data ?? []; }),
+            .eq("organization_id", orgId).eq("partner_id", partnerId).is("inactive_at", null)
+            .then((r) => { if (r.error) throw r.error; return r.data ?? []; }),
           supabase.from("program_locations").select("contact_email")
             .eq("organization_id", orgId).eq("partner_id", partnerId).then((r) => { if (r.error) throw r.error; return r.data ?? []; }),
           listPortalAccess(orgId).then((all) => all.filter((g) => g.partner_id === partnerId)),

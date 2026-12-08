@@ -3133,11 +3133,16 @@ async function runPartnerRosterAutomation(
   async function resolveRosterRecipients(prog: any): Promise<string[] | null> {
     const partnerId = prog.program_locations?.partner_id;
     if (!partnerId) return null;
-    const { data: contacts } = await supabase
+    // A contact marked "No longer here" (inactive_at set) never gets a roster.
+    // A failed read throws (the per-automation catch records it) rather than
+    // reading as "no contacts" and sending to the site address alone.
+    const { data: contacts, error: contactsErr } = await supabase
       .from("partner_contacts")
       .select("id")
       .eq("partner_id", partnerId)
-      .eq("organization_id", a.organization_id);
+      .eq("organization_id", a.organization_id)
+      .is("inactive_at", null);
+    if (contactsErr) throw new Error(`roster recipients read failed: ${contactsErr.message}`);
     const contactIds = (contacts ?? []).map((c: any) => c.id);
     if (contactIds.length === 0 && !prog.program_locations?.contact_email) return null;
     return contactIds;

@@ -33,12 +33,13 @@ export async function listPartnerMessages(partnerId) {
   return data ?? [];
 }
 
-/** The partner's contacts a provider can write to: those with an email. */
+/** The partner's contacts a provider can write to: those with an email, not marked No longer here. */
 export async function listMessageContacts(partnerId) {
   const { data, error } = await supabase
     .from("partner_contacts")
     .select("id, contact_name, contact_email, contact_role")
     .eq("partner_id", partnerId)
+    .is("inactive_at", null)
     .order("contact_name", { ascending: true });
   if (error) throw error;
   return (data ?? []).filter((c) => (c.contact_email || "").trim());

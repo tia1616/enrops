@@ -32,7 +32,7 @@ export default function PartnersTab({ org }) {
     (async () => {
       const [{ count: partnerCount }, { count: contactCount }, { data: typeRows }] = await Promise.all([
         supabase.from('partners').select('id', { count: 'exact', head: true }).eq('organization_id', org.id).eq('inactive', false),
-        supabase.from('partner_contacts').select('id', { count: 'exact', head: true }).eq('organization_id', org.id),
+        supabase.from('partner_contacts').select('id', { count: 'exact', head: true }).eq('organization_id', org.id).is('inactive_at', null),
         supabase.from('partners').select('partner_type').eq('organization_id', org.id).eq('inactive', false),
       ]);
       if (cancelled) return;
