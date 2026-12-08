@@ -1036,22 +1036,26 @@ serve(async (req) => {
         // wait until the daily run. Idempotency UNIQUE constraint prevents
         // double-sends when the daily cron later includes this registration.
         // Non-blocking — failures are logged but don't break the webhook.
+        //
+        // Sent with the SERVICE-ROLE key: lifecycle-automations-cron refuses
+        // any caller that is not the scheduler, another edge function (this
+        // key) or a signed-in editor (2026-12-08). It used to be called with
+        // the anon key, which is exactly what a stranger holds.
         try {
-          const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY');
-          if (SUPABASE_ANON_KEY) {
-            await Promise.allSettled(
-              regs.map((r: { id: string }) =>
-                fetch(`${SUPABASE_URL}/functions/v1/lifecycle-automations-cron`, {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-                  },
-                  body: JSON.stringify({ registration_id: r.id }),
-                })
-              )
-            );
-          }
+          await Promise.allSettled(
+            regs.map((r: { id: string }) =>
+              fetch(`${SUPABASE_URL}/functions/v1/lifecycle-automations-cron`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
+                },
+                body: JSON.stringify({ registration_id: r.id }),
+              }).then((res) => {
+                if (!res.ok) console.error(`[stripe-webhook] lifecycle event-mode POST for ${r.id} returned ${res.status}`);
+              })
+            )
+          );
         } catch (eventErr) {
           console.error('[stripe-webhook] lifecycle event-mode POST failed:', eventErr);
         }

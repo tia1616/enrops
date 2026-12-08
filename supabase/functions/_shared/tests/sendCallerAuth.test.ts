@@ -61,6 +61,15 @@ Deno.test("marketing-touchpoint-send no longer trusts mode='send' or an unsigned
   assert(sendRefused > svc, "mode='send' must be refused for anyone who is not the service key");
 });
 
+Deno.test("stripe-webhook calls lifecycle event mode with the service key, never the anon key", () => {
+  const WEBHOOK = Deno.readTextFileSync("supabase/functions/stripe-webhook/index.ts");
+  const at = WEBHOOK.indexOf("functions/v1/lifecycle-automations-cron");
+  assert(at > 0, "event-mode call moved; update this test");
+  const call = WEBHOOK.slice(at, at + 400);
+  assert(call.includes("Bearer ${SERVICE_ROLE_KEY}"), "event-mode call must send the service key");
+  assert(!WEBHOOK.includes("SUPABASE_ANON_KEY"), "anon key is back in stripe-webhook");
+});
+
 Deno.test("marketing-touchpoint-send only delivers an approved, sending, claimed touchpoint", () => {
   assert(CAMPAIGN.includes('!campaign.approved_at || campaign.status !== "sending"'));
   assert(CAMPAIGN.includes('touchpoint.status !== "sending"'));
