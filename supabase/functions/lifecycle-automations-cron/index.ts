@@ -87,6 +87,7 @@ import { photoDaysToNotify, classPhotoRecipients, PHOTO_LOOKBACK_DAYS, type Enro
 import { finalPhotoFire, teachersOnDay, type LeadAssignment, type SettledSub } from "./finalPhotoReminder.ts";
 import { commsLevelFor } from "../_shared/entitlements.ts";
 import { hmacBase64Url } from "../_shared/hmac.ts";
+import { assertRole, getCaller, hasCronSecret, isPlatformAdmin, isServiceRoleCaller } from "../_shared/assertRole.ts";
 import {
   installmentReminderRecipients, installmentLabel, REMINDER_DAYS_AHEAD, type ReminderRow,
 } from "./installmentReminderAudience.ts";
@@ -128,7 +129,7 @@ const REVIEW_RATE_ENDPOINT = `${SUPABASE_URL}/functions/v1/review-rate`;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret",
 };
 
 // A send that fails is recorded (status='failed') and re-attempted on the next
@@ -443,6 +444,40 @@ serve(async (req) => {
   }
 
   const supabase = createClient(SUPABASE_URL, SERVICE_KEY);
+
+  // ── Who may call ─────────────────────────────────────────────────────────
+  // verify_jwt is false here, so Supabase's gateway lets ANY caller with the
+  // public anon key through. Before 2026-12-08 nothing else checked, so a
+  // stranger could fire the daily run, a welcome for any registration id, or a
+  // test send. Now every request must prove who it is:
+  //   - pg_cron (daily, sweep): X-Cron-Secret = CRON_SECRET (vault enrops_cron_secret)
+  //   - another edge function (event mode from delivery-issue-action): the
+  //     service-role key as its bearer
+  //   - the automation editor (preview, test_send): a signed-in user who can
+  //     edit that provider's automations - the same rule as the automations
+  //     table's own write policy (can_edit_org OR platform admin)
+  const machineCaller = isServiceRoleCaller(req) || hasCronSecret(req);
+  if (!machineCaller) {
+    const editorParams = testSendParams ?? previewParams;
+    if (!editorParams) {
+      return new Response(JSON.stringify({ error: "unauthorized" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    if (typeof editorParams.organization_id !== "string" || !editorParams.organization_id) {
+      return new Response(JSON.stringify({ ok: false, error: "organization_id required" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    const who = await getCaller(req, supabase);
+    if ("error" in who) return who.error;
+    if (!(await isPlatformAdmin(supabase, who.caller.authUserId))) {
+      const role = await assertRole(supabase, who.caller.authUserId, editorParams.organization_id, "edit");
+      if ("error" in role) return role.error;
+    }
+  }
 
   // Test send shortcut — different shape (single recipient, no audit log,
   // no idempotency tracking) so handled before the cron-mode automation loop.
