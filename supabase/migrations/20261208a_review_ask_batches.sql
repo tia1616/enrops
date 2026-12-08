@@ -55,7 +55,11 @@ grant all on public.review_ask_batches to service_role;
 
 alter table public.review_asks
   alter column registration_id drop not null,
-  add column if not exists batch_id uuid references public.review_ask_batches(id) on delete cascade,
+  -- No single-column FK here: review_asks_batch_same_automation (below) is the
+  -- ONLY link to review_ask_batches. A second one makes PostgREST refuse the
+  -- cron's review_ask_batches embed ("more than one relationship"), which fails
+  -- the whole review automation, registration asks included.
+  add column if not exists batch_id uuid,
   add column if not exists recipient_id uuid references public.marketing_recipients(id) on delete set null,
   add column if not exists parent_first_name text,
   add column if not exists child_first_names text[] not null default '{}';
