@@ -131,6 +131,22 @@ They also have **Help**, with short guides written for partners, and **Ask Ennie
 - Give a site's day-to-day contact only that site, so they see only that site's classes and instructors.
 - The **Partner portal** page shows how many partners have someone signed in, and who has a login but no invite yet. On a partner's page, **People & emails** shows their last activity.
 
+## When someone leaves a school partner {#partner-contact-left}
+
+**Goal:** a person who has left stops getting your emails and can't sign in, and you keep their name on file.
+
+**Steps**
+1. **Programs → Locations**, then **Open** the school.
+2. Under **Contacts**, tap **Edit** next to the person.
+3. Tap **No longer here**, then confirm. Save any other changes first.
+
+They stop getting rosters and partner emails, and their portal login is turned off. They move to a **No longer here** list under your contacts.
+
+**If they come back:** tap **They're back**. This doesn't turn their login back on. To do that, see **Give your school partner a login**.
+
+**If it goes wrong**
+- They still get the automatic roster? Their email may also be the site's **Venue contact email**. Under **Venue & logistics**, change it to the new person's.
+
 ## Keep your safety record current {#partner-safety-record}
 
 **Steps**
