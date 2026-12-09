@@ -18,7 +18,7 @@ export default function EmailsTheyGet({ orgId, partnerId }) {
     (async () => {
       try {
         const [contacts, sites, logins, partner, roster] = await Promise.all([
-          supabase.from("partner_contacts").select("contact_name, contact_email")
+          supabase.from("partner_contacts").select("contact_name, contact_email, receives_rosters")
             .eq("organization_id", orgId).eq("partner_id", partnerId).is("inactive_at", null)
             .then((r) => { if (r.error) throw r.error; return r.data ?? []; }),
           supabase.from("program_locations").select("contact_email")

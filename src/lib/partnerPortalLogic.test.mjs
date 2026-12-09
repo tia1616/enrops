@@ -300,7 +300,7 @@ import { decisionRecordedLine, decisionProblem, localDateOf, DECISIONS } from '.
 {
   const { emailsTheyGet } = await import('./partnerPortalLogic.js');
   const rows = emailsTheyGet({
-    contacts: [{ contact_name: 'Kacy Cullen', contact_email: 'k@x' }, { contact_name: 'No Email' }, { contact_name: 'Stephani Hern', contact_email: 's@x' }],
+    contacts: [{ contact_name: 'Kacy Cullen', contact_email: 'k@x' }, { contact_name: 'No Email' }, { contact_name: 'Stephani Hern', contact_email: 's@x', receives_rosters: true }, { contact_name: 'Pat PTO', contact_email: 'p@x', receives_rosters: false }],
     siteEmails: ['library@x'],
     logins: [
       { role: 'host_admin', site_ids: null, last_signed_in_at: '2026-11-20', contact: { contact_name: 'Kacy Cullen' } },
@@ -310,11 +310,13 @@ import { decisionRecordedLine, decisionProblem, localDateOf, DECISIONS } from '.
     rosterOn: true, sharesPaid: true,
   });
   const by = Object.fromEntries(rows.map((r) => [r.key, r]));
-  eq('rosters go to every contact with an email and the site email', by.roster.to, ['Kacy Cullen', 'Stephani Hern', 'library@x']);
+  eq('rosters go to ticked contacts with an email and the site email, never an unticked one', by.roster.to, ['Kacy Cullen', 'Stephani Hern', 'library@x']);
   eq('summary only to signed-in people', by.wrapup.to, ['Kacy Cullen', 'Site Person']);
   eq('summary mentions money when shared', by.wrapup.when.includes('what families paid'), true);
   eq('digest to every signed-in Admin, whatever their sites', by.digest.to, ['Kacy Cullen', 'Site Person']);
   eq('sign-in links: everyone with a login', by.signin.to, ['Kacy Cullen', 'Site Person', 'Not Yet']);
+  const none = emailsTheyGet({ rosterOn: true, contacts: [{ contact_name: 'Pat PTO', contact_email: 'p@x', receives_rosters: false }] });
+  eq('nobody ticked: the roster row says no one', [none[0].to, none[0].note.startsWith('No one.')], [[], true]);
   const off = emailsTheyGet({ rosterOn: false });
   eq('roster off says so', off[0].note, 'Off for your business (Automations).');
   eq('nobody signed in says so', off[1].note.startsWith('No one yet'), true);

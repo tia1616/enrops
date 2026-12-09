@@ -3168,7 +3168,10 @@ async function runPartnerRosterAutomation(
   async function resolveRosterRecipients(prog: any): Promise<string[] | null> {
     const partnerId = prog.program_locations?.partner_id;
     if (!partnerId) return null;
-    // A contact marked "No longer here" (inactive_at set) never gets a roster.
+    // Only contacts ticked "Gets class rosters", and never one marked "No longer
+    // here" (inactive_at set). If nobody is ticked, only the site's own contact
+    // gets it; with no site contact either, nobody does (the contacts screen
+    // says so).
     // A failed read throws rather than reading as "no contacts" and sending to
     // the site address alone. BOTH callers catch it per class and count that
     // class as failed, so one bad read never costs every other class its roster.
@@ -3177,6 +3180,7 @@ async function runPartnerRosterAutomation(
       .select("id")
       .eq("partner_id", partnerId)
       .eq("organization_id", a.organization_id)
+      .eq("receives_rosters", true)
       .is("inactive_at", null);
     if (contactsErr) throw new Error(`roster recipients read failed: ${contactsErr.message}`);
     const contactIds = (contacts ?? []).map((c: any) => c.id);

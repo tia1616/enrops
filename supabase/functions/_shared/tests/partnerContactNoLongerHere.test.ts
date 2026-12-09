@@ -31,6 +31,11 @@ for (const fn of ["lifecycle-automations-cron", "email-program-roster", "email-c
   });
 }
 
+Deno.test("lifecycle: automatic rosters go only to contacts ticked Gets class rosters", () => {
+  const q = contactQuery(read("../../lifecycle-automations-cron/index.ts"));
+  assert(/\.eq\(\s*["']receives_rosters["']\s*,\s*true\s*\)/.test(q), "the automatic roster must filter receives_rosters");
+});
+
 Deno.test("lifecycle: a failed recipients read costs only that class, never the whole run", () => {
   const text = read("../../lifecycle-automations-cron/index.ts");
   const calls = [...text.matchAll(/await resolveRosterRecipients\(/g)].length;

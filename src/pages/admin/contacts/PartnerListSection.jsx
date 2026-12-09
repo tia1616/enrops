@@ -373,7 +373,7 @@ export function ContactsList({ partnerId, organizationId, onChanged }) {
     setErr('');
     const { data, error } = await supabase
       .from('partner_contacts')
-      .select('id, organization_id, contact_name, contact_email, contact_phone, contact_role, role_description, is_org_inbox, locations_scope, marketing_notes, last_verified, inactive_at')
+      .select('id, organization_id, contact_name, contact_email, contact_phone, contact_role, role_description, is_org_inbox, receives_rosters, locations_scope, marketing_notes, last_verified, inactive_at')
       .eq('partner_id', partnerId)
       .order('contact_role', { ascending: true });
     if (error) { setErr(error.message); return; }
@@ -423,6 +423,9 @@ export function ContactsList({ partnerId, organizationId, onChanged }) {
       {contacts === null && <div style={{ color: MUTED, fontSize: 12 }}>Loading…</div>}
       {contacts !== null && current.length === 0 && !adding && (
         <div style={{ color: MUTED, fontSize: 12, fontStyle: 'italic' }}>No current contacts on file for this partner.</div>
+      )}
+      {current.length > 0 && !current.some((c) => c.contact_email && c.receives_rosters) && (
+        <div style={{ color: AMBER, fontSize: 12, fontWeight: 600, marginBottom: 6 }}>No one here is set to get class rosters. Edit a contact and tick &ldquo;Gets class rosters&rdquo;.</div>
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -491,6 +494,9 @@ function ContactDisplayRow({ contact, onEdit }) {
           {contact.is_org_inbox && (
             <span style={{ fontSize: 10, color: AMBER, marginLeft: 6, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4 }}>shared inbox</span>
           )}
+          {contact.receives_rosters && (
+            <span style={{ fontSize: 10, color: OK, marginLeft: 6, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4 }}>gets rosters</span>
+          )}
         </div>
         <div style={{ fontSize: 11, color: MUTED, marginTop: 1 }}>
           {contact.contact_email}
@@ -512,6 +518,7 @@ function ContactEditForm({ contact, onCancel, onSaved, onDelete, onMarkGone }) {
     contact_role: contact.contact_role ?? 'operational',
     role_description: contact.role_description ?? '',
     is_org_inbox: !!contact.is_org_inbox,
+    receives_rosters: contact.receives_rosters ?? true,
   });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -533,6 +540,7 @@ function ContactEditForm({ contact, onCancel, onSaved, onDelete, onMarkGone }) {
         contact_role: form.contact_role,
         role_description: emptyOrNull(form.role_description),
         is_org_inbox: !!form.is_org_inbox,
+        receives_rosters: !!form.receives_rosters,
       };
       if (isNew) {
         const { error } = await supabase
@@ -576,6 +584,10 @@ function ContactEditForm({ contact, onCancel, onSaved, onDelete, onMarkGone }) {
         <label style={{ gridColumn: '1 / -1' }}>
           <Lbl>Role description (optional)</Lbl>
           <input type="text" value={form.role_description} onChange={(e) => setForm((f) => ({ ...f, role_description: e.target.value }))} placeholder="e.g. Handles after-school signups + day-of issues" style={inputStyle} disabled={busy} />
+        </label>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: INK, gridColumn: '1 / -1' }}>
+          <input type="checkbox" checked={form.receives_rosters} onChange={(e) => setForm((f) => ({ ...f, receives_rosters: e.target.checked }))} disabled={busy} />
+          Gets class rosters
         </label>
         <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: INK, gridColumn: '1 / -1' }}>
           <input type="checkbox" checked={form.is_org_inbox} onChange={(e) => setForm((f) => ({ ...f, is_org_inbox: e.target.checked }))} disabled={busy} />
