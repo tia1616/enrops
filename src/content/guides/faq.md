@@ -153,6 +153,9 @@ Every published class has either finished, or started while **Settings → Late 
 ### Can my school or park see our classes and insurance themselves? {#faq-partner-login}
 Yes. Give them a login from **Partner portal → open the partner → People & emails**. See **Give your school partner a login**.
 
+### Someone left my school partner. How do I stop their emails? {#faq-partner-left}
+**Programs → Locations → Open** the school, tap **Edit** next to the person, then **No longer here**. See **When someone leaves a school partner**.
+
 ### How do I send a message to my school partner? {#faq-partner-message}
 **Partner portal**, open the partner, then tap **Message** and their name at the top. It goes as an email, and their reply comes straight to you. See **Message a school partner**.
 
