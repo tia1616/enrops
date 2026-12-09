@@ -33,6 +33,7 @@ import { ageOutOfRange } from '../_shared/ageFit.ts';
 import { renderWaiverText } from '../_shared/waiverText.ts';
 import { isCampProgram } from '../_shared/campProgram.ts';
 import { sanitizeAttribution } from '../_shared/emailAttribution.ts';
+import { clientIp, userAgent } from '../_shared/instructor.ts';
 import { todayInTimezone } from '../_shared/refundFeeProration.ts';
 
 // The winter and spring terms that complete a fall term's school year:
@@ -1728,6 +1729,8 @@ serve(async (req) => {
         // child - `childRegIds`, collected in the insert loop above.
 
         const sigsToInsert: any[] = [];
+        const signedFromIp = clientIp(req)?.slice(0, 100) || null;
+        const signedFromBrowser = userAgent(req)?.slice(0, 500) || null;
         let photoReleaseTrue = false;
         let programFitTrue = false;
         let programFitText = '';
@@ -1773,6 +1776,10 @@ serve(async (req) => {
               // later renames the business or edits the template.
               waiver_text_snapshot: renderWaiverText(w.content, org.name),
               waiver_version: w.version || 1,
+              // Where it was signed from: evidence if the charge is disputed.
+              // Null when a header is missing; never a reason to refuse.
+              ip_address: signedFromIp,
+              user_agent: signedFromBrowser,
             });
           }
         }
