@@ -150,6 +150,9 @@ Every published class has either finished, or started while **Settings → Late 
 ### How do I send the roster to the school? {#faq-roster-partner}
 **View / print → Email roster to partner**. See **Send the roster to your school partner**.
 
+### Can I choose who at the school gets the roster? {#faq-who-gets-rosters}
+Yes. **Programs → Locations → Open** the school, tap **Edit** next to the person, and tick or untick **Gets class rosters**. See **Choose who gets class rosters**.
+
 ### Can my school or park see our classes and insurance themselves? {#faq-partner-login}
 Yes. Give them a login from **Partner portal → open the partner → People & emails**. See **Give your school partner a login**.
 

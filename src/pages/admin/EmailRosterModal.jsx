@@ -5,8 +5,8 @@
 //   1. If the camp's location has no partner_id linked, prompt to pick a
 //      partner from the org's partners list. Saving writes partner_id
 //      back to program_locations.
-//   2. Show the partner's operational + marketing contacts (operational
-//      pre-checked, marketing collapsed). Optional CC field + note. Send.
+//   2. Show the partner's contacts (the ones ticked "Gets class rosters"
+//      pre-checked, the rest collapsed). Optional CC field + note. Send.
 
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabase";
@@ -140,7 +140,7 @@ export default function EmailRosterModal({ camp, target: targetProp, orgId, onCl
 
     const { data: pcs, error: pcErr } = await supabase
       .from("partner_contacts")
-      .select("id, contact_name, contact_email, contact_role, role_description")
+      .select("id, contact_name, contact_email, contact_role, role_description, receives_rosters")
       .eq("partner_id", partnerId)
       .is("inactive_at", null)
       .order("contact_role", { ascending: true });
@@ -148,8 +148,9 @@ export default function EmailRosterModal({ camp, target: targetProp, orgId, onCl
     const list = (pcs ?? []).filter((c) => !!c.contact_email);
     setContacts(list);
 
-    // Default selection: every operational contact with an email.
-    const pre = new Set(list.filter((c) => c.contact_role === "operational").map((c) => c.id));
+    // Default selection: the people ticked "Gets class rosters" on their
+    // contact, the same people the automatic roster goes to.
+    const pre = new Set(list.filter((c) => c.receives_rosters).map((c) => c.id));
     setSelected(pre);
     setPhase("compose");
 
@@ -202,8 +203,8 @@ export default function EmailRosterModal({ camp, target: targetProp, orgId, onCl
     }
   }
 
-  const operational = useMemo(() => contacts.filter((c) => c.contact_role === "operational"), [contacts]);
-  const otherContacts = useMemo(() => contacts.filter((c) => c.contact_role !== "operational"), [contacts]);
+  const rosterContacts = useMemo(() => contacts.filter((c) => c.receives_rosters), [contacts]);
+  const otherContacts = useMemo(() => contacts.filter((c) => !c.receives_rosters), [contacts]);
 
   function toggle(id) {
     setSelected((cur) => {
@@ -342,7 +343,7 @@ export default function EmailRosterModal({ camp, target: targetProp, orgId, onCl
             enrolledNoun={enrolledNoun}
             partner={partner}
             location={location}
-            operational={operational}
+            rosterContacts={rosterContacts}
             otherContacts={otherContacts}
             selected={selected}
             toggle={toggle}
@@ -488,7 +489,7 @@ function PickPartnerStep({ location, orgId, onLinked, onCancel }) {
   );
 }
 
-function ComposeStep({ enrolledNoun = "student", partner, location, operational, otherContacts, selected, toggle, includeLocationContact, setIncludeLocationContact, ccText, setCcText, body, setBody, emailFacts, previewLoading, selectedCount, onSend, onClose, onChangePartner }) {
+function ComposeStep({ enrolledNoun = "student", partner, location, rosterContacts, otherContacts, selected, toggle, includeLocationContact, setIncludeLocationContact, ccText, setCcText, body, setBody, emailFacts, previewLoading, selectedCount, onSend, onClose, onChangePartner }) {
   const [showOthers, setShowOthers] = useState(false);
   return (
     <div>
@@ -505,15 +506,17 @@ function ComposeStep({ enrolledNoun = "student", partner, location, operational,
       </div>
 
       <div style={{ fontSize: 11, fontWeight: 700, color: MUTED, textTransform: "uppercase", letterSpacing: 0.6, marginBottom: 6 }}>
-        Logistics contacts
+        Gets class rosters
       </div>
-      {operational.length === 0 ? (
+      {rosterContacts.length === 0 ? (
         <div style={{ color: MUTED, fontSize: 13, fontStyle: "italic", padding: "8px 0" }}>
-          No operational contacts on file for this partner. Use the CC field below, or add operational contacts in Contacts.
+          {otherContacts.length > 0
+            ? <>None of this partner&apos;s contacts are ticked to get rosters. Pick from the other contacts below.</>
+            : <>No contacts on file for this partner. Type an email below, or add a contact under Locations.</>}
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 10 }}>
-          {operational.map((c) => (
+          {rosterContacts.map((c) => (
             <ContactRow key={c.id} contact={c} checked={selected.has(c.id)} onToggle={() => toggle(c.id)} />
           ))}
         </div>

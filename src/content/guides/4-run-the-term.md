@@ -96,11 +96,25 @@ Two weeks out, make sure families know what's coming and your school knows who's
 1. **Programs → Class rosters → View / print →** on the class.
 2. Tap **Email roster to partner**.
 3. If the site isn't linked to a school partner yet, you're asked to pick one. If none are listed, go to **Programs → Locations**, open the site, and tap **Add as a school partner**.
-4. Tick the contacts who should get it, or type other emails separated by commas. To add the school's contacts: **Programs → Locations**, **Open** the school, then **Contacts → + Add contact**.
+4. Everyone set to get class rosters is already ticked. Change the ticks for this one send, or type other emails separated by commas. To add the school's contacts: **Programs → Locations**, **Open** the school, then **Contacts → + Add contact**.
 5. Tap **Send roster**. The roster is attached as a PDF, and the subject is filled in from the class details.
 
 **Ennie's advice**
 - Send it before class one, and again if anyone joins late.
+
+## Choose who gets class rosters {#who-gets-rosters}
+
+**Goal:** rosters reach the front office, and the PTO volunteer who only shares flyers isn't sent them.
+
+**Steps**
+1. **Programs → Locations**, then **Open** the school.
+2. Under **Contacts**, tap **Edit** next to the person.
+3. Tick or untick **Gets class rosters**, then **Save**.
+
+Contacts marked **gets rosters** get the automatic roster emails, and are already ticked when you email a roster yourself. New contacts start ticked. Unticking someone doesn't change their other emails or their portal login.
+
+**If it goes wrong**
+- Someone you unticked still gets the automatic roster? Their email may also be the site's **Venue contact email** (under **Venue & logistics**), or on a second contact at the same school.
 
 ## Give your school partner a login {#partner-portal}
 

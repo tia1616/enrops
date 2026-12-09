@@ -522,7 +522,7 @@ export function adoptionText(a) {
 /**
  * Every automatic email a partner's people get, and who exactly gets it
  * (Jessica 2026-11-25: "emails they get"). Pure; the page passes what it read.
- *   contacts      [{ contact_name, contact_email }] - every contact of the partner
+ *   contacts      [{ contact_name, contact_email, receives_rosters }] - every contact of the partner
  *   siteEmails    [string]                          - the partner's sites' day-of contact emails
  *   logins        partner_portal_access rows with contact { contact_name, contact_email }
  *   rosterOn      boolean | null (null = couldn't read the Automations setting)
@@ -534,7 +534,11 @@ export function adoptionText(a) {
 export function emailsTheyGet({ contacts = [], siteEmails = [], logins = [], rosterOn = null, sharesPaid = false } = {}) {
   const name = (c) => (c?.contact_name || c?.contact_email || "").trim();
   const uniq = (xs) => [...new Set(xs.filter(Boolean))];
-  const withEmail = contacts.filter((c) => (c.contact_email || "").trim());
+  // Contacts ticked "Gets class rosters", plus the sites' own contact emails.
+  const rosterTo = uniq([
+    ...contacts.filter((c) => (c.contact_email || "").trim() && c.receives_rosters !== false).map(name),
+    ...siteEmails,
+  ]);
   const signedIn = logins.filter((g) => g.last_signed_in_at);
   const signedInNames = uniq(signedIn.map((g) => name(g.contact)));
   // partner_digest_due: every signed-in host_admin, whatever sites they see (checked on prod 2026-11-25).
@@ -545,8 +549,8 @@ export function emailsTheyGet({ contacts = [], siteEmails = [], logins = [], ros
       key: "roster",
       title: "Class rosters",
       when: "7 days before a class starts, on its first day, and when its roster changes. Only classes families sign up for through enrops. A site's day-of contact gets only that site's rosters.",
-      to: uniq([...withEmail.map(name), ...siteEmails]),
-      note: rosterOn === false ? "Off for your business (Automations)." : rosterOn === null ? "Couldn't read whether this is on." : "",
+      to: rosterTo,
+      note: rosterOn === false ? "Off for your business (Automations)." : rosterOn === null ? "Couldn't read whether this is on." : rosterTo.length ? "" : "No one. Tick \"Gets class rosters\" on one of their contacts, under Locations.",
     },
     {
       key: "wrapup",
