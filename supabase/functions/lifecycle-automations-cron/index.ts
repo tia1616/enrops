@@ -3168,11 +3168,17 @@ async function runPartnerRosterAutomation(
   async function resolveRosterRecipients(prog: any): Promise<string[] | null> {
     const partnerId = prog.program_locations?.partner_id;
     if (!partnerId) return null;
-    const { data: contacts } = await supabase
+    // A contact marked "No longer here" (inactive_at set) never gets a roster.
+    // A failed read throws rather than reading as "no contacts" and sending to
+    // the site address alone. BOTH callers catch it per class and count that
+    // class as failed, so one bad read never costs every other class its roster.
+    const { data: contacts, error: contactsErr } = await supabase
       .from("partner_contacts")
       .select("id")
       .eq("partner_id", partnerId)
-      .eq("organization_id", a.organization_id);
+      .eq("organization_id", a.organization_id)
+      .is("inactive_at", null);
+    if (contactsErr) throw new Error(`roster recipients read failed: ${contactsErr.message}`);
     const contactIds = (contacts ?? []).map((c: any) => c.id);
     if (contactIds.length === 0 && !prog.program_locations?.contact_email) return null;
     return contactIds;
@@ -3212,7 +3218,14 @@ async function runPartnerRosterAutomation(
       continue;
     }
 
-    const contactIds = await resolveRosterRecipients(prog);
+    let contactIds: string[] | null;
+    try {
+      contactIds = await resolveRosterRecipients(prog);
+    } catch (e) {
+      console.error(`[partner_roster] program ${prog.id}:`, (e as Error).message);
+      failed++;
+      continue;
+    }
     if (contactIds === null) { skippedCount++; continue; }
 
     if (await sendRoster(prog, contactIds)) sent++; else failed++;
@@ -3390,7 +3403,14 @@ async function runRosterChangeResends(
       continue;
     }
 
-    const contactIds = await resolveRosterRecipients(prog);
+    let contactIds: string[] | null;
+    try {
+      contactIds = await resolveRosterRecipients(prog);
+    } catch (e) {
+      console.error(`[partner_roster] resend for program ${prog.id}:`, (e as Error).message);
+      out.failed++;
+      continue;
+    }
     if (contactIds === null) { out.skipped++; continue; }
 
     // Only now, for a class that genuinely changed, is it worth resolving dates.

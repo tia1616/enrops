@@ -124,11 +124,15 @@ serve(async (req: Request) => {
     const seen = new Set<string>();
 
     if (recipientContactIds.length > 0) {
-      const { data: contacts } = await supabase
+      // Never a contact marked "No longer here", even if a stale screen picked
+      // them. A failed read stops the send rather than quietly mailing fewer people.
+      const { data: contacts, error: contactsErr } = await supabase
         .from('partner_contacts')
         .select('id, contact_name, contact_email, contact_role, partner_id, organization_id')
         .in('id', recipientContactIds)
-        .eq('organization_id', camp.organization_id);
+        .eq('organization_id', camp.organization_id)
+        .is('inactive_at', null);
+      if (contactsErr) throw new Error(`roster recipients read failed: ${contactsErr.message}`);
       for (const c of contacts ?? []) {
         const email = (c.contact_email ?? '').trim().toLowerCase();
         if (!email || seen.has(email)) continue;

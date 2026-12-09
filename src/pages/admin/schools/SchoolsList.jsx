@@ -136,7 +136,7 @@ export default function SchoolsList() {
     // length cap (~500 UUIDs) for a large tenant (scale guardrail #9).
     const cMap = new Map();
     const { data: contactRows } = await supabase
-      .from("partner_contacts").select("partner_id").eq("organization_id", org.id);
+      .from("partner_contacts").select("partner_id").eq("organization_id", org.id).is("inactive_at", null);
     for (const c of contactRows ?? []) {
       if (c.partner_id) cMap.set(c.partner_id, (cMap.get(c.partner_id) ?? 0) + 1);
     }

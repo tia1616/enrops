@@ -142,6 +142,7 @@ export default function EmailRosterModal({ camp, target: targetProp, orgId, onCl
       .from("partner_contacts")
       .select("id, contact_name, contact_email, contact_role, role_description")
       .eq("partner_id", partnerId)
+      .is("inactive_at", null)
       .order("contact_role", { ascending: true });
     if (pcErr) throw pcErr;
     const list = (pcs ?? []).filter((c) => !!c.contact_email);

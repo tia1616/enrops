@@ -190,7 +190,7 @@ export function PartnerContacts({ org }) {
       const [{ data: contacts, error: cErr }, { data: partners, error: pErr }] = await Promise.all([
         supabase
           .from("partner_contacts")
-          .select("id, contact_name, contact_email, contact_phone, contact_role, is_org_inbox, partner_id")
+          .select("id, contact_name, contact_email, contact_phone, contact_role, is_org_inbox, partner_id, inactive_at")
           .eq("organization_id", org.id),
         supabase
           .from("partners")
@@ -289,6 +289,7 @@ export function PartnerContacts({ org }) {
                         <span style={{ fontSize: 13, fontWeight: 600, color: INK }}>{c.contact_name || <em style={{ fontWeight: 400, color: MUTED }}>(no name)</em>}</span>
                         {c.contact_role && <span style={{ fontSize: 10.5, color: MUTED, marginLeft: 6, textTransform: "uppercase", letterSpacing: 0.4 }}>{c.contact_role.replace(/_/g, " ")}</span>}
                         {c.is_org_inbox && <span style={{ fontSize: 10, color: AMBER, marginLeft: 6, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.4 }}>shared inbox</span>}
+                        {c.inactive_at && <span style={{ fontSize: 10, color: MUTED, marginLeft: 6, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.4 }}>no longer here</span>}
                         <span style={{ display: "block", fontSize: 12, color: MUTED, marginTop: 1 }}>{c.contact_email || "no email"}{c.contact_phone ? ` · ${c.contact_phone}` : ""}</span>
                       </span>
                       <span style={{ color: BRIGHT, fontWeight: 600, fontSize: 12, whiteSpace: "nowrap" }}>Activity ›</span>
