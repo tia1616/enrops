@@ -512,7 +512,7 @@ function ComposeStep({ enrolledNoun = "student", partner, location, rosterContac
         <div style={{ color: MUTED, fontSize: 13, fontStyle: "italic", padding: "8px 0" }}>
           {otherContacts.length > 0
             ? <>None of this partner&apos;s contacts are ticked to get rosters. Pick from the other contacts below.</>
-            : <>No contacts on file for this partner. Type an email below, or add a contact in Programs → Locations.</>}
+            : <>No contacts on file for this partner. Type an email below, or add a contact under Locations.</>}
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 10 }}>

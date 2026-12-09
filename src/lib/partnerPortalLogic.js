@@ -550,7 +550,7 @@ export function emailsTheyGet({ contacts = [], siteEmails = [], logins = [], ros
       title: "Class rosters",
       when: "7 days before a class starts, on its first day, and when its roster changes. Only classes families sign up for through enrops. A site's day-of contact gets only that site's rosters.",
       to: rosterTo,
-      note: rosterOn === false ? "Off for your business (Automations)." : rosterOn === null ? "Couldn't read whether this is on." : rosterTo.length ? "" : "No one. Tick \"Gets class rosters\" on one of their contacts (Programs → Locations).",
+      note: rosterOn === false ? "Off for your business (Automations)." : rosterOn === null ? "Couldn't read whether this is on." : rosterTo.length ? "" : "No one. Tick \"Gets class rosters\" on one of their contacts, under Locations.",
     },
     {
       key: "wrapup",
