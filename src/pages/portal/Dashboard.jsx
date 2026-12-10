@@ -6,7 +6,8 @@ import { supportEmailOf, supportMailto } from '../../lib/supportContact.js';
 import PendingParentLogin from './PendingParentLogin.jsx';
 import { formatMoney } from '../../lib/pricing.js';
 import { formatTermLabel } from '../../lib/terms.js';
-import { campTermForDate } from '../../lib/programSchedule.js';
+import { campTermForDate, formatCalendarDate } from '../../lib/programSchedule.js';
+import { localTodayIso, meetingTimes, nextClasses, pickupChildren } from '../../lib/parentHome.js';
 import { getUserRoles } from '../../lib/useUserRoles.js';
 import { renderWaiverText } from '../../lib/waiverText.js';
 import { venueLabel } from '../../lib/roomLabel.js';
@@ -21,7 +22,7 @@ import ClassPhotosTab from './ClassPhotosTab.jsx';
 /*  Constants                                                          */
 /* ------------------------------------------------------------------ */
 const TABS = [
-  { key: 'today', label: 'Today' },
+  { key: 'today', label: 'Home' },
   { key: 'schedule', label: 'Schedule' },
   { key: 'classes', label: 'Classes' },
   { key: 'photos', label: 'Photos' },
@@ -53,6 +54,9 @@ function fmtTime(t) {
   if (t.includes('AM') || t.includes('PM')) return t;
   const [h, m] = t.split(':').map(Number);
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
+}
+function timeSpan(start, end) {
+  return `${fmtTime(start)}${end ? `–${fmtTime(end)}` : ''}`;
 }
 function timeAgo(dateStr) {
   if (!dateStr) return '';
@@ -133,8 +137,8 @@ function getSessionInfo(program, sessions, sessionDates) {
 /* ------------------------------------------------------------------ */
 /*  Icons                                                              */
 /* ------------------------------------------------------------------ */
-function IconToday({ className }) {
-  return <svg className={className} viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486l-.707.707a1 1 0 01-1.414-1.414l.707-.707a1 1 0 011.414 1.414zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z" clipRule="evenodd" /></svg>;
+function IconHome({ className }) {
+  return <svg className={className} viewBox="0 0 20 20" fill="currentColor"><path d="M10.707 2.293a1 1 0 00-1.414 0l-7 7a1 1 0 001.414 1.414L4 10.414V17a1 1 0 001 1h2a1 1 0 001-1v-3a1 1 0 011-1h2a1 1 0 011 1v3a1 1 0 001 1h2a1 1 0 001-1v-6.586l.293.293a1 1 0 001.414-1.414l-7-7z" /></svg>;
 }
 function IconSchedule({ className }) {
   return <svg className={className} viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clipRule="evenodd" /></svg>;
@@ -151,7 +155,7 @@ function IconPhotos({ className }) {
 function ChevronDown({ open, className = '' }) {
   return <svg className={`h-5 w-5 transition-transform duration-200 ${open ? 'rotate-180' : ''} ${className}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>;
 }
-const TAB_ICONS = { today: IconToday, schedule: IconSchedule, classes: IconClasses, photos: IconPhotos, settings: IconSettings };
+const TAB_ICONS = { today: IconHome, schedule: IconSchedule, classes: IconClasses, photos: IconPhotos, settings: IconSettings };
 
 /* ------------------------------------------------------------------ */
 /*  Main component                                                     */
@@ -1139,38 +1143,82 @@ function TodayTab({ todayClasses, enrollments, notifications, org }) {
     return <EmptyState title="No enrollments yet" body="Once you register for a class, you'll see what your child is learning each day." cta="Browse programs" to={`/${org.slug}`} />;
   }
 
+  const kids = pickupChildren(enrollments);
+  const upcoming = nextClasses(enrollments, localTodayIso());
+
   return (
     <div className="space-y-6">
-      {/* Notification feed — top of page */}
-      {notifications.length > 0 && (
-        <>
-          <SectionLabel>From {org.name}</SectionLabel>
-          <div className="space-y-2">
-            {notifications.map((n) => (
-              <div key={n.id} className="flex items-center gap-3 rounded-xl border-l-4 border-l-j2s-purple border border-j2s-purple/10 bg-j2s-purple/[0.03] px-4 py-3">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-j2s-purple/10">
-                  <svg className="h-4 w-4 text-j2s-purple" viewBox="0 0 20 20" fill="currentColor">
-                    <path d="M10 2a6 6 0 00-6 6v3.586l-.707.707A1 1 0 004 14h12a1 1 0 00.707-1.707L16 11.586V8a6 6 0 00-6-6zM10 18a3 3 0 01-3-3h6a3 3 0 01-3 3z" />
-                  </svg>
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-j2s-ink">{n.name}</p>
-                  <p className="text-xs text-j2s-ink/40">{timeAgo(n.sentAt)}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </>
+      {/* THE ONE ROUTE A FAMILY HAS to change how their child leaves. It was a
+          small link on the Classes tab, and parents could not find it. What is
+          on file is said out loud, so nobody opens the page just to check. */}
+      {kids.length > 0 && (
+        <div className="space-y-2">
+          {kids.map((c) => {
+            const onFile = dismissalSummary(c.student);
+            const who = [c.student.first_name, c.className].filter(Boolean).join(' · ');
+            return (
+              <Link
+                key={c.id}
+                to={`/${org.slug}/dashboard/child/${c.id}`}
+                className="flex items-center justify-between gap-3 rounded-2xl border-2 border-j2s-purple/20 bg-white px-5 py-4 shadow-card transition hover:border-j2s-purple"
+              >
+                <span className="min-w-0">
+                  <span className="block font-bold text-j2s-purple">Pickup &amp; dismissal</span>
+                  <span className="mt-0.5 block text-sm text-j2s-ink/70">{who}{onFile ? `: ${onFile}` : ''}</span>
+                </span>
+                <span className="shrink-0 rounded-full bg-j2s-purple px-3.5 py-1.5 text-xs font-bold text-white">View or change</span>
+              </Link>
+            );
+          })}
+        </div>
       )}
 
-      {todayClasses.length > 0 ? (
-        <>
+      {todayClasses.length > 0 && (
+        <div className="space-y-2">
           <SectionLabel>Today in class</SectionLabel>
           {todayClasses.map((e) => <TodayCard key={e.id} enrollment={e} />)}
-        </>
-      ) : (
+        </div>
+      )}
+
+      {upcoming.length > 0 && (
+        <div className="space-y-2">
+          <SectionLabel>Next class</SectionLabel>
+          {upcoming.map((n) => (
+            <div key={n.enrollment.id} className="rounded-2xl border border-j2s-purple/10 bg-white px-5 py-4 shadow-card">
+              <p className="font-bold text-j2s-ink">
+                {n.weekday}, {formatCalendarDate(n.date)}{n.start ? ` · ${timeSpan(n.start, n.end)}` : ''}
+              </p>
+              <p className="mt-0.5 text-sm text-j2s-ink/70">
+                {[n.enrollment.student?.first_name, n.enrollment.name].filter(Boolean).join(' · ')}{n.enrollment.venue ? ` at ${n.enrollment.venue}` : ''}
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {todayClasses.length === 0 && upcoming.length === 0 && (
         <div className="rounded-2xl border border-j2s-purple/10 bg-white p-6 text-center shadow-card">
-          <p className="text-sm text-j2s-ink/50">No classes today</p>
+          <p className="text-sm text-j2s-ink/60">No classes coming up.</p>
+        </div>
+      )}
+
+      {/* Below what a parent came for: these lines cannot be opened yet. */}
+      {notifications.length > 0 && (
+        <div className="space-y-2">
+          <SectionLabel>From {org.name}</SectionLabel>
+          {notifications.map((n) => (
+            <div key={n.id} className="flex items-center gap-3 rounded-xl border-l-4 border-l-j2s-purple border border-j2s-purple/10 bg-j2s-purple/[0.03] px-4 py-3">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-j2s-purple/10">
+                <svg className="h-4 w-4 text-j2s-purple" viewBox="0 0 20 20" fill="currentColor">
+                  <path d="M10 2a6 6 0 00-6 6v3.586l-.707.707A1 1 0 004 14h12a1 1 0 00.707-1.707L16 11.586V8a6 6 0 00-6-6zM10 18a3 3 0 01-3-3h6a3 3 0 01-3 3z" />
+                </svg>
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-j2s-ink">{n.name}</p>
+                <p className="text-xs text-j2s-ink/40">{timeAgo(n.sentAt)}</p>
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </div>
@@ -1184,6 +1232,7 @@ function TodayCard({ enrollment: e }) {
   // only the lesson-specific detail - bailing here left the "Today in class"
   // heading sitting above nothing.
   if (!e.sessionInfo) return null;
+  const { start, end } = meetingTimes(e, localTodayIso());
   return (
     <div className="rounded-2xl border border-j2s-purple/10 bg-white shadow-card overflow-hidden">
       <div className="h-1 bg-j2s-purple" />
@@ -1200,6 +1249,7 @@ function TodayCard({ enrollment: e }) {
         <p className="mt-1 text-sm text-j2s-ink/60">
           {e.student?.first_name} &middot; {e.name}{e.venue ? ` at ${e.venue}` : ''}
         </p>
+        {start && <p className="mt-0.5 text-sm font-semibold text-j2s-ink">{timeSpan(start, end)}</p>}
         {s?.description && <p className="mt-3 text-sm leading-relaxed text-j2s-ink/70">{s.description}</p>}
         {s?.skills_practiced?.length > 0 && (
           <div className="mt-3">
@@ -1385,49 +1435,16 @@ function ClassesTab({ enrollments, expandedCards, toggleCard, slug }) {
 
   return (
     <div className="space-y-6">
-      {Object.entries(byStudent).map(([name, classes]) => {
-        // THE ONE ROUTE A FAMILY HAS to change how their child leaves. Before
-        // this, the only surface that could write it was the backfill gate,
-        // which fires only when the answer is MISSING - so a family who answered
-        // "released to an authorized adult" and then started going to aftercare
-        // had nowhere in the app to say so, and no operator surface could type it
-        // in either.
-        //
-        // The id comes from an AFTER-SCHOOL enrollment specifically. Grouping
-        // here is by NAME, and the camp query selects students(first_name,
-        // last_name) with no id at all, so a child with only camp enrollments
-        // has nothing to link to - and care details are an after-school concept
-        // anyway (the gate excludes camps upstream for the same reason). No id,
-        // no link: a dead link is worse than no link.
-        const careStudentId = classes.find((c) => c.type !== 'camp' && c.student?.id)?.student?.id;
-        // What is on file today, said out loud next to the way to change it.
-        // A bare "Edit" would make a parent open the screen to find out whether
-        // anything needs changing.
-        const onFile = classes.find((c) => c.type !== 'camp' && c.student?.id)?.student;
-        return (
-          <div key={name}>
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <SectionLabel>{name}</SectionLabel>
-              {careStudentId && (
-                <Link
-                  to={`/${slug}/dashboard/child/${careStudentId}`}
-                  className="text-sm font-semibold text-j2s-purple hover:underline"
-                >
-                  Pickup &amp; dismissal
-                </Link>
-              )}
-            </div>
-            {careStudentId && onFile?.dismissal_method && (
-              <p className="mt-0.5 text-xs text-j2s-ink/50">{dismissalSummary(onFile)}</p>
-            )}
-            <div className="mt-2 space-y-3">
-              {classes.map((e) => (
-                <ClassCard key={e.id} enrollment={e} expanded={expandedCards.has(e.id)} onToggle={() => toggleCard(e.id)} />
-              ))}
-            </div>
+      {Object.entries(byStudent).map(([name, classes]) => (
+        <div key={name}>
+          <SectionLabel>{name}</SectionLabel>
+          <div className="mt-2 space-y-3">
+            {classes.map((e) => (
+              <ClassCard key={e.id} enrollment={e} expanded={expandedCards.has(e.id)} onToggle={() => toggleCard(e.id)} />
+            ))}
           </div>
-        );
-      })}
+        </div>
+      ))}
     </div>
   );
 }
