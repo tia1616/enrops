@@ -4636,7 +4636,7 @@ function CamperRow({ registration, contacts = [], canRecord = false, orgAsksDism
 
       {absence && (
         <div style={{ marginTop: 8, padding: "6px 10px", background: "#ffedd5", borderRadius: 4, fontSize: 13, color: "#9a3412" }}>
-          <strong>Parent says: out {absence.day}.</strong>{absence.note ? ` ${absence.note}` : ""}
+          <strong>Out {absence.day}</strong>{absence.note ? <><br />Parent's note: {absence.note}</> : null}
         </div>
       )}
 
