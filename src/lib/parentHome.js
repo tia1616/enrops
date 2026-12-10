@@ -62,6 +62,24 @@ function nextMeetingDate(e, todayIso) {
   return e.firstDate && e.firstDate > todayIso ? e.firstDate : null;
 }
 
+// Siblings in the same class share one card: [{ enrollment, names }], keeping the
+// order given. The class is the program; a camp session has no program id here,
+// so its name, place and times stand in.
+export function groupSiblings(enrollments) {
+  const byClass = new Map();
+  for (const e of enrollments || []) {
+    const key = e.programId || [e.name, e.venue, e.firstDate, e.startTime, e.endTime].join('|');
+    const first = (e.student?.first_name || '').trim();
+    const cur = byClass.get(key) ?? { enrollment: e, names: [] };
+    if (first && !cur.names.some((n) => n.toLowerCase() === first.toLowerCase())) cur.names.push(first);
+    byClass.set(key, cur);
+  }
+  return [...byClass.values()].map(({ enrollment, names }) => ({
+    enrollment,
+    names: names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] || '',
+  }));
+}
+
 // Each child's next class AFTER today (today's has its own card), soonest first.
 // Two classes on the same day both show.
 export function nextClasses(enrollments, todayIso) {
@@ -74,9 +92,11 @@ export function nextClasses(enrollments, todayIso) {
     if (!cur || date < cur.date) byChild.set(key, { date, items: [e] });
     else if (date === cur.date) cur.items.push(e);
   }
-  return [...byChild.values()]
-    .flatMap(({ date, items }) => items.map((enrollment) => ({
-      enrollment, date, weekday: DAY_NAMES[new Date(`${date}T12:00:00`).getDay()], ...meetingTimes(enrollment, date),
-    })))
-    .sort((a, b) => a.date.localeCompare(b.date));
+  const byDate = new Map();
+  for (const { date, items } of byChild.values()) byDate.set(date, [...(byDate.get(date) ?? []), ...items]);
+  return [...byDate]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .flatMap(([date, items]) => groupSiblings(items).map(({ enrollment, names }) => ({
+      enrollment, names, date, weekday: DAY_NAMES[new Date(`${date}T12:00:00`).getDay()], ...meetingTimes(enrollment, date),
+    })));
 }

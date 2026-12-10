@@ -46,6 +46,15 @@ test('next class is after today, per child, and both classes on one day show', (
   assert.equal(rows[1].weekday, 'Thursday');
 });
 
+test('siblings in the same class share a card; different classes or days do not', () => {
+  const kid = (id, first, programId, date) => ({ ...cls({ id, sid: id, first, dates: [date] }), programId });
+  const rows = nextClasses([
+    kid('a', 'Ada', 'p1', '2026-12-17'), kid('b', 'Ben', 'p1', '2026-12-17'), kid('c', 'Cy', 'p1', '2026-12-17'),
+    kid('d', 'Di', 'p2', '2026-12-17'), kid('e', 'Eve', 'p1', '2026-12-18'),
+  ], T);
+  assert.deepEqual(rows.map((r) => [r.names, r.date]), [['Ada, Ben and Cy', '2026-12-17'], ['Di', '2026-12-17'], ['Eve', '2026-12-18']]);
+});
+
 test('a finished class has no next one; no real dates falls back only to a future start', () => {
   assert.equal(nextClasses([cls({ dates: ['2026-12-03'] })], T).length, 0);
   assert.equal(nextClasses([cls({ firstDate: '2026-11-01' })], T).length, 0);

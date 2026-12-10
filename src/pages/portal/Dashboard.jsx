@@ -7,7 +7,7 @@ import PendingParentLogin from './PendingParentLogin.jsx';
 import { formatMoney } from '../../lib/pricing.js';
 import { formatTermLabel } from '../../lib/terms.js';
 import { campTermForDate, formatCalendarDate } from '../../lib/programSchedule.js';
-import { localTodayIso, meetingTimes, nextClasses, pickupChildren } from '../../lib/parentHome.js';
+import { groupSiblings, localTodayIso, meetingTimes, nextClasses, pickupChildren } from '../../lib/parentHome.js';
 import { getUserRoles } from '../../lib/useUserRoles.js';
 import { renderWaiverText } from '../../lib/waiverText.js';
 import { venueLabel } from '../../lib/roomLabel.js';
@@ -1156,7 +1156,7 @@ function TodayTab({ todayClasses, enrollments, notifications, org }) {
       {todayClasses.length > 0 && (
         <div className="space-y-2">
           <SectionLabel>Today in class</SectionLabel>
-          {todayClasses.map((e) => <TodayCard key={e.id} enrollment={e} />)}
+          {groupSiblings(todayClasses).map((g) => <TodayCard key={g.enrollment.id} enrollment={g.enrollment} names={g.names} />)}
         </div>
       )}
 
@@ -1169,7 +1169,7 @@ function TodayTab({ todayClasses, enrollments, notifications, org }) {
                 {n.weekday}, {formatCalendarDate(n.date)}{n.start ? ` · ${timeSpan(n.start, n.end)}` : ''}
               </p>
               <p className="mt-0.5 text-sm text-j2s-ink/70">
-                {[n.enrollment.student?.first_name, n.enrollment.name].filter(Boolean).join(' · ')}{n.enrollment.venue ? ` at ${n.enrollment.venue}` : ''}
+                {[n.names, n.enrollment.name].filter(Boolean).join(' · ')}{n.enrollment.venue ? ` at ${n.enrollment.venue}` : ''}
               </p>
             </div>
           ))}
@@ -1246,7 +1246,7 @@ function PickupButton({ kids, slug }) {
   );
 }
 
-function TodayCard({ enrollment: e }) {
+function TodayCard({ enrollment: e, names }) {
   const s = e.sessionInfo?.session;
   // `s` is null once the program outruns the authored lesson plans (a 10-week
   // term with 8 plans). The class IS still on today, so keep the card and drop
@@ -1268,7 +1268,7 @@ function TodayCard({ enrollment: e }) {
           <span className="shrink-0 rounded-full bg-j2s-green/10 px-2.5 py-1 text-xs font-bold text-j2s-green-dark">Today</span>
         </div>
         <p className="mt-1 text-sm text-j2s-ink/60">
-          {e.student?.first_name} &middot; {e.name}{e.venue ? ` at ${e.venue}` : ''}
+          {names} &middot; {e.name}{e.venue ? ` at ${e.venue}` : ''}
         </p>
         {start && <p className="mt-0.5 text-sm font-semibold text-j2s-ink">{timeSpan(start, end)}</p>}
         {s?.description && <p className="mt-3 text-sm leading-relaxed text-j2s-ink/70">{s.description}</p>}
