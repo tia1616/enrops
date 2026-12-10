@@ -242,7 +242,7 @@ They stop getting rosters and partner emails, and their portal login is turned o
 - Families who already signed in, or have no email on file, are skipped, so it's safe to send again.
 - Families don't need an invite. They can always go to your page, tap sign in, and get a sign-in link by email.
 - In the portal, families sign your required waivers before they see class details.
-- Families change who picks up their child with the **Pickup & dismissal** button at the top of their **Home** tab. Each child has one.
+- Families change who picks up their child with the **Pickup & dismissal** button at the top of their **Home** tab. With more than one child, it asks which one.
 
 ## Instructors {#instructors}
 

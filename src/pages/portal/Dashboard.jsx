@@ -1151,27 +1151,7 @@ function TodayTab({ todayClasses, enrollments, notifications, org }) {
       {/* THE ONE ROUTE A FAMILY HAS to change how their child leaves. It was a
           small link on the Classes tab, and parents could not find it. What is
           on file is said out loud, so nobody opens the page just to check. */}
-      {kids.length > 0 && (
-        <div className="space-y-2">
-          {kids.map((c) => {
-            const onFile = dismissalSummary(c.student);
-            const who = [c.student.first_name, c.className].filter(Boolean).join(' · ');
-            return (
-              <Link
-                key={c.id}
-                to={`/${org.slug}/dashboard/child/${c.id}`}
-                className="flex items-center justify-between gap-3 rounded-2xl border-2 border-j2s-purple/20 bg-white px-5 py-4 shadow-card transition hover:border-j2s-purple"
-              >
-                <span className="min-w-0">
-                  <span className="block font-bold text-j2s-purple">Pickup &amp; dismissal</span>
-                  <span className="mt-0.5 block text-sm text-j2s-ink/70">{who}{onFile ? `: ${onFile}` : ''}</span>
-                </span>
-                <span className="shrink-0 rounded-full bg-j2s-purple px-3.5 py-1.5 text-xs font-bold text-white">View or change</span>
-              </Link>
-            );
-          })}
-        </div>
-      )}
+      {kids.length > 0 && <PickupButton kids={kids} slug={org.slug} />}
 
       {todayClasses.length > 0 && (
         <div className="space-y-2">
@@ -1222,6 +1202,46 @@ function TodayTab({ todayClasses, enrollments, notifications, org }) {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+// One button for the whole family. One child: straight to their page. More than
+// one: it opens to ask which child.
+function PickupButton({ kids, slug }) {
+  const [open, setOpen] = useState(false);
+  const line = (c) => {
+    const who = [c.student.first_name, c.className].filter(Boolean).join(' · ');
+    const onFile = dismissalSummary(c.student);
+    return onFile ? `${who}: ${onFile}` : who;
+  };
+  const pageOf = (c) => `/${slug}/dashboard/child/${c.id}`;
+  const one = kids.length === 1;
+  const face = (
+    <>
+      <span className="min-w-0">
+        <span className="block font-bold text-j2s-purple">Pickup &amp; dismissal</span>
+        <span className="mt-0.5 block text-sm text-j2s-ink/70">
+          {one ? line(kids[0]) : open ? 'Which child?' : [...new Set(kids.map((c) => c.student.first_name))].join(', ')}
+        </span>
+      </span>
+      {one || !open
+        ? <span className="shrink-0 rounded-full bg-j2s-purple px-3.5 py-1.5 text-xs font-bold text-white">View or change</span>
+        : <ChevronDown open className="shrink-0 text-j2s-purple" />}
+    </>
+  );
+  const row = 'flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition hover:bg-j2s-purple/[0.03]';
+  return (
+    <div className="overflow-hidden rounded-2xl border-2 border-j2s-purple/20 bg-white shadow-card">
+      {one
+        ? <Link to={pageOf(kids[0])} className={row}>{face}</Link>
+        : <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className={row}>{face}</button>}
+      {!one && open && kids.map((c) => (
+        <Link key={c.id} to={pageOf(c)} className={`${row} border-t border-j2s-purple/10 text-sm font-semibold text-j2s-ink`}>
+          <span className="min-w-0">{line(c)}</span>
+          <span aria-hidden="true" className="shrink-0 text-j2s-purple">&rarr;</span>
+        </Link>
+      ))}
     </div>
   );
 }
