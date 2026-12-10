@@ -35,6 +35,7 @@ import { isCampProgram } from '../_shared/campProgram.ts';
 import { sanitizeAttribution } from '../_shared/emailAttribution.ts';
 import { clientIp, userAgent } from '../_shared/instructor.ts';
 import { emailIsValid } from '../_shared/emailAddress.ts';
+import { sendCareChanged } from '../_shared/otherParent.ts';
 import { todayInTimezone } from '../_shared/refundFeeProration.ts';
 
 // The winter and spring terms that complete a fall term's school year:
@@ -1379,6 +1380,11 @@ serve(async (req) => {
         : matchedIdByChildIndex.get(child.child_index) ?? null;
 
       let studentId: string;
+      // Did this order change how a child already on file leaves, or who may
+      // collect them? Their other parent is told (below).
+      let pickupChanged = false;
+      const wayHome = (s: Record<string, unknown>) =>
+        JSON.stringify([s.dismissal_method || null, s.aftercare_provider || null]);
       if (matchedStudentId) {
         // SIGNED IN ONLY (see MATCHED CHILD above: a guest never gets here). The
         // family typed the name rather than picking it, so they never had the
@@ -1423,7 +1429,12 @@ serve(async (req) => {
         }
         for (const key of ['birthdate', 'emergency_contact_name', 'emergency_contact_phone']) {
           const v = typedText(key);
-          if (v) patch[key] = v;
+          // The other parent fills in a blank; they don't replace what the
+          // child's first parent put on file.
+          // The emergency contact's name and phone are one person, kept as a pair.
+          const kept = key === 'birthdate' ? stored(key)
+            : stored('emergency_contact_name') || stored('emergency_contact_phone');
+          if (v && !(sharedStudentIds.has(matchedStudentId) && kept)) patch[key] = v;
         }
         // How they go home, and the aftercare program with it, move TOGETHER so
         // ('aftercare', NULL) can never be left behind.
@@ -1434,6 +1445,7 @@ serve(async (req) => {
           patch.aftercare_provider = dismissalM === 'aftercare'
             ? (String(student.aftercare_provider ?? '').trim().slice(0, 120) || null)
             : null;
+          pickupChanged = wayHome(patch) !== wayHome(onRec);
         }
         if (Object.keys(patch).length) {
           const { error: mUpErr } = await admin
@@ -1483,6 +1495,10 @@ serve(async (req) => {
           patch.aftercare_provider = dismissal === 'aftercare'
             ? (String(student.aftercare_provider ?? '').trim().slice(0, 120) || null)
             : null;
+          // Only to tell the other parent: unknown counts as changed.
+          const { data: before } = await admin.from('students')
+            .select('dismissal_method, aftercare_provider').eq('id', savedStudentId).maybeSingle();
+          pickupChanged = !before || wayHome(patch) !== wayHome(before);
         }
         if (Object.keys(patch).length) {
           const { error: upErr } = await admin
@@ -1561,7 +1577,9 @@ serve(async (req) => {
       // The pickup, do-not-release and guardian2 people the family entered on THIS form.
       const contactRows: any[] = [];
       const g2 = parent?.guardian2;
-      if (g2 && (g2.first_name || '').trim()) {
+      // Not on a child the OTHER parent owns: who else is a guardian is the first
+      // parent's to say (the same line the family page draws).
+      if (g2 && (g2.first_name || '').trim() && !sharedStudentIds.has(studentId)) {
         contactRows.push({
           student_id: studentId, organization_id: orgId, role: 'guardian',
           first_name: g2.first_name.trim(), last_name: (g2.last_name || '').trim() || null,
@@ -1687,6 +1705,19 @@ serve(async (req) => {
           const { error: cErr } = await admin.from('student_contacts').insert(rowsToWrite);
           if (cErr) throw new Error(`student_contacts insert: ${cErr.message}`);
         }
+        // Somebody new may now collect a child already on file. (A child made in
+        // this request has no other parent yet, so this finds nobody to tell.)
+        if (rowsToWrite.some((r) => r.role === 'authorized_pickup')) pickupChanged = true;
+      }
+      // The child's other parent hears about a pickup change made here, exactly as
+      // they do for one made on the family page. Never fails a registration.
+      if (pickupChanged) {
+        try {
+          // deno-lint-ignore no-explicit-any
+          await sendCareChanged(admin as any, { studentId, byParentId: parentId });
+        } catch (e) {
+          console.error('[create-registration] pickup email failed:', (e as Error).message);
+        }
       }
 
       // --- Registrations: one per line item for this child ---
@@ -1788,9 +1819,11 @@ serve(async (req) => {
       // opens nothing, until stripe-webhook / create-checkout confirm it.
       //
       // ONLY for the child's own parent, and never when a GUEST typed the email
-      // of a family already here: that guest has proved nothing, and this hands
-      // out access to a child. (A new guest family's child is new, so there is
-      // nothing already on file to hand out.) Never fails a registration.
+      // of a family already here. ANY guest's email is unproven - an ex could
+      // check out with the other parent's - so a guest's invite is saved with no
+      // registration_id, which sendRegisteredInvites never picks up: the parent
+      // confirms it signed in, on their dashboard (PendingParentLogin.jsx).
+      // Never fails a registration.
       if (g2?.give_login === true && childRegIds.length && (isSignedIn || !guestHasFamilyHere)) {
         try {
           const email = String(g2.email ?? '').trim().toLowerCase();
@@ -1804,20 +1837,21 @@ serve(async (req) => {
           const barred = !!dnrErr || (dnr || []).some((d) =>
             key(d.first_name, d.last_name) === key(first, last)
             || String(d.email ?? '').trim().toLowerCase() === email);
+          if (barred) console.warn('[create-registration] other parent not invited: do-not-release', { student_id: studentId });
           if (emailIsValid(email) && first && last && email !== own && kid?.parent_id === parentId && !barred) {
             const { data: existing, error: exErr } = await admin.from('student_parents')
               .select('id, sent_at').eq('student_id', studentId).eq('invited_email', email)
               .is('removed_at', null).maybeSingle();
             if (exErr) throw new Error(exErr.message);
             const { error: invErr } = existing
-              ? existing.sent_at
-                ? { error: null } // already invited: nothing to do
+              ? existing.sent_at || !isSignedIn
+                ? { error: null } // already invited, or already waiting: nothing to do
                 : await admin.from('student_parents')
                   .update({ registration_id: childRegIds[0] }).eq('id', existing.id)
               : await admin.from('student_parents').insert({
                 student_id: studentId, organization_id: orgId, invited_email: email,
                 invited_first_name: first, invited_last_name: last,
-                invited_by_parent_id: parentId, registration_id: childRegIds[0],
+                invited_by_parent_id: parentId, registration_id: isSignedIn ? childRegIds[0] : null,
               });
             if (invErr) throw new Error(invErr.message);
           }

@@ -327,6 +327,11 @@ export default function StepStudent({ student, onUpdate, childIndex, regFields =
       <p className="mt-1 text-sm text-j2s-ink/60">
         Someone we can reach if we can't reach you.
       </p>
+      {child.other_parents_child && (
+        <p className="mt-1 text-sm text-j2s-ink/60">
+          If an emergency contact or birth date is already on file, we keep it. To change it, please tell {orgName || 'us'}.
+        </p>
+      )}
       <div className="mt-4 grid gap-5 sm:grid-cols-2">
         <div data-reg-field="emergency_name">
           <label className="label-field">Name *</label>

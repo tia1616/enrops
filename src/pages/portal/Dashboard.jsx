@@ -3,6 +3,7 @@ import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-rout
 import { supabase } from '../../lib/supabase.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { supportEmailOf, supportMailto } from '../../lib/supportContact.js';
+import PendingParentLogin from './PendingParentLogin.jsx';
 import { formatMoney } from '../../lib/pricing.js';
 import { formatTermLabel } from '../../lib/terms.js';
 import { getUserRoles } from '../../lib/useUserRoles.js';
@@ -1048,6 +1049,8 @@ export default function Dashboard() {
           </p>
         </div>
       )}
+
+      <PendingParentLogin parentId={parent?.id} orgId={org?.id} />
 
       {/* The ONE truth for what a family can register for is the org's
           active_registration_term — the same term the catalog serves. This used

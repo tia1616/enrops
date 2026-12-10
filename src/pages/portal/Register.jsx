@@ -158,8 +158,8 @@ export default function Register() {
   // "Give them their own login?" - not for a guest whose email we recognize and
   // who skipped the code, nor when every child here is the other parent's
   // (create-registration refuses both too).
-  const offerLogin = (!!signedInEmail || !cart.guest_recognized)
-    && cart.children.some((c) => !c.other_parents_child);
+  const allOtherParents = cart.children.every((c) => c.other_parents_child);
+  const offerLogin = (!!signedInEmail || !cart.guest_recognized) && !allOtherParents;
   useEffect(() => {
     let cancelled = false;
     if (!authUserId || !ORG_ID) {
@@ -985,13 +985,15 @@ export default function Register() {
     const std = {};
     for (const [key, cfg] of Object.entries(regFields.std ?? {})) {
       if (key === 'do_not_release' && activeChild?.other_parents_child) continue;
+      // The second guardian on file is the first parent's to choose.
+      if (key === 'guardian_secondary' && allOtherParents) continue;
       if (questionAppliesToCart(cfg, items, itemIsCamp)) std[key] = cfg;
     }
     const custom = (regFields.custom ?? []).filter((r) => questionAppliesToCart(
       { appliesTo: r?.applies_to, appliesToValue: r?.applies_to_value }, items, itemIsCamp,
     ));
     return { ...regFields, std, custom };
-  }, [regFields, activeChild]);
+  }, [regFields, activeChild, allOtherParents]);
 
   const advanceBlocker = advanceProblem({
     step,
@@ -1539,7 +1541,7 @@ export default function Register() {
               offerLogin={offerLogin}
               onChangeEmail={changeCheckoutEmail}
               onUpdate={updateParent}
-              guardianConfig={regFields.std.guardian_secondary}
+              guardianConfig={allOtherParents ? null : regFields.std.guardian_secondary}
             />
           )}
           {step === 2 && (
@@ -1554,6 +1556,7 @@ export default function Register() {
             <StepReview
               cart={cart}
               offerLogin={offerLogin}
+              confirmed={!!signedInEmail}
               pricing={pricing}
               prereqMap={prereqMap}
               orgName={org?.name || ''}

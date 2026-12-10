@@ -48,7 +48,10 @@ serve(async (req: Request) => {
         return json({ error: error.code === 'PF001' ? error.message : SORRY }, 400);
       }
       const { data: row } = await admin.from('student_parents').select('sent_at').eq('id', id).maybeSingle();
-      if (row?.sent_at && Date.now() - Date.parse(row.sent_at) < 60_000) return json({ ok: true, id });
+      // Once a day per invite: it goes out in the provider's name.
+      if (row?.sent_at && Date.now() - Date.parse(row.sent_at) < 20 * 3_600_000) {
+        return json({ error: 'We already emailed them today. They can sign in any time with that email address, or you can send it again tomorrow.' }, 400);
+      }
       const r = await sendOtherParentInvites(admin, [id as string]);
       if (r.suppressed) return json({ error: 'This test site does not email that address.' }, 400);
       if (!r.sent) return json({ error: "We couldn't send that email. Please check the address and try again." }, 502);

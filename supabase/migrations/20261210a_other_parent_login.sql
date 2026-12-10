@@ -88,11 +88,12 @@ drop policy if exists parents_see_shared_students on public.students;
 create policy parents_see_shared_students on public.students for select to authenticated
   using (id in (select private.my_shared_student_ids()));
 
--- Not do-not-release: that list can name the other parent's own family, and is
--- between the first parent and the provider.
+-- The pickup list ONLY, because that is the list they edit. Not do-not-release
+-- (it can name the other parent's own family) and not the second guardian (it can
+-- be the first parent's new partner, with their phone and email).
 drop policy if exists student_contacts_shared_parent_read on public.student_contacts;
 create policy student_contacts_shared_parent_read on public.student_contacts for select to authenticated
-  using (role <> 'do_not_release' and student_id in (select private.my_shared_student_ids()));
+  using (role = 'authorized_pickup' and student_id in (select private.my_shared_student_ids()));
 
 -- Is this person (by name) on the child's do-not-release list?
 create or replace function private.on_do_not_release(p_student_id uuid, p_first text, p_last text, p_email text default null)
@@ -125,9 +126,21 @@ declare
   v_id    uuid;
 begin
   select * into v_kid from public.students where id = p_student_id;
-  if v_me is null or not found or v_kid.parent_id is distinct from v_me or v_kid.organization_id is null
-     or v_kid.added_by_guest_checkout then
+  if v_me is null or not found or v_kid.parent_id is distinct from v_me or v_kid.organization_id is null then
     raise exception 'not authorized' using errcode = '42501';
+  end if;
+  -- A parent can add a child at any business; only one really enrolled there may
+  -- send email in that business's name.
+  if not exists (select 1 from public.registrations r
+                  where r.student_id = p_student_id and r.organization_id = v_kid.organization_id
+                    and r.status = 'confirmed') then
+    raise exception 'You can give someone a login once your child is registered for a class.' using errcode = 'PF001';
+  end if;
+  -- And one login cannot send them without end (removing an invite and adding it
+  -- again makes a new row).
+  if (select count(*) from public.student_parents sp
+       where sp.invited_by_parent_id = v_me and sp.sent_at is not null and sp.created_at > now() - interval '1 day') >= 10 then
+    raise exception 'That is a lot of invites for one day. Please try again tomorrow.' using errcode = 'PF001';
   end if;
   if v_first = '' or v_last = '' then
     raise exception 'Add their first and last name.' using errcode = 'PF001';
@@ -154,6 +167,11 @@ begin
   if v_id is null then
     raise exception 'They already have a login for this child.' using errcode = 'PF001';
   end if;
+  -- A child a guest filed under this family is hidden at checkout because the
+  -- guest may not have been them. The family, signed in, has just said this child
+  -- is theirs; left marked, the other parent would end up making a second record.
+  update public.students set added_by_guest_checkout = false
+   where id = p_student_id and added_by_guest_checkout;
   return v_id;
 end $$;
 revoke all on function public.invite_student_parent(uuid, text, text, text) from public, anon;
@@ -206,6 +224,13 @@ create or replace function public.student_parents_follow_merge()
 returns trigger language plpgsql security definer set search_path to 'public', 'pg_temp'
 as $$
 begin
+  -- An unanswered invite on the kept record gives way to a login already in use
+  -- on the copy for the same email, or the delete would take the login with it.
+  update public.student_parents k set removed_at = now()
+   where k.student_id = new.kept_student_id and k.removed_at is null and k.accepted_at is null
+     and exists (select 1 from public.student_parents sp
+                  where sp.student_id = new.merged_student_id and sp.removed_at is null
+                    and sp.accepted_at is not null and sp.invited_email = k.invited_email);
   update public.student_parents sp set student_id = new.kept_student_id
    where sp.student_id = new.merged_student_id
      and not exists (
@@ -280,6 +305,10 @@ begin
        where sp.invited_email = v_email and sp.sent_at is not null
          and sp.removed_at is null and sp.accepted_at is null
          and not exists (select 1 from public.students s where s.id = sp.student_id and s.parent_id = v_parent_id)
+         -- The invite's own name was checked when it was made. This is the person
+         -- actually signing in, whose record may carry a different one.
+         and not exists (select 1 from public.parents me where me.id = v_parent_id
+                          and private.on_do_not_release(sp.student_id, me.first_name, me.last_name, v_email))
          and not exists (select 1 from public.student_parents o
                           where o.student_id = sp.student_id and o.parent_id = v_parent_id and o.removed_at is null);
     end if;

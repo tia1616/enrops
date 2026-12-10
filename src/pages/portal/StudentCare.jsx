@@ -134,14 +134,18 @@ export default function StudentCare() {
         // login? The other parent edits pickup and how the child leaves; the
         // rest of this page is between the first parent and the provider. The
         // database enforces that (20261210a); this only decides what is shown.
+        // A failed read here must not guess: guessing "owner" offers the other
+        // parent a do-not-release box whose answer the database ignores.
+        if (meRes.error) throw meRes.error;
         const me = typeof meRes.data === 'string' ? meRes.data : null;
         const ownsChild = !!me && stuRes.data?.parent_id === me;
         let shared = false;
         if (me && stuRes.data && !ownsChild) {
-          const { data: link } = await supabase
+          const { data: link, error: linkErr } = await supabase
             .from('student_parents').select('id')
             .eq('student_id', studentId).eq('parent_id', me)
             .not('accepted_at', 'is', null).is('removed_at', null).limit(1);
+          if (linkErr) throw linkErr;
           shared = !!link?.length;
         }
         if (cancelled) return;

@@ -102,6 +102,7 @@ async function send(admin: SupabaseClient, brand: OrgBrand, args: {
   try {
     const resp = await fetch('https://api.resend.com/emails', {
       method: 'POST',
+      signal: AbortSignal.timeout(8000), // a checkout may be waiting on this
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${Deno.env.get('RESEND_API_KEY')}` },
       body: JSON.stringify({
         from: formatFromAddress(brand),
@@ -160,7 +161,8 @@ export async function sendOtherParentInvites(admin: SupabaseClient, ids: string[
       .is('removed_at', null).is('accepted_at', null);
     q = r.sent_at ? q.eq('sent_at', r.sent_at) : q.is('sent_at', null);
     const { data: won, error: wErr } = await q.select('id');
-    if (wErr) throw new Error(`invite stamp: ${wErr.message}`);
+    // Skip this one, not the rest: the ones already stamped still need emailing.
+    if (wErr) { out.failed++; console.error('[otherParent] invite not stamped', r.id, wErr.message); continue; }
     if (!won?.length) continue;
     const key = `${r.organization_id}|${r.invited_email}`;
     groups.set(key, [...(groups.get(key) ?? []), r]);
@@ -218,7 +220,8 @@ export async function sendRegisteredInvites(admin: SupabaseClient, registrationI
 export async function sendCareChanged(admin: SupabaseClient, args: { studentId: string; byParentId: string }):
   Promise<{ sent: number }> {
   const { data: kid, error } = await admin.from('students')
-    .select('first_name, parent_id, organization_id').eq('id', args.studentId).maybeSingle();
+    .select('first_name, parent_id, organization_id, dismissal_method, aftercare_provider')
+    .eq('id', args.studentId).maybeSingle();
   if (error) throw new Error(`child read: ${error.message}`);
   if (!kid?.organization_id) return { sent: 0 };
   const { data: links, error: lErr } = await admin.from('student_parents').select('parent_id')
@@ -229,6 +232,27 @@ export async function sendCareChanged(admin: SupabaseClient, args: { studentId: 
   const ids = [...new Set([kid.parent_id, ...links.map((l: { parent_id: string }) => l.parent_id)])]
     .filter((x): x is string => !!x && x !== args.byParentId);
   if (!ids.length) return { sent: 0 };
+
+  // A browser asks for this email, so it only goes out if pickup really differs
+  // from what the last one about this child reported (to either parent). Asking
+  // again and again sends nothing, and a real change is never held back. Unknown
+  // counts as different.
+  const { data: pickups, error: cErr } = await admin.from('student_contacts')
+    .select('first_name, last_name, phone').eq('student_id', args.studentId)
+    .eq('role', 'authorized_pickup').order('first_name').order('last_name').order('id');
+  if (cErr) throw new Error(`pickup read: ${cErr.message}`);
+  const bytes = new TextEncoder().encode(JSON.stringify([
+    kid.dismissal_method || null, kid.aftercare_provider || null,
+    (pickups ?? []).map((c: Record<string, unknown>) => [c.first_name || '', c.last_name || '', c.phone || '']),
+  ]));
+  const state = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].slice(0, 8)
+    .map((b) => b.toString(16).padStart(2, '0')).join('');
+  const { data: last } = await admin.from('automation_run_recipients').select('context_key')
+    .eq('organization_id', kid.organization_id).eq('source', 'pickup_changed').eq('status', 'sent')
+    .like('context_key', `pickup:${args.studentId}:%`)
+    .order('sent_at', { ascending: false }).limit(1).maybeSingle();
+  if ((last as { context_key?: string } | null)?.context_key?.split(':')[3] === state) return { sent: 0 };
+
   const { data: people, error: pErr } = await admin.from('parents')
     .select('id, first_name, email').in('id', [...ids, args.byParentId]);
   if (pErr) throw new Error(`parent read: ${pErr.message}`);
@@ -240,7 +264,7 @@ export async function sendCareChanged(admin: SupabaseClient, args: { studentId: 
     if (p.id === args.byParentId || !p.email || String(p.email).toLowerCase().endsWith('@import.local')) continue;
     const r = await send(admin, brand, {
       to: p.email, firstName: p.first_name ?? '', copy: careChangedCopy({ by, child: kid.first_name }), url,
-      source: 'pickup_changed', contextKey: `pickup:${args.studentId}:${p.id}:${Date.now()}`, parentId: p.id,
+      source: 'pickup_changed', contextKey: `pickup:${args.studentId}:${p.id}:${state}:${Date.now()}`, parentId: p.id,
     });
     if (r.ok) sent++;
   }

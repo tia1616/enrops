@@ -306,7 +306,8 @@ function SavedPeople({ rows, emptyText, note }) {
 // ── Second guardian ─────────────────────────────────────────────────────────
 // `loginOffer` (checkout only): 'ask' shows "Give them their own login?", 'later'
 // points a family who skipped the code at their family page, null shows neither.
-export function GuardianSecondarySection({ config, value, onChange, checkoutNote = null, loginOffer = null }) {
+// `loginNeedsSignIn`: a guest's Yes is confirmed on the dashboard (PendingParentLogin).
+export function GuardianSecondarySection({ config, value, onChange, checkoutNote = null, loginOffer = null, loginNeedsSignIn = false }) {
   if (!config) return null;
   const g = value || {};
   const set = (patch) => onChange({ ...g, ...patch });
@@ -366,7 +367,11 @@ export function GuardianSecondarySection({ config, value, onChange, checkoutNote
             ))}
           </div>
           {g.give_login === true && (
-            <p className="help-text">We'll email them a sign-in link once your registration is complete.</p>
+            <p className="help-text">
+              {loginNeedsSignIn
+                ? "After you register, sign in to your family page and we'll ask you to confirm. Then we'll email them."
+                : "We'll email them a sign-in link once your registration is complete."}
+            </p>
           )}
         </fieldset>
       )}
