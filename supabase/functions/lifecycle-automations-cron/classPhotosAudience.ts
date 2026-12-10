@@ -58,6 +58,7 @@ export function photoDaysToNotify(
 
 export interface EnrolledReg {
   program_id: string;
+  student_id?: string;
   parent_id: string;
   parent_email: string | null;
   parent_first_name: string | null;
@@ -74,6 +75,8 @@ export interface ClassPhotoRecipient {
   parent_email: string;
   parent_first_name: string | null;
   child_first_names: string[];
+  /** The same children by id, for the other parent's copy (otherParentCopies.ts). */
+  children: { id: string; first_name: string | null }[];
   program_name: string;
 }
 
@@ -116,6 +119,7 @@ export function classPhotoRecipients(days: PhotoDay[], regs: EnrolledReg[]): Cla
           parent_email: r.parent_email!,
           parent_first_name: r.parent_first_name,
           child_first_names: [],
+          children: [],
           // "their class" reads naturally in "shared new photos from {{program_name}}".
           program_name: r.program_name || "their class",
         };
@@ -123,6 +127,7 @@ export function classPhotoRecipients(days: PhotoDay[], regs: EnrolledReg[]): Cla
       }
       const kid = r.child_first_name?.trim();
       if (kid && !rec.child_first_names.includes(kid)) rec.child_first_names.push(kid);
+      if (r.student_id) rec.children.push({ id: r.student_id, first_name: r.child_first_name });
     }
     out.push(...byParent.values());
   }

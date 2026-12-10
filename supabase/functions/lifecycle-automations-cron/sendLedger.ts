@@ -80,6 +80,8 @@ const RECLAIM_LIMIT = 200;
 export interface PriorSend {
   status: string;
   attempts: number;
+  /** When it went out. Meaningful only when status is 'sent'. */
+  sentAt?: string;
 }
 
 export interface ClaimTarget {
@@ -195,7 +197,7 @@ export async function loadPriorSends(
     const chunk = contextKeys.slice(i, i + PRECHECK_CHUNK_SIZE);
     const { data, error } = await supabase
       .from("automation_run_recipients")
-      .select("context_key, status, attempts")
+      .select("context_key, status, attempts, sent_at")
       .eq("automation_id", automationId)
       .in("context_key", chunk);
     if (error || !data) {
@@ -205,8 +207,8 @@ export async function loadPriorSends(
         }`,
       );
     }
-    for (const r of data as Array<{ context_key: string; status: string; attempts: number | null }>) {
-      byKey.set(r.context_key, { status: r.status, attempts: r.attempts ?? 0 });
+    for (const r of data as Array<{ context_key: string; status: string; attempts: number | null; sent_at: string | null }>) {
+      byKey.set(r.context_key, { status: r.status, attempts: r.attempts ?? 0, sentAt: r.sent_at ?? undefined });
     }
   }
   return byKey;

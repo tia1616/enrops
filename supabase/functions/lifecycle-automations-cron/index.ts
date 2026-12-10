@@ -71,6 +71,7 @@ import {
   type WelcomeWindow,
 } from "./welcomeWindow.ts";
 import { claimSend, loadPriorSends, type PriorSend } from "./sendLedger.ts";
+import { buildOtherParentCopies, copiesDue, type ChildRef, type OtherParent } from "./otherParentCopies.ts";
 import {
   EVENING_HOUR, eveningDue, plusDays, groupReviewFamilies, reviewAskContextKey,
   reviewReminderContextKey, reminderSubject, type ReviewCandidateRow,
@@ -249,6 +250,12 @@ interface AudienceEntry {
   parent_email: string;
   parent_first_name: string | null;
   child_first_name: string | null;
+  // The children this email is about. Set ONLY by resolvers whose email also goes
+  // to the child's other parent; runAutomation adds those copies
+  // (otherParentCopies.ts). Leave it out and only the account holder is emailed.
+  children?: ChildRef[];
+  // Set on such a copy: the context_key of the first parent's email.
+  copy_of?: string;
   program_name: string;
   program_start_date: string;   // formatted, e.g. "Monday, June 17"
   program_end_date: string;     // formatted or ""
@@ -651,6 +658,36 @@ function isEveningAutomation(a: AutomationRow): boolean {
   return t === "days_after_first_session" && a.template.applies_to_program_type === "camps";
 }
 
+const OTHER_PARENT_CHUNK = 200;
+
+// The same email for each child's other parent. Who that is, and who it must
+// never be, is decided in SQL (other_parents_for_students, 20261210c).
+async function otherParentCopies(
+  supabase: SupabaseClient,
+  a: AutomationRow,
+  audience: AudienceEntry[],
+): Promise<AudienceEntry[]> {
+  const studentIds = [...new Set(audience.flatMap((e) => (e.children ?? []).map((c) => c.id)).filter(Boolean))];
+  if (studentIds.length === 0) return [];
+  // Chunked for PostgREST's silent 1000-row cap: a child has a few adults at most.
+  const others: OtherParent[] = [];
+  for (let i = 0; i < studentIds.length; i += OTHER_PARENT_CHUNK) {
+    const { data, error } = await supabase.rpc("other_parents_for_students", {
+      p_org_id: a.organization_id,
+      p_student_ids: studentIds.slice(i, i + OTHER_PARENT_CHUNK),
+    });
+    if (error) throw error;
+    others.push(...((data ?? []) as OtherParent[]));
+  }
+  const copies = await buildOtherParentCopies(audience, others, {
+    // This email is only a link into the portal: no login, nothing to see.
+    signInOnly: effectiveTrigger(a) === "class_photos_uploaded",
+  });
+  if (copies.length === 0) return [];
+  const keys = [...new Set(copies.flatMap((c) => [c.context_key, c.copy_of!]))];
+  return copiesDue(copies, await loadPriorSends(supabase, a.id, keys));
+}
+
 async function runAutomation(
   supabase: SupabaseClient,
   a: AutomationRow,
@@ -718,6 +755,15 @@ async function runAutomation(
       return { skipped: "template_disabled_v1" };
     default:
       return { skipped: "unknown_trigger", trigger: effectiveTrigger(a) };
+  }
+
+  // 1b. The children's other parents. LAST in the list, so a run that is cut off
+  // has already mailed the first parents. A failure here costs only the copies,
+  // never the first parents' email.
+  try {
+    audience = [...audience, ...await otherParentCopies(supabase, a, audience)];
+  } catch (e) {
+    console.error(`[lifecycle-automations-cron] other parents skipped for automation ${a.id}:`, e);
   }
 
   // 2. Create automation_runs row. The sweep runs 96 times a day and almost
@@ -823,6 +869,9 @@ async function runAutomation(
   // concurrent sends to stay within the edge function 150s timeout at
   // scale-target audience sizes.
   let sent = 0, failed = 0, skipped = 0;
+  // Of those sent, how many were the other parent's copy: an email, but not
+  // another family and not another few minutes the provider was saved.
+  let sentCopies = 0;
   const BATCH_SIZE = 5;
   const notDone = audience.filter((e) => !isDone(e.context_key));
   skipped = audience.length - notDone.length;
@@ -855,8 +904,9 @@ async function runAutomation(
       sendOne(supabase, a, brand, runRow.id, entry, downloadButtonsHtml, downloadButtonsText, resendAttachments,
         priorByKey.get(entry.context_key)?.attempts ?? 0),
     ));
-    for (const r of results) {
+    for (const [n, r] of results.entries()) {
       if (r.status !== "fulfilled") { failed += 1; continue; }
+      if (r.value === "sent" && batch[n].copy_of) sentCopies += 1;
       // "skipped" is a concurrent run holding the claim — that run mails this
       // family, so it is neither a send of ours nor a delivery failure. Counting
       // it as failed would put a healthy family in the "Didn't send" panel and
@@ -874,7 +924,8 @@ async function runAutomation(
 
   // 5. Finalize run row
   const finalStatus = failed > 0 && sent === 0 ? "failed" : "sent";
-  const timeSavedMinutes = sent * a.template.time_saved_minutes_per_send;
+  const familiesSent = sent - sentCopies;
+  const timeSavedMinutes = familiesSent * a.template.time_saved_minutes_per_send;
   // Families held for a later run (review ask batch cap) are not this run's
   // audience: count only who this run was responsible for.
   const runAudience = audience.length - deferred;
@@ -891,13 +942,13 @@ async function runAutomation(
   // AdminLayout sidebar pill). Per project_enrops_time_saved memory rule:
   // every action that fires a time-saved pill also INSERTs here. CHECK
   // constraint requires hours_saved > 0, so skip when 0 sends.
-  if (sent > 0) {
+  if (familiesSent > 0) {
     const hoursSaved = timeSavedMinutes / 60;
-    const familyWord = sent === 1 ? "family" : "families";
+    const familyWord = familiesSent === 1 ? "family" : "families";
     const { error: tseErr } = await supabase.from("time_saved_events").insert({
       organization_id: a.organization_id,
       action_type: "automation_fired",
-      action_label: `Sent ${a.template.display_name} to ${sent} ${familyWord}`,
+      action_label: `Sent ${a.template.display_name} to ${familiesSent} ${familyWord}`,
       hours_saved: hoursSaved,
       related_entity_type: "automation",
       related_entity_id: a.id,
@@ -1733,6 +1784,7 @@ async function resolveWelcomeAudience(
         parent_email: r.parents.email,
         parent_first_name: r.parents.first_name,
         child_first_name: r.students?.first_name ?? null,
+        children: [r.students],
         program_name: r.programs.curriculum ?? "your program",
         // The day THIS family should be told about. Identical to the program's
         // start for an on-time signup; a late joiner is pointed at their next
@@ -1905,6 +1957,7 @@ async function resolveCampSessionWelcome(
         parent_email: r.parents.email,
         parent_first_name: r.parents.first_name,
         child_first_name: r.students?.first_name ?? null,
+        children: [r.students],
         program_name: r.camp_sessions.curriculum_name ?? "your camp",
         // On time: the camp's own start. Mid-camp join: today, never a past date.
         program_start_date: formatDate(verdict.firstDay ?? r.camp_sessions.starts_on),
@@ -2078,6 +2131,7 @@ async function resolveCampProgramWelcome(
       parent_email: r.parents.email,
       parent_first_name: r.parents.first_name,
       child_first_name: r.students?.first_name ?? null,
+      children: [r.students],
       program_name: r.programs.curriculum ?? "your camp",
       program_start_date: formatDate(verdict.firstDay ?? r.programs.first_session_date),
       // A camp has a real last day and the copy uses it; a class does not.
@@ -2147,6 +2201,7 @@ async function resolveCheckInAudience(
       parent_email: r.parents.email,
       parent_first_name: r.parents.first_name,
       child_first_name: r.students?.first_name ?? null,
+      children: [r.students],
       program_name: r.programs.curriculum ?? "your program",
       program_start_date: formatDate(r.programs.first_session_date),
       program_end_date: "",
@@ -2237,7 +2292,7 @@ async function resolveClassPhotosAudience(
         .from("registrations")
         .select(`
           id, program_id, parent_id, status, cancelled_at,
-          students!inner ( first_name ),
+          students!inner ( id, first_name ),
           parents!inner ( id, first_name, email ),
           programs!inner ( id, curriculum, runs_own_registration )
         `)
@@ -2256,6 +2311,7 @@ async function resolveClassPhotosAudience(
       if (isPartnerRun(r.programs)) continue;
       regs.push({
         program_id: r.program_id,
+        student_id: r.students?.id,
         parent_id: r.parents.id,
         parent_email: r.parents.email ?? null,
         parent_first_name: r.parents.first_name ?? null,
@@ -2272,6 +2328,7 @@ async function resolveClassPhotosAudience(
     parent_email: rec.parent_email,
     parent_first_name: rec.parent_first_name,
     child_first_name: formatChildNameList(rec.child_first_names) || null,
+    children: rec.children,
     program_name: rec.program_name,
     program_start_date: "",
     program_end_date: "",
@@ -2902,6 +2959,7 @@ async function resolveRecapAudience(
           parent_email: agg.parent.email,
           parent_first_name: agg.parent.first_name,
           child_first_name: agg.student.first_name,
+          children: [agg.student],
           program_name: first.curriculum_name ?? "your camp",
           program_start_date: formatDate(runStart),
           program_end_date: formatDate(runEnd),
@@ -2982,6 +3040,7 @@ async function resolveRecapAudience(
           parent_email: r.parents.email,
           parent_first_name: r.parents.first_name,
           child_first_name: r.students.first_name,
+          children: [r.students],
           program_name: meta.curriculum ?? "your program",
           program_start_date: meta.first_session_date ? formatDate(meta.first_session_date) : "",
           program_end_date: meta.last_session_date ? formatDate(meta.last_session_date) : "",
@@ -4442,20 +4501,22 @@ async function resolveCampDayOneAudience(
     .in("program_id", [...due.keys()]);
   if (rErr) throw rErr;
 
-  const fams = new Map<string, { p: any; parent: any; names: string[] }>();
+  const fams = new Map<string, { p: any; parent: any; names: string[]; kids: ChildRef[] }>();
   for (const r of (regs ?? []) as any[]) {
     if (!r.parents?.email) continue;
     const k = `${r.program_id}|${r.parents.id}`;
     let f = fams.get(k);
-    if (!f) { f = { p: due.get(r.program_id), parent: r.parents, names: [] }; fams.set(k, f); }
+    if (!f) { f = { p: due.get(r.program_id), parent: r.parents, names: [], kids: [] }; fams.set(k, f); }
     if (r.students?.first_name && !f.names.includes(r.students.first_name)) f.names.push(r.students.first_name);
+    f.kids.push(r.students);
   }
-  return [...fams.values()].map(({ p, parent, names }) => ({
+  return [...fams.values()].map(({ p, parent, names, kids }) => ({
     context_key: `program:${p.id}:parent:${parent.id}:check_in_camp`,
     parent_id: parent.id,
     parent_email: parent.email,
     parent_first_name: parent.first_name,
     child_first_name: formatChildNameList(names) || null,
+    children: kids,
     program_name: p.curriculum ?? "camp",
     program_start_date: formatDate(p.first_day),
     program_end_date: "",
@@ -4814,16 +4875,19 @@ async function resolveNoSchoolDayAudience(
         if (!isPartnerRun(p)) {
           const { data: regs, error: regErr } = await supabase
             .from("registrations")
-            .select("parents!inner ( id, first_name, email )")
+            .select("students!inner ( id, first_name ), parents!inner ( id, first_name, email )")
             .eq("organization_id", a.organization_id)
             .eq("program_id", p.id)
             .eq("status", "confirmed");
           if (regErr) throw regErr;
-          const seenParents = new Set<string>();
+          const kidsByParent = new Map<string, ChildRef[]>();
           for (const r of (regs ?? []) as any[]) {
             const par = r.parents;
-            if (!par?.email || seenParents.has(par.id)) continue;
-            seenParents.add(par.id);
+            if (!par?.email) continue;
+            const known = kidsByParent.get(par.id);
+            if (known) { known.push(r.students); continue; }
+            const kids: ChildRef[] = [r.students];
+            kidsByParent.set(par.id, kids);
             entries.push({
               ...base,
               context_key: `noschool:${period.startIso}:program:${p.id}:parent:${par.id}`,
@@ -4831,6 +4895,7 @@ async function resolveNoSchoolDayAudience(
               parent_email: par.email,
               parent_first_name: par.first_name ?? null,
               child_first_name: null,
+              children: kids,
               recipient_role: "parent",
             });
           }
