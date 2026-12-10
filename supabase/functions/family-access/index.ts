@@ -64,24 +64,17 @@ serve(async (req: Request) => {
     if (body.action === 'invite') {
       const kids = [...new Set((Array.isArray(body.student_ids) ? body.student_ids : [body.student_id]).map(String))] as string[];
       if (!kids.length || kids.length > 10 || !kids.every((k) => UUID_RE.test(k))) return json({ error: SORRY }, 400);
-      // Each child is checked on its own: the do-not-release list is per child, so
-      // one refusal must not stop the others, nor be quietly skipped.
-      const made: Array<{ id: string; student_id: string }> = [];
-      const refused: Array<{ student_id: string; error: string }> = [];
-      for (const student_id of kids) {
-        const { data: id, error } = await caller.rpc('invite_student_parent', {
-          p_student_id: student_id,
-          p_first_name: String(body.first_name ?? '').slice(0, 80),
-          p_last_name: String(body.last_name ?? '').slice(0, 80),
-          p_email: String(body.email ?? '').slice(0, 200),
-        });
-        if (error) {
-          // PF001 is written for a parent; anything else carries internals.
-          console.warn('[family-access] invite refused', error.code, error.message);
-          refused.push({ student_id, error: error.code === 'PF001' ? error.message : SORRY });
-        } else made.push({ id: id as string, student_id });
+      const { data: made, error } = await caller.rpc('invite_student_parents', {
+        p_student_ids: kids,
+        p_first_name: String(body.first_name ?? '').slice(0, 80),
+        p_last_name: String(body.last_name ?? '').slice(0, 80),
+        p_email: String(body.email ?? '').slice(0, 200),
+      }) as { data: Array<{ id: string; student_id: string }> | null; error: { code: string; message: string } | null };
+      if (error || !made) {
+        // PF001 is written for a parent; anything else carries internals.
+        console.warn('[family-access] invite refused', error?.code, error?.message);
+        return json({ error: error?.code === 'PF001' ? error.message : SORRY }, 400);
       }
-      if (!made.length) return json({ error: refused[0].error }, 400);
       const { data: rows } = await admin.from('student_parents').select('id, sent_at').in('id', made.map((m) => m.id));
       // Once a day per invite: it goes out in the provider's name.
       const recent = new Set((rows ?? []).filter((r) => r.sent_at && Date.now() - Date.parse(r.sent_at) < 20 * 3_600_000).map((r) => r.id));
@@ -92,7 +85,7 @@ serve(async (req: Request) => {
       const r = await sendOtherParentInvites(admin, due.map((m) => m.id));
       if (r.suppressed) return json({ error: 'This test site does not email that address.' }, 400);
       if (!r.sent) return json({ error: "We couldn't send that email. Please check the address and try again." }, 502);
-      return json({ ok: true, emailed: due.map((m) => m.student_id), refused });
+      return json({ ok: true, emailed: due.filter((m) => r.ids.includes(m.id)).map((m) => m.student_id) });
     }
 
     const studentId = String(body.student_id ?? '');

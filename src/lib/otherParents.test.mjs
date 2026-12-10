@@ -24,6 +24,10 @@ test('somebody who already has the login is not offered it', () => {
   const rows = [{ student_id: 'a', invited_email: 'dan@x.com' }];
   assert.deepEqual(suggestParents([{ id: 'a', guardian: dan }, { id: 'b', guardian: eve }], rows).map((s) => s.first), ['Eve']);
 });
+test('a sibling whose other guardian has no email, or who has a do-not-release list, is not pre-ticked', () => {
+  const kids = [{ id: 'a', guardian: dan }, { id: 'b', guardian: { first_name: 'Eve', last_name: 'S' } }, { id: 'c', restricted: true }];
+  assert.deepEqual(suggestParents(kids, []).map((x) => x.kidIds), [['a']]);
+});
 test('names read as a sentence', () => {
   assert.equal(nameList(['Otto', 'Skip']), 'Otto and Skip');
   assert.equal(nameList(['Otto', 'Otto']), 'Otto');

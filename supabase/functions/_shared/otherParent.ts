@@ -154,8 +154,8 @@ interface InviteRow {
  * back, which also keeps the invite from being usable.
  */
 export async function sendOtherParentInvites(admin: SupabaseClient, ids: string[]):
-  Promise<{ sent: number; failed: number; suppressed: number }> {
-  const out = { sent: 0, failed: 0, suppressed: 0 };
+  Promise<{ sent: number; failed: number; suppressed: number; ids: string[] }> {
+  const out = { sent: 0, failed: 0, suppressed: 0, ids: [] as string[] }; // ids: the invites that went out
   if (!ids.length) return out;
   const { data, error } = await admin.from('student_parents').select('*').in('id', ids)
     .is('removed_at', null).is('accepted_at', null);
@@ -200,7 +200,7 @@ export async function sendOtherParentInvites(admin: SupabaseClient, ids: string[
     } catch (e) {
       result = { ok: false, error: (e as Error).message };
     }
-    if (result.ok) { out.sent++; continue; }
+    if (result.ok) { out.sent++; out.ids.push(...rows.map((r) => r.id)); continue; }
     if (result.suppressed) out.suppressed++; else out.failed++;
     console.error('[otherParent] invite not sent', first.id, result.error);
     for (const r of rows) {

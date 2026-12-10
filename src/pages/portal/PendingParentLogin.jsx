@@ -55,10 +55,7 @@ export default function PendingParentLogin({ parentId, orgId }) {
           setMsg({ id: p.email, text: detail?.error || SORRY });
           return;
         }
-        // A child it was refused for stays here with the reason.
-        const refused = data.refused || [];
-        left = p.rows.filter((r) => refused.some((x) => x.student_id === r.student_id));
-        if (left.length) setMsg({ id: p.email, text: refused[0].error });
+        left = p.rows.filter((r) => data.emailed && !data.emailed.includes(r.student_id));
         setDone(`We emailed ${p.first} at ${p.email}.`);
       } else {
         for (const r of p.rows) {

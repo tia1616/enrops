@@ -20,21 +20,28 @@ export function groupLogins(rows) {
 }
 
 /**
- * Second guardians already on file who could be offered a login. `kidIds` is who
- * they would see: every child, except one whose own second guardian is somebody
- * else (siblings do not always share the same two parents) or whom they already
- * have. kids: [{ id, guardian }], rows: student_parents.
+ * Second guardians already on file who could be offered a login, with the
+ * children to tick for them. A child is left unticked when their own second
+ * guardian is somebody else (siblings do not always share the same two parents)
+ * or they have a do-not-release list: that is for the parent to tick, not us.
+ * Somebody with a login already has their own card, so is not offered again.
+ * kids: [{ id, guardian, restricted }], rows: student_parents.
  */
 export function suggestParents(kids, rows) {
   const out = new Map();
-  for (const { id, guardian: g } of kids || []) {
+  for (const { guardian: g } of kids || []) {
     const email = key(g?.email);
     if (!g?.first_name || !email || out.has(email)) continue;
-    const has = (kid) => (rows || []).some((r) => r.student_id === kid && key(r.invited_email) === email);
-    if (has(id)) continue;
+    if ((rows || []).some((r) => key(r.invited_email) === email)) continue;
+    const theirs = (k) => {
+      if (k.restricted) return false;
+      if (key(k.guardian?.email)) return key(k.guardian.email) === email;
+      return !k.guardian?.first_name
+        || (key(k.guardian.first_name) === key(g.first_name) && key(k.guardian.last_name) === key(g.last_name));
+    };
     out.set(email, {
       first: g.first_name.trim(), last: String(g.last_name ?? '').trim(), email: String(g.email).trim(),
-      kidIds: kids.filter((k) => !has(k.id) && (!key(k.guardian?.email) || key(k.guardian.email) === email)).map((k) => k.id),
+      kidIds: kids.filter(theirs).map((k) => k.id),
     });
   }
   return [...out.values()];

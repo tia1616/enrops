@@ -5,7 +5,7 @@
 // Only a child's own parent sees them here: a child somebody else shared with
 // you is not yours to share on. The rules (not your own email, not somebody on
 // the do-not-release list) are the database's; its sentences are shown as they come.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase.js';
 import { pickupChildren } from '../../lib/parentHome.js';
 import { groupLogins, nameList, suggestParents } from '../../lib/otherParents.js';
@@ -16,11 +16,16 @@ const OUTLINE = 'min-h-[44px] rounded-xl border-2 border-j2s-purple/30 px-4 py-2
 const LINK = 'min-h-[44px] text-sm font-semibold text-j2s-purple hover:underline disabled:opacity-50';
 
 export default function OtherParentSettings({ parentId, enrollments }) {
-  const [data, setData] = useState(null); // { own: [{ id, guardian }], rows }; null = not loaded (or could not be)
-  const [form, setForm] = useState(null); // { first_name, last_name, email, kidIds }
+  const [data, setData] = useState(null); // { own: [{ id, guardian, restricted }], rows }; null = not loaded (or could not be)
+  const [form, setForm] = useState(null); // { first_name, last_name, email, kidIds, options: the children to choose from }
   const [removing, setRemoving] = useState(null); // { email, ids: [student_parents.id] }
   const [busy, setBusy] = useState('');
-  const [msg, setMsg] = useState(null); // { done, error }
+  const [msg, setMsg] = useState(null); // { at: email of the card it is about, done, error }
+
+  const bottom = useRef(null);
+  // The form opens under every card, which on a phone is off the screen.
+  const opened = !!form;
+  useEffect(() => { if (opened) bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [opened]);
 
   const shown = pickupChildren(enrollments);
   const idKey = shown.map((k) => k.id).join(',');
@@ -30,36 +35,41 @@ export default function OtherParentSettings({ parentId, enrollments }) {
     const ids = idKey.split(',');
     const [st, con, sp] = await Promise.all([
       supabase.from('students').select('id').eq('parent_id', parentId).in('id', ids),
-      supabase.from('student_contacts').select('student_id, first_name, last_name, email')
-        .in('student_id', ids).eq('role', 'guardian').order('sort_order'),
+      supabase.from('student_contacts').select('student_id, role, first_name, last_name, email')
+        .in('student_id', ids).in('role', ['guardian', 'do_not_release']).order('sort_order'),
       supabase.from('student_parents')
         .select('id, student_id, invited_first_name, invited_last_name, invited_email, sent_at, accepted_at')
         .in('student_id', ids).is('removed_at', null).order('created_at'),
     ]);
-    if (st.error || sp.error) {
-      console.warn('[other parent] could not load:', (st.error || sp.error).message);
+    // Without the contacts we could not say who to leave unticked.
+    const err = st.error || sp.error || con.error;
+    if (err) {
+      console.warn('[other parent] could not load:', err.message);
       return;
     }
-    const own = (st.data || []).map((s) => ({ id: s.id, guardian: (con.data || []).find((c) => c.student_id === s.id) }));
-    // A guardian only pre-fills the form, so that read failing costs nothing else.
+    const contact = (id, role) => (con.data || []).find((c) => c.student_id === id && c.role === role);
+    const own = (st.data || []).map((s) => ({ id: s.id, guardian: contact(s.id, 'guardian'), restricted: !!contact(s.id, 'do_not_release') }));
     setData({ own, rows: (sp.data || []).filter((r) => own.some((o) => o.id === r.student_id)) });
   }, [parentId, idKey]);
   useEffect(() => { load(); }, [load]);
 
   const kids = shown.map((k) => ({ ...k, own: data?.own.find((o) => o.id === k.id) })).filter((k) => k.own)
     .map((k) => ({
-      id: k.id, guardian: k.own.guardian,
-      name: k.student.first_name || 'Your child',
+      id: k.id, guardian: k.own.guardian, restricted: k.own.restricted,
       label: k.className ? `${k.student.first_name} (${k.className})` : k.student.first_name || 'Your child',
     }));
   if (!kids.length) return null;
-  const namesOf = (ids) => nameList(kids.filter((k) => ids.includes(k.id)).map((k) => k.name));
+  const namesOf = (ids) => nameList(kids.filter((k) => ids.includes(k.id)).map((k) => k.label));
   const people = groupLogins(data.rows);
   const suggested = suggestParents(kids, data.rows);
 
   function start(p) {
     setMsg(null); setRemoving(null);
-    setForm({ first_name: p?.first ?? '', last_name: p?.last ?? '', email: p?.email ?? '', kidIds: p?.kidIds ?? kids.map((k) => k.id) });
+    const options = p?.options ?? kids;
+    // Somebody on a do-not-release list may be the very person being added, under
+    // a spelling the list would not catch. The parent ticks that child themselves.
+    const ticked = options.length === 1 ? options : options.filter((k) => !k.restricted);
+    setForm({ first_name: p?.first ?? '', last_name: p?.last ?? '', email: p?.email ?? '', kidIds: p?.kidIds ?? ticked.map((k) => k.id), options });
   }
 
   async function send(who, kidIds, key) {
@@ -70,7 +80,7 @@ export default function OtherParentSettings({ parentId, enrollments }) {
     const bad = !first || !last ? 'Add their first and last name.'
       : !emailIsValid(email) ? EMAIL_LOOKS_WRONG
       : !kidIds.length ? 'Choose at least one child.' : null;
-    if (bad) { setMsg({ error: bad }); return; }
+    if (bad) { setMsg({ at: key, error: bad }); return; }
     setMsg(null); setBusy(key);
     try {
       const { data: res, error } = await supabase.functions.invoke('family-access', {
@@ -78,16 +88,16 @@ export default function OtherParentSettings({ parentId, enrollments }) {
       });
       if (error || !res?.ok) {
         const detail = await error?.context?.json?.().catch(() => null);
-        setMsg({ error: detail?.error || SORRY });
+        setMsg({ at: key, error: detail?.error || SORRY });
       } else {
         setForm(null);
         setMsg({
+          at: key,
           done: `We emailed ${first} at ${email}. They can sign in from that email to see ${namesOf(res.emailed)}.`,
-          error: (res.refused || []).map((x) => `${namesOf([x.student_id])}: ${x.error}`).join(' '),
         });
       }
     } catch {
-      setMsg({ error: SORRY });
+      setMsg({ at: key, error: SORRY });
     } finally {
       await load();
       setBusy('');
@@ -105,6 +115,7 @@ export default function OtherParentSettings({ parentId, enrollments }) {
       else gone.push(person.rows.find((r) => r.id === id).student_id);
     }
     setMsg({
+      at: person.email,
       done: gone.length ? `${person.first} no longer has access to ${namesOf(gone)}.` : '',
       error: failed ? SORRY : '',
     });
@@ -169,8 +180,8 @@ export default function OtherParentSettings({ parentId, enrollments }) {
                   )}
                   {rest.length > 0 && (
                     <button type="button" disabled={!!busy} className={LINK}
-                      onClick={() => start({ first: p.first, last: p.last, email: p.email, kidIds: rest.map((k) => k.id) })}>
-                      Add {nameList(rest.map((k) => k.name))}
+                      onClick={() => start({ first: p.first, last: p.last, email: p.email, options: rest })}>
+                      Add {nameList(rest.map((k) => k.label))}
                     </button>
                   )}
                   <button type="button" disabled={!!busy}
@@ -180,12 +191,13 @@ export default function OtherParentSettings({ parentId, enrollments }) {
                   </button>
                 </div>
               )}
+              {msg?.at === p.email && <Message msg={msg} />}
             </section>
           );
         })}
 
         {form ? (
-          <form className="grid gap-4 rounded-2xl border border-j2s-purple/10 bg-white p-5 shadow-card sm:grid-cols-2"
+          <form ref={bottom} className="grid scroll-mt-28 gap-4 rounded-2xl border border-j2s-purple/10 bg-white p-5 shadow-card sm:grid-cols-2"
             onSubmit={(e) => { e.preventDefault(); send(form, form.kidIds, 'new'); }}>
             {[['first_name', 'First name'], ['last_name', 'Last name'], ['email', 'Email']].map(([k, label]) => (
               <div key={k} className={k === 'email' ? 'sm:col-span-2' : ''}>
@@ -195,11 +207,11 @@ export default function OtherParentSettings({ parentId, enrollments }) {
                   autoComplete="off" disabled={!!busy} value={form[k]} onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} />
               </div>
             ))}
-            {kids.length > 1 && (
+            {(form.options.length > 1 || kids.length > 1) && (
               <fieldset className="sm:col-span-2">
                 <legend className="label-field">Which children can they see?</legend>
-                {kids.map((k) => (
-                  <KidBox key={k.id} label={k.label} checked={form.kidIds.includes(k.id)} disabled={!!busy}
+                {form.options.map((k) => (
+                  <KidBox key={k.id} label={k.label} hint={k.restricted ? 'Has a do-not-release list. Check it first.' : ''} checked={form.kidIds.includes(k.id)} disabled={!!busy}
                     onChange={() => setForm((f) => ({ ...f, kidIds: flip(f.kidIds, k.id) }))} />
                 ))}
               </fieldset>
@@ -223,18 +235,29 @@ export default function OtherParentSettings({ parentId, enrollments }) {
           </div>
         )}
 
-        {msg?.error && <p role="alert" className="text-sm font-semibold text-j2s-orange-dark">{msg.error}</p>}
-        {msg?.done && <p role="status" className="text-sm font-semibold text-j2s-purple">{msg.done}</p>}
+        {msg && !people.some((p) => p.email === msg.at) && <Message msg={msg} />}
       </div>
     </div>
   );
 }
 
-function KidBox({ label, checked, disabled, onChange }) {
+function Message({ msg }) {
+  return (
+    <>
+      {msg.error && <p role="alert" className="mt-2 text-sm font-semibold text-j2s-orange-dark">{msg.error}</p>}
+      {msg.done && <p role="status" className="mt-2 text-sm font-semibold text-j2s-purple">{msg.done}</p>}
+    </>
+  );
+}
+
+function KidBox({ label, hint, checked, disabled, onChange }) {
   return (
     <label className="flex min-h-[44px] cursor-pointer items-center gap-3 text-j2s-ink">
       <input type="checkbox" checked={checked} disabled={disabled} onChange={onChange} className="h-5 w-5 shrink-0 accent-j2s-purple" />
-      {label}
+      <span>
+        {label}
+        {hint && <span className="block text-sm text-j2s-ink/70">{hint}</span>}
+      </span>
     </label>
   );
 }
