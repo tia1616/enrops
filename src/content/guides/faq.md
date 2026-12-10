@@ -105,9 +105,9 @@ To see who has a login, or to end one, go to **Programs → Class rosters** and 
 ### Do both parents get class emails? {#faq-both-parents-emails}
 Yes, when the family has added the other parent's email. They can type it at checkout as the second parent or guardian, or give that parent their own login.
 
-The other parent gets whichever of these you have switched on in **Automations**: welcome, check-in, recap, and no-school day. Photo emails go to them too if they have their own login. Receipts, payment reminders, and everything else still go only to the parent who registered.
+The other parent gets whichever of these you have switched on in **Automations**: welcome, check-in, recap, and no-school day. Photo emails go to them too if they have their own login. Receipts and payment reminders go only to the parent who registered.
 
-Anyone on a child's do-not-release list never gets that child's emails. To be safe, neither does anyone who shares a first or last name with a person on it. If the family turns down or ends a parent's login, that parent's emails stop too.
+To be safe, if a family has anyone on a do-not-release list, these automatic copies go only to a parent they gave a login. If the family turns down or ends a parent's login, the copies to that parent stop too. A parent who registered the child themselves still gets their own emails. Messages you send with **Message families** aren't filtered by that list.
 
 ### Can I add or remove a family contact by hand? {#faq-contact-add-remove}
 Not yet from the Contacts screen. You can add a child to a roster by hand (see **Your rosters**).

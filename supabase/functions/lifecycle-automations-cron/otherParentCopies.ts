@@ -115,7 +115,7 @@ export async function buildOtherParentCopies<T extends CopyableEntry>(
 export function copyWhyLine(e: CopyableEntry): string {
   if (!e.copy_of) return "";
   const who = e.child_first_name?.trim();
-  return `You're getting this because you're listed as a parent or guardian${who ? ` for ${who}` : ""}. Not you? Reply and we'll stop.`;
+  return `You're getting this because you're listed as a parent or guardian${who ? ` for ${who}` : ""}. Not you? Reply and let us know.`;
 }
 
 /** Copies that may go now: see COPY_WINDOW_MS. One already in the ledger stays, so a failed one can retry. */

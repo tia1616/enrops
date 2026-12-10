@@ -9,14 +9,17 @@
 --
 -- These emails say where a child is and when, so every doubt ends in NO EMAIL.
 -- Never returned:
---   1. Anyone who could be a person on the do-not-release list. Wider on purpose
---      than the check at the door: ANY word of the name in common ("Mike Smith"
---      against "Michael Smith"), on this child's list or any sibling's (a guest
---      checkout files the same child twice, and only one copy has the list).
---      A relative who shares a surname with someone listed misses an email.
---      That is the cheaper mistake.
---   2. A parent whose login the family took away or turned down, by address or
---      by name: their typed contact can carry a different address.
+--   1. Any typed contact, when this child or a sibling has ANYONE on a
+--      do-not-release list. Names cannot settle who is who: lists hold "Mike" or
+--      "biological father" while the contact says "Michael Smith". Siblings
+--      count because a guest checkout files the same child twice and only one
+--      copy has the list. Such a family's second parent needs a login, which is
+--      the family saying yes to that person by name. A login parent is still
+--      dropped if any word of their name is on a list. The account holder, only
+--      on an exact match: relatives share their surname.
+--   2. A parent whose login the family took away or turned down, for this child
+--      or a sibling, by address or by name: their typed contact can carry a
+--      different address. A login given again for THIS child clears it.
 --   3. Anyone who marked one of these emails as spam.
 --   4. A placeholder import address, or one that is not an address.
 --   5. A typed contact who is the account holder or login parent again, at a
@@ -71,20 +74,28 @@ as $$
     select a.student_id, a.email
       from adults a
       join listed l on l.student_id = a.student_id
-       and (l.email = a.email
+       -- (a typed contact who is also the login parent is judged as one)
+       and (not exists (select 1 from adults me
+                         where me.student_id = a.student_id and me.email = a.email and me.can_sign_in)
+            or l.email = a.email
             or l.words && array_remove(regexp_split_to_array(
                  lower(coalesce(a.first_name, '') || ' ' || coalesce(a.last_name, '')), '[^[:alnum:]]+'), ''))
      where not a.is_owner
     union
     select a.student_id, a.email
       from adults a
+      join public.students sib on sib.parent_id = a.parent_id and sib.organization_id = p_org_id
      where a.is_owner
-       and private.on_do_not_release(a.student_id, a.first_name, a.last_name, a.email)
+       and private.on_do_not_release(sib.id, a.first_name, a.last_name, a.email)
     union
     -- The login the family ended or turned down, and has not given again.
     select a.student_id, a.email
       from adults a
-      join public.student_parents gone on gone.student_id = a.student_id and gone.removed_at is not null
+      join kids k on k.id = a.student_id
+      join public.students sib
+        on sib.id = k.id
+        or (sib.parent_id = k.parent_id and sib.organization_id = p_org_id)
+      join public.student_parents gone on gone.student_id = sib.id and gone.removed_at is not null
       left join public.parents gp on gp.id = gone.parent_id
      where not a.is_owner
        and (lower(btrim(gone.invited_email)) = a.email
@@ -95,7 +106,7 @@ as $$
                   private.norm_person_name(coalesce(gp.first_name, '') || ' ' || coalesce(gp.last_name, '')))))
        and not exists (
          select 1 from public.student_parents cur
-          where cur.student_id = gone.student_id and cur.removed_at is null
+          where cur.student_id = a.student_id and cur.removed_at is null
             and (lower(btrim(cur.invited_email)) = a.email or cur.parent_id in (gone.parent_id, a.parent_id)))
     union
     select a.student_id, a.email
@@ -120,6 +131,7 @@ as $$
          join public.parents ap on ap.id = acct.parent_id
         where acct.student_id = a.student_id
           and lower(btrim(ap.email)) <> a.email
+          and ap.email not ilike '%@import.local'
           and nullif(btrim(a.first_name), '') is not null and nullif(btrim(a.last_name), '') is not null
           and private.norm_person_name(coalesce(ap.first_name, '') || ' ' || coalesce(ap.last_name, ''))
             = private.norm_person_name(a.first_name || ' ' || a.last_name)))

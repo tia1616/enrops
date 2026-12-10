@@ -186,9 +186,9 @@ export default function DeliveryIssuesPanel({ org }) {
           programName,
           startDate,
           reason,
-          // A second parent's copy: their family DID get the email, the address
-          // to check is this one, and it can't be resent (delivery-issue-action).
-          hint: isCopy ? "Ask the family for the right address, or mark it handled." : hint,
+          // A second parent's copy: the address to check is this one, and it
+          // can't be resent (delivery-issue-action).
+          hint: isCopy && needsYou ? "Ask the family for the right address, or mark it handled." : hint,
           needsYou,
           isCopy,
           resendable: !isCopy && RESENDABLE_KEYS.has(autoKey.get(r.automation_id)),
@@ -247,7 +247,7 @@ export default function DeliveryIssuesPanel({ org }) {
         {familiesMissed > 0
           ? "These sends couldn't reach the family. Resend it, or mark it handled once you've followed up another way."
           : needsYou.length > 0
-          ? "The parent who registered still got it. Mark it handled once you've followed up."
+          ? "These were copies for a second parent. Mark it handled once you've followed up."
           : "A few sends hit a temporary snag and are retrying automatically — nothing to do."}
       </p>
 
