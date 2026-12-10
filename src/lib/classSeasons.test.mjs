@@ -1,6 +1,6 @@
 // Pins the one "which seasons are on sale" rule (classSeasons.js), and that it
 // orders seasons the same way as SQL term_for_date / term_ordinal (20261123d).
-import { termOrdinal, nextTerm, sortTerms, termChoices, isTermOnSale, isClassOnSale, classTermFor, isPastTerm, classSaleStatus } from "./classSeasons.js";
+import { termOrdinal, nextTerm, sortTerms, termChoices, isTermOnSale, isClassOnSale, classTermFor, termAfterDateChange, isPastTerm, classSaleStatus } from "./classSeasons.js";
 
 let pass = 0;
 let fail = 0;
@@ -99,6 +99,13 @@ eq(ranOut, null, "every month through 2055 has five seasons to choose from");
 
 eq(classTermFor(dates, null), "FA26", "no first day yet falls back to the open season");
 eq(classTermFor(manual, "2027-04-01"), "WI27", "a season-switching org files under its open season (unchanged)");
+
+eq(termAfterDateChange(dates, { current: "FA26", firstMeetingIso: "2027-09-07" }), "FA27", "a draft dated for next fall moves to next fall");
+eq(termAfterDateChange(dates, { current: "SU27", firstMeetingIso: "2027-08-31" }), "FA27", "a class moved to late August is Fall");
+eq(termAfterDateChange(dates, { current: "SU27", firstMeetingIso: "2027-08-05", oneTime: true }), "SU27", "a one-time August class stays Summer");
+eq(termAfterDateChange(dates, { current: "FA26", firstMeetingIso: null }), "FA26", "clearing the date moves nothing");
+eq(termAfterDateChange(manual, { current: "FA26", firstMeetingIso: "2027-09-07" }), "FA26", "a season-switching org's weekly class keeps the season they chose");
+eq(termAfterDateChange(manual, { current: "SP27", firstMeetingIso: "2027-08-09", camp: true }), "SU27", "a camp follows its dates for everyone");
 
 ok(isPastTerm(dates, "SU26"), "an earlier season is past");
 ok(!isPastTerm(dates, "WI27"), "a LATER season is never past");
