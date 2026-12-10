@@ -45,6 +45,9 @@ as $$
            null::uuid as parent_id, false as can_sign_in, false as is_owner
       from kids k
       join public.student_contacts sc on sc.student_id = k.id and sc.role = 'guardian'
+      left join public.parents own on own.id = k.parent_id
+     -- not the account holder typing themselves in: they are judged as the owner
+     where lower(btrim(sc.email)) is distinct from lower(btrim(own.email))
     union all
     select k.id, lower(btrim(p.email)), p.first_name, p.last_name, p.id, true, false
       from kids k
