@@ -629,6 +629,11 @@ export default function ProgramsCalendar() {
   const [switchResult, setSwitchResult] = useState(null); // { ok: bool, message }
   // A class whose new dates just moved it to another season: { term, name }.
   const [movedNotice, setMovedNotice] = useState(null);
+  const movedNoticeRef = useRef(null);
+  // She saved halfway down a long list and the list just changed under her.
+  useEffect(() => {
+    if (movedNotice) movedNoticeRef.current?.scrollIntoView({ block: "center" });
+  }, [movedNotice]);
 
   useEffect(() => {
     setActiveTerm(org?.active_registration_term ?? null);
@@ -1299,7 +1304,7 @@ export default function ProgramsCalendar() {
       )}
 
       {movedNotice && movedNotice.term === term && (
-        <div role="status" style={{ ...registrationBanner, background: "#f0f8f0", borderColor: "#bfd9bf", color: OK_GREEN }}>
+        <div ref={movedNoticeRef} role="status" style={{ ...registrationBanner, background: "#f0f8f0", borderColor: "#bfd9bf", color: OK_GREEN }}>
           ✓ Saved. {movedNotice.name} now starts in {formatTermLabel(movedNotice.term)}, so it moved here.
         </div>
       )}

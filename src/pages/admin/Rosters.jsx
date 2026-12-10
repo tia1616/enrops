@@ -2637,6 +2637,11 @@ function Inp({ value, onChange, placeholder, type = "text" }) {
 // ORDER to sort a timetable. Keeping the map here and the order there would be
 // two spellings of one week.
 
+// Which programs have a roster at all: everything but drafts (the reasoning is at
+// the query below). One string, so the term this opens on and the list it shows
+// cannot disagree about what counts.
+const ROSTER_PROGRAM_FILTER = 'status.is.null,status.not.in.("draft","archived")';
+
 function AfterschoolRostersSection({ org, canEdit }) {
   // The terms this provider has classes or camps in, read from the classes
   // themselves (the same list as Programs), so a new season shows up the moment
@@ -2694,7 +2699,25 @@ function AfterschoolRostersSection({ org, canEdit }) {
       const options = sortTerms(terms.map((t) => t.term));
       setTermOptions(options);
       if (options.length === 0) { setPrograms([]); return; }
-      setTerm(defaultTerm ?? options[options.length - 1]);
+      // Drafts count as a term but are left off this list, so a provider who has
+      // only drafted next season would open on an empty screen. Step back to the
+      // last season with a class in it, then forward. Almost always one check.
+      const start = options.includes(defaultTerm) ? defaultTerm : options[options.length - 1];
+      const at = options.indexOf(start);
+      const order = [start, ...options.slice(0, at).reverse(), ...options.slice(at + 1)];
+      let opensOn = start;
+      for (const t of order) {
+        const { count, error: cErr } = await supabase
+          .from("programs")
+          .select("id", { count: "exact", head: true })
+          .eq("organization_id", org.id)
+          .or(ROSTER_PROGRAM_FILTER)
+          .eq("term", t);
+        if (cancelled) return;
+        if (cErr) break; // can't check: open on the usual one, whose own load reports it
+        if (count > 0) { opensOn = t; break; }
+      }
+      setTerm(opensOn);
     })();
     return () => { cancelled = true; };
   }, [org?.id]);
@@ -2748,7 +2771,7 @@ function AfterschoolRostersSection({ org, canEdit }) {
           // exists to remove, so it must not be reintroduced one status over. No
           // null-status rows exist today and both creators set it explicitly, so
           // this is a guard rather than a repair.
-          .or('status.is.null,status.not.in.("draft","archived")')
+          .or(ROSTER_PROGRAM_FILTER)
           .eq("term", term);
         if (pErr) throw pErr;
         const ids = (progRows ?? []).map((p) => p.id);
