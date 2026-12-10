@@ -1,6 +1,6 @@
 // family-access — a parent managing who else can see their child (20261210a).
 //
-//   { action: 'invite', student_id, first_name, last_name, email }
+//   { action: 'invite', student_ids (or one student_id), first_name, last_name, email }
 //       Gives the other parent their own login. Sending it again re-sends.
 //   { action: 'pickup_changed', student_id }
 //       Called after a pickup save; emails the child's other parent(s).
@@ -61,31 +61,42 @@ serve(async (req: Request) => {
       return json({ ok: true, unchanged: !(ids as string[]).length, ...sent });
     }
 
-    const studentId = String(body.student_id ?? '');
-    if (!UUID_RE.test(studentId)) return json({ error: SORRY }, 400);
-
     if (body.action === 'invite') {
-      const { data: id, error } = await caller.rpc('invite_student_parent', {
-        p_student_id: studentId,
-        p_first_name: String(body.first_name ?? '').slice(0, 80),
-        p_last_name: String(body.last_name ?? '').slice(0, 80),
-        p_email: String(body.email ?? '').slice(0, 200),
-      });
-      if (error) {
-        // PF001 is written for a parent; anything else carries internals.
-        console.warn('[family-access] invite refused', error.code, error.message);
-        return json({ error: error.code === 'PF001' ? error.message : SORRY }, 400);
+      const kids = [...new Set((Array.isArray(body.student_ids) ? body.student_ids : [body.student_id]).map(String))] as string[];
+      if (!kids.length || kids.length > 10 || !kids.every((k) => UUID_RE.test(k))) return json({ error: SORRY }, 400);
+      // Each child is checked on its own: the do-not-release list is per child, so
+      // one refusal must not stop the others, nor be quietly skipped.
+      const made: Array<{ id: string; student_id: string }> = [];
+      const refused: Array<{ student_id: string; error: string }> = [];
+      for (const student_id of kids) {
+        const { data: id, error } = await caller.rpc('invite_student_parent', {
+          p_student_id: student_id,
+          p_first_name: String(body.first_name ?? '').slice(0, 80),
+          p_last_name: String(body.last_name ?? '').slice(0, 80),
+          p_email: String(body.email ?? '').slice(0, 200),
+        });
+        if (error) {
+          // PF001 is written for a parent; anything else carries internals.
+          console.warn('[family-access] invite refused', error.code, error.message);
+          refused.push({ student_id, error: error.code === 'PF001' ? error.message : SORRY });
+        } else made.push({ id: id as string, student_id });
       }
-      const { data: row } = await admin.from('student_parents').select('sent_at').eq('id', id).maybeSingle();
+      if (!made.length) return json({ error: refused[0].error }, 400);
+      const { data: rows } = await admin.from('student_parents').select('id, sent_at').in('id', made.map((m) => m.id));
       // Once a day per invite: it goes out in the provider's name.
-      if (row?.sent_at && Date.now() - Date.parse(row.sent_at) < 20 * 3_600_000) {
+      const recent = new Set((rows ?? []).filter((r) => r.sent_at && Date.now() - Date.parse(r.sent_at) < 20 * 3_600_000).map((r) => r.id));
+      const due = made.filter((m) => !recent.has(m.id));
+      if (!due.length) {
         return json({ error: 'We already emailed them today. They can sign in any time with that email address, or you can send it again tomorrow.' }, 400);
       }
-      const r = await sendOtherParentInvites(admin, [id as string]);
+      const r = await sendOtherParentInvites(admin, due.map((m) => m.id));
       if (r.suppressed) return json({ error: 'This test site does not email that address.' }, 400);
       if (!r.sent) return json({ error: "We couldn't send that email. Please check the address and try again." }, 502);
-      return json({ ok: true, id });
+      return json({ ok: true, emailed: due.map((m) => m.student_id), refused });
     }
+
+    const studentId = String(body.student_id ?? '');
+    if (!UUID_RE.test(studentId)) return json({ error: SORRY }, 400);
 
     if (body.action === 'pickup_changed') {
       const [{ data: can }, { data: me }] = await Promise.all([
