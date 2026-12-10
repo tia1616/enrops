@@ -166,6 +166,19 @@ export function classTermFor(org, firstMeetingIso, { weekly = true } = {}) {
   return weekly && String(firstMeetingIso).trim().slice(5, 7) === "08" ? nextTerm(term) : term;
 }
 
+// The season an EXISTING class belongs in after its dates are edited. A draft can
+// be saved before it has a date, and any class can be moved, so the season it was
+// created under can stop matching: a class left under Fall 2026 but dated
+// September 2027 reads the wrong year's school calendar and sits in the wrong
+// list. Same rules the builder files a new one by. A season-switching provider's
+// WEEKLY class keeps the season they chose, because they file by hand.
+export function termAfterDateChange(org, { current, firstMeetingIso, camp = false, oneTime = false }) {
+  if (!firstMeetingIso) return current;
+  if (camp) return campTermForDate(firstMeetingIso) || current;
+  if (!followsDates(org)) return current;
+  return classTermFor(org, firstMeetingIso, { weekly: !oneTime }) || current;
+}
+
 // Has this class's season already ended? A LATER season is never "past" (an
 // instructor's Winter class is upcoming during Fall, not history).
 export function isPastTerm(org, term) {

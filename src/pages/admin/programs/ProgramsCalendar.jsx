@@ -36,7 +36,7 @@ import { buildCatalogUrl } from "../../../lib/regLinks.js";
 import { WAITLIST_STATUS } from "../../../lib/waitlistState.js";
 import { enrolledSeats, enrollmentBreakdown } from "../../../lib/enrollmentSummary.js";
 import { fetchOrgTerms, formatTermLabel } from "../../../lib/terms.js";
-import { isTermOnSale, classSaleStatus } from "../../../lib/classSeasons.js";
+import { isTermOnSale, classSaleStatus, termAfterDateChange } from "../../../lib/classSeasons.js";
 import { getPermissions } from "../../../lib/permissions.js";
 import { pixelWorkflowCreated } from "../../../lib/metaPixel.js";
 // Only the two helpers this file does not already have of its own. Its local
@@ -458,6 +458,16 @@ export default function ProgramsCalendar() {
         .eq("id", programId).maybeSingle();
       if (row) stored = row;
     }
+    // NEW DATES PUT IT IN ANOTHER SEASON. This page shows one season at a time, so
+    // open the one it moved to: left here the row would vanish on the next load
+    // and look deleted. The reload reads its new dates fresh.
+    if (patch.term && patch.term !== term) {
+      const moved = programs.find((p) => p.id === programId);
+      await addTermToPicker(patch.term);
+      setMovedNotice({ term: patch.term, name: moved?.curriculum || "This class" });
+      setTerm(patch.term);
+      return { datesStale: false };
+    }
     setPrograms((prev) => prev.map((p) => (p.id === programId ? { ...p, ...patch, ...stored } : p)));
     // The derived session dates + "N sessions" count shown on the row (the pill, the
     // expanded dates list, Copy list) come from a bulk per-term RPC loaded once, so any
@@ -617,6 +627,8 @@ export default function ProgramsCalendar() {
   const [activeTermOpenCount, setActiveTermOpenCount] = useState(null); // null = not loaded yet
   const [switchingTerm, setSwitchingTerm] = useState(false);
   const [switchResult, setSwitchResult] = useState(null); // { ok: bool, message }
+  // A class whose new dates just moved it to another season: { term, name }.
+  const [movedNotice, setMovedNotice] = useState(null);
 
   useEffect(() => {
     setActiveTerm(org?.active_registration_term ?? null);
@@ -1156,7 +1168,7 @@ export default function ProgramsCalendar() {
               + Add camp
             </Link>
           )}
-          <select value={term ?? ""} onChange={(e) => setTerm(e.target.value)} style={selectStyle}>
+          <select value={term ?? ""} onChange={(e) => { setTerm(e.target.value); setMovedNotice(null); }} style={selectStyle}>
             {!term && <option value="">{termsLoaded ? "No terms yet" : "Loading terms…"}</option>}
             {termOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
           </select>
@@ -1283,6 +1295,12 @@ export default function ProgramsCalendar() {
           color: switchResult.ok ? OK_GREEN : "#b53737",
         }}>
           {switchResult.ok ? "✓ " : ""}{switchResult.message}
+        </div>
+      )}
+
+      {movedNotice && movedNotice.term === term && (
+        <div role="status" style={{ ...registrationBanner, background: "#f0f8f0", borderColor: "#bfd9bf", color: OK_GREEN }}>
+          ✓ Saved. {movedNotice.name} now starts in {formatTermLabel(movedNotice.term)}, so it moved here.
         </div>
       )}
 
@@ -2337,6 +2355,27 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
   const [copyResult, setCopyResult] = useState(null); // { ok: bool, message }
   const copyTargetTerm = composeCopyTerm(copySeason, copyYear);
 
+  // The season this class will be in once saved. Only an edit to WHEN it runs can
+  // move it; a price or room edit never does. Read by the preview below as well
+  // as the save, so the days it counts use the school year it is moving into.
+  const draftIsCamp = isCampProgram(program);
+  const draftFirstMeeting = firstMeetingDayOnOrAfter(
+    draft.first_session_date,
+    draftIsCamp ? (draft.class_days ?? []) : [draft.day_of_week].filter(Boolean),
+  ) || draft.first_session_date || null;
+  const draftDaysMoved =
+    (draft.first_session_date || "") !== (program.first_session_date || "")
+    || draft.day_of_week !== titleDay(program.day_of_week)
+    || (draft.class_days ?? []).join(",") !== (program.class_days ?? []).join(",");
+  const draftTerm = draftDaysMoved
+    ? termAfterDateChange(panelOrg, {
+      current: program.term,
+      firstMeetingIso: draftFirstMeeting,
+      camp: draftIsCamp,
+      oneTime: Number(draft.session_count) === 1,
+    })
+    : program.term;
+
   // Range mode live preview: as the operator types start/end, ask the DB to derive
   // the count + skipped no-school days for THIS location's calendar. Params-based
   // (preview_program_range_schedule) so it reflects the typed-but-unsaved dates,
@@ -2356,7 +2395,7 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
     supabase.rpc("preview_program_range_schedule", {
       p_organization_id: program.organization_id,
       p_location_id: draft.program_location_id,
-      p_term: program.term,
+      p_term: draftTerm,
       p_day_of_week: titleDay(draft.day_of_week),
       p_start_date: draft.first_session_date,
       p_end_date: draft.end_date,
@@ -2388,7 +2427,7 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
     // changes the count this preview is about to hand to the save.
     // class_days joins the deps as a STRING: it is an array, and a fresh array
     // with the same days would otherwise re-run this on every render.
-  }, [draft.schedule_mode, draft.day_of_week, draft.first_session_date, draft.end_date, draft.program_location_id, draft.early_release_start_time, program.organization_id, program.term, (draft.class_days ?? []).join(",")]);
+  }, [draft.schedule_mode, draft.day_of_week, draft.first_session_date, draft.end_date, draft.program_location_id, draft.early_release_start_time, program.organization_id, draftTerm, (draft.class_days ?? []).join(",")]);
 
   function set(field, value) {
     setDraft((d) => ({ ...d, [field]: value }));
@@ -2816,6 +2855,7 @@ function ExpandedProgramPanel({ program, dates, drift, districtHasCalendar, onUp
         setTimeout(() => setSavedFlash(false), 1500);
         return true; // nothing was unsaved; finally{} resets saving
       }
+      if (draftTerm && draftTerm !== program.term) changed.term = draftTerm;
       const saveResult = await onUpdate(program.id, changed);
       // Sync the draft to what was actually STORED for every field the
       // "unsaved schedule changes" banner compares, so a good save always clears
