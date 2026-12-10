@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { supportEmailOf } from '../../lib/supportContact.js';
 import { formatMoney } from '../../lib/pricing.js';
 import { formatTermLabel } from '../../lib/terms.js';
+import { campTermForDate } from '../../lib/programSchedule.js';
 import { getUserRoles } from '../../lib/useUserRoles.js';
 import { renderWaiverText } from '../../lib/waiverText.js';
 import { venueLabel } from '../../lib/roomLabel.js';
@@ -26,13 +27,6 @@ const TABS = [
   { key: 'settings', label: 'Settings' },
 ];
 
-// TERM_LABELS is a display nicety only; formatTermLabel() handles anything not
-// listed (an org on its own term codes). The old TERM_ORDER season sequence is
-// gone with the "next term" guess that used it.
-const TERM_LABELS = {
-  SU26: 'Summer 2026', FA26: 'Fall 2026', WI27: 'Winter 2027',
-  SP27: 'Spring 2027', SU27: 'Summer 2027',
-};
 const DAY_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 
 const PREF_OPTIONS = [
@@ -726,7 +720,7 @@ export default function Dashboard() {
           ),
           day: null,
           startTime: cs?.start_time, endTime: cs?.end_time,
-          term: 'SU26', firstDate: cs?.starts_on, lastDate: cs?.ends_on,
+          term: campTermForDate(cs?.starts_on), firstDate: cs?.starts_on, lastDate: cs?.ends_on,
           sessionType: cs?.session_type, weekNum: cs?.week_num,
           programId: null,
           sessionCount: sessions.length,
@@ -1043,7 +1037,7 @@ export default function Dashboard() {
         <Link to={`/${org.slug}`} className="mb-4 block rounded-2xl bg-j2s-purple px-5 py-4 text-white shadow-lg transition hover:bg-j2s-purple-dark hover:shadow-xl">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm font-bold">{TERM_LABELS[openRegTerm] || formatTermLabel(openRegTerm)} registration is open</p>
+              <p className="text-sm font-bold">{formatTermLabel(openRegTerm)} registration is open</p>
               <p className="mt-0.5 text-xs text-white/70">Secure your spot for the upcoming term</p>
             </div>
             <span className="shrink-0 rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-j2s-purple">Register →</span>
@@ -1449,7 +1443,7 @@ function ClassCard({ enrollment: e, expanded, onToggle }) {
           )}
           {e.sessionDates?.length === 0 && e.firstDate && !isCamp && <p>Starts {fmtDate(e.firstDate)}</p>}
           {isCamp && e.firstDate && e.lastDate && <p>{fmtDateShort(e.firstDate)}–{fmtDateShort(e.lastDate)}</p>}
-          {e.term && <p className="text-xs text-j2s-ink/40">{TERM_LABELS[e.term] || e.term}</p>}
+          {e.term && <p className="text-xs text-j2s-ink/40">{formatTermLabel(e.term)}</p>}
         </div>
 
         {(e.arrival || e.dismissal) && (

@@ -34,6 +34,8 @@ import {
 // to pull the family-facing components into its bundle.
 import { parseRegFields } from "../../lib/registrationFields.js";
 import { sortRosterPrograms, filterRosterPrograms } from "./rosterSearch.js";
+import { fetchOrgTerms, formatTermLabel } from "../../lib/terms.js";
+import { sortTerms } from "../../lib/classSeasons.js";
 // rosterSearch orders the LIST OF CLASSES; rosterOrder orders the CHILDREN
 // inside one of them, and says which of them belong there at all. Two
 // different questions, hence two modules.
@@ -2573,7 +2575,12 @@ function Inp({ value, onChange, placeholder, type = "text" }) {
 // two spellings of one week.
 
 function AfterschoolRostersSection({ org, canEdit }) {
-  const [term, setTerm] = useState("FA26");
+  // The terms this provider has classes or camps in, read from the classes
+  // themselves (the same list as Programs), so a new season shows up the moment
+  // something is in it. This was three typed-in terms ending at Spring 2027, and
+  // this screen is the only way to a class's families.
+  const [termOptions, setTermOptions] = useState([]);
+  const [term, setTerm] = useState(null); // null until the list is read
   const [programs, setPrograms] = useState(null);
   const [error, setError] = useState("");
   const [emailingProgram, setEmailingProgram] = useState(null);
@@ -2602,8 +2609,35 @@ function AfterschoolRostersSection({ org, canEdit }) {
   const clearPickNote = () => { pickNoteIds.current = new Set(); setPickNote(""); };
   const [query, setQuery] = useState("");
 
+  // Which terms there are, and which to open on: the one running today, else the
+  // next to start, else the last one that ran.
   useEffect(() => {
     if (!org?.id) return;
+    let cancelled = false;
+    (async () => {
+      setTerm(null);
+      setTermOptions([]);
+      setPrograms(null);
+      setError("");
+      const { terms, defaultTerm, error: termErr } = await fetchOrgTerms(org.id);
+      if (cancelled) return;
+      // A list we couldn't read is not a provider with no classes.
+      if (termErr) {
+        console.error("[Rosters] term list failed", termErr);
+        setError("Couldn't load your classes. Refresh the page to try again.");
+        setPrograms([]);
+        return;
+      }
+      const options = sortTerms(terms.map((t) => t.term));
+      setTermOptions(options);
+      if (options.length === 0) { setPrograms([]); return; }
+      setTerm(defaultTerm ?? options[options.length - 1]);
+    })();
+    return () => { cancelled = true; };
+  }, [org?.id]);
+
+  useEffect(() => {
+    if (!org?.id || !term) return;
     let cancelled = false;
     (async () => {
       setPrograms(null);
@@ -2895,11 +2929,11 @@ function AfterschoolRostersSection({ org, canEdit }) {
           {/* The note describes THIS term's list. Changing term discards the
               selection, so a sentence explaining why one of its classes was
               unticked would sit over a completely different set of classes. */}
-          <select value={term} onChange={(e) => { setTerm(e.target.value); setExpandedId(null); setPicked(new Set()); clearPickNote(); }} style={{ padding: "7px 10px", border: `1px solid ${RULE}`, borderRadius: 6, fontFamily: "inherit", fontSize: 13, background: "#fff", color: INK }}>
-            <option value="FA26">Fall 2026 (FA26)</option>
-            <option value="WI27">Winter 2027 (WI27)</option>
-            <option value="SP27">Spring 2027 (SP27)</option>
-          </select>
+          {termOptions.length > 0 && (
+            <select aria-label="Term" value={term ?? ""} onChange={(e) => { setTerm(e.target.value); setExpandedId(null); setPicked(new Set()); clearPickNote(); }} style={{ padding: "7px 10px", border: `1px solid ${RULE}`, borderRadius: 6, fontFamily: "inherit", fontSize: 13, background: "#fff", color: INK }}>
+              {termOptions.map((t) => <option key={t} value={t}>{formatTermLabel(t)}</option>)}
+            </select>
+          )}
         </div>
       </div>
 
@@ -2926,7 +2960,10 @@ function AfterschoolRostersSection({ org, canEdit }) {
       {programs === null && <div style={{ color: MUTED, fontSize: 13 }}>Loading…</div>}
       {programs !== null && programs.length === 0 && !error && (
         <div style={{ background: "#fff", border: `1px solid ${RULE}`, borderRadius: 12, padding: 20, color: MUTED, textAlign: "center", fontSize: 13 }}>
-          No after-school programs for {term} yet.
+          {/* "Published": drafts count as a term but are left off this list. */}
+          {term
+            ? `No published classes or camps in ${formatTermLabel(term)} yet.`
+            : "No classes or camps yet."}
         </div>
       )}
       {/* TWO DIFFERENT EMPTIES, and telling them apart is the whole point. "No
@@ -2936,7 +2973,7 @@ function AfterschoolRostersSection({ org, canEdit }) {
           The way out is in the message, not only in the box above. */}
       {programs !== null && programs.length > 0 && visible.length === 0 && !error && (
         <div style={{ background: "#fff", border: `1px solid ${RULE}`, borderRadius: 12, padding: 20, color: MUTED, textAlign: "center", fontSize: 13 }}>
-          No classes match &ldquo;{query.trim()}&rdquo; in {term}.{" "}
+          No classes match &ldquo;{query.trim()}&rdquo; in {formatTermLabel(term)}.{" "}
           <button
             type="button"
             onClick={() => setQuery("")}
