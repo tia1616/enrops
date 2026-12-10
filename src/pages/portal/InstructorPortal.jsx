@@ -4528,7 +4528,13 @@ function RosterSection({ campSessionId, programId, enrollment, startsOn, noun = 
 
             {rows.some((r) => r.id in outByReg) && (
               <div style={{ background: "#ffedd5", border: "1px solid #9a3412", color: "#9a3412", padding: 8, borderRadius: 6, marginBottom: 10, fontSize: 13, fontWeight: 600 }}>
-                Out {prettyDay(sessionDate)}: {rows.filter((r) => r.id in outByReg).map((r) => contactName(r.student ?? {})).join(", ")}
+                Out {prettyDay(sessionDate)}
+                {rows.filter((r) => r.id in outByReg).map((r) => (
+                  <div key={r.id} style={{ marginTop: 2 }}>
+                    {contactName(r.student ?? {})}
+                    {outByReg[r.id] && <span style={{ fontWeight: 400 }}>: {outByReg[r.id]}</span>}
+                  </div>
+                ))}
               </div>
             )}
             {outErr && (
@@ -4545,7 +4551,6 @@ function RosterSection({ campSessionId, programId, enrollment, startsOn, noun = 
                   contacts={contactsByStudent[r.student?.id] || []}
                   canRecord={canRecord && !isFutureSession}
                   orgAsksDismissal={orgAsksDismissal}
-                  absence={r.id in outByReg ? { day: prettyDay(sessionDate), note: outByReg[r.id] } : null}
                   attRecord={attByStudent[r.student?.id] || null}
                   saving={savingIds.has(r.student?.id)}
                   saveError={saveErrByStudent[r.student?.id] || ""}
@@ -4574,7 +4579,7 @@ function TelPhone({ phone }) {
 
 const contactName = (c) => `${c.first_name ?? ""} ${c.last_name ?? ""}`.trim();
 
-function CamperRow({ registration, contacts = [], canRecord = false, orgAsksDismissal = false, absence = null, attRecord = null, saving = false, saveError = "", onSave }) {
+function CamperRow({ registration, contacts = [], canRecord = false, orgAsksDismissal = false, attRecord = null, saving = false, saveError = "", onSave }) {
   const s = registration.student;
   if (!s) return null;
   const p = registration.parent;
@@ -4633,12 +4638,6 @@ function CamperRow({ registration, contacts = [], canRecord = false, orgAsksDism
           </div>
         </div>
       </div>
-
-      {absence && (
-        <div style={{ marginTop: 8, padding: "6px 10px", background: "#ffedd5", borderRadius: 4, fontSize: 13, color: "#9a3412" }}>
-          <strong>Out {absence.day}</strong>{absence.note ? <><br />Parent's note: {absence.note}</> : null}
-        </div>
-      )}
 
       {/* Parent contact — always show if we have a parent row at all.
           The instructor calls the parent first for pickup or anything
