@@ -168,10 +168,11 @@ export default function DeliveryIssuesPanel({ org }) {
         const childName = student?.first_name || null;
         const programName = camp?.curriculum_name || prog?.curriculum || null;
         const startDate = camp?.starts_on || prog?.first_session_date || null;
+        const isCopy = (r.context_key || "").includes(":other:");
         const { needsYou, reason, hint } = classifyFailure(r);
         return {
           id: r.id,
-          familyLabel: childName ? `${childName}'s family` : parentName,
+          familyLabel: childName ? `${childName}'s ${isCopy ? "second parent" : "family"}` : isCopy ? "A second parent" : parentName,
           email: r.email,
           // A transactional row (20260907a) has no automation to name it and
           // carries its own stored label instead. Without this it renders as the
@@ -185,9 +186,12 @@ export default function DeliveryIssuesPanel({ org }) {
           programName,
           startDate,
           reason,
-          hint,
+          // A second parent's copy: the address to check is this one, and it
+          // can't be resent (delivery-issue-action).
+          hint: isCopy && needsYou ? "Ask the family for the right address, or mark it handled." : hint,
           needsYou,
-          resendable: RESENDABLE_KEYS.has(autoKey.get(r.automation_id)),
+          isCopy,
+          resendable: !isCopy && RESENDABLE_KEYS.has(autoKey.get(r.automation_id)),
           when: ago(r.last_attempt_at),
         };
       });
@@ -215,6 +219,7 @@ export default function DeliveryIssuesPanel({ org }) {
   if (rows.length === 0) return null;
 
   const needsYou = rows.filter((r) => r.needsYou);
+  const familiesMissed = needsYou.filter((r) => !r.isCopy).length;
   const inProgress = rows.filter((r) => !r.needsYou);
 
   return (
@@ -231,14 +236,18 @@ export default function DeliveryIssuesPanel({ org }) {
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
         <span aria-hidden="true">⚠️</span>
         <h2 style={{ color: INK, fontSize: 16, fontWeight: 800, margin: 0 }}>
-          {needsYou.length > 0
-            ? `${needsYou.length} ${needsYou.length === 1 ? "family" : "families"} didn't get an email`
+          {familiesMissed > 0
+            ? `${familiesMissed} ${familiesMissed === 1 ? "family" : "families"} didn't get an email`
+            : needsYou.length > 0
+            ? `${needsYou.length} second ${needsYou.length === 1 ? "parent" : "parents"} didn't get an email`
             : "Delivery in progress"}
         </h2>
       </div>
       <p style={{ color: MUTED, fontSize: 13, margin: "0 0 12px", lineHeight: 1.5 }}>
-        {needsYou.length > 0
+        {familiesMissed > 0
           ? "These sends couldn't reach the family. Resend it, or mark it handled once you've followed up another way."
+          : needsYou.length > 0
+          ? "These were copies for a second parent. Mark it handled once you've followed up."
           : "A few sends hit a temporary snag and are retrying automatically — nothing to do."}
       </p>
 
@@ -278,6 +287,7 @@ function IssueRow({ r, tone, state, onAction }) {
           {r.programName
             ? `${r.programName}${r.startDate ? ` · starts ${r.startDate}` : ""}`
             : r.email}
+          {r.isCopy && r.programName ? ` · ${r.email}` : ""}
         </div>
         <div style={{ color: accent, fontSize: 13, fontWeight: 600 }}>
           {r.reason}

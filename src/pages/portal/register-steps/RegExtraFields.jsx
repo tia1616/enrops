@@ -317,7 +317,7 @@ export function GuardianSecondarySection({ config, value, onChange, checkoutNote
         {config.label || 'Second parent or guardian'}
         {!config.required && <span className="ml-2 text-sm font-normal text-j2s-ink/50">(optional)</span>}
       </h2>
-      <p className="mt-1 text-sm text-j2s-ink/60">Another adult who can receive updates about your child.</p>
+      <p className="mt-1 text-sm text-j2s-ink/60">Another adult for your child. Add their email and they&rsquo;ll get emails about your child&rsquo;s classes too.</p>
       {/* Checkout only (the family page uses this section too, where the
           sentence would point at itself): create-registration adds this person
           only to a child with no second guardian on file yet, so a returning
@@ -376,7 +376,7 @@ export function GuardianSecondarySection({ config, value, onChange, checkoutNote
         </fieldset>
       )}
       {loginOffer === 'later' && (g.email || '').trim() && (
-        <p className="help-text mt-3">Want to give them their own login? After you register, sign in and open your child's page.</p>
+        <p className="help-text mt-3">Want to give them their own login? After you register, sign in and go to Settings.</p>
       )}
     </div>
   );

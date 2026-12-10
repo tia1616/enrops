@@ -68,7 +68,7 @@ export function careChangedCopy(args: { by: string; child: string }) {
 
 type Copy = ReturnType<typeof inviteCopy>;
 
-function html(brand: OrgBrand, firstName: string, copy: Copy, url: string): string {
+function html(brand: OrgBrand, firstName: string, copy: Copy, url: string, footer: boolean): string {
   const logo = brand.logo_url
     ? `<img src="${esc(brand.logo_url)}" alt="${esc(brand.org_name)}" style="max-height:40px;margin-bottom:8px;">`
     : `<div style="color:${brand.accent_color};font-size:12px;font-weight:700;letter-spacing:2px;text-transform:uppercase;">${esc(brand.org_name)}</div>`;
@@ -89,13 +89,18 @@ function html(brand: OrgBrand, firstName: string, copy: Copy, url: string): stri
     ${copy.note ? p(copy.note, 13, '#6b6b6b') : ''}
     ${copy.after ? p(copy.after, 13, '#6b6b6b') : ''}
     ${renderSignatureBlock(brand)}
-    <div style="text-align:center;margin-top:20px;">${renderPlatformFooterHtml('parentPortal')}</div>
+    ${footer ? `<div style="text-align:center;margin-top:20px;">${renderPlatformFooterHtml('parentPortal')}</div>` : ''}
   </div>
 </div></body></html>`;
 }
 
+export const siteUrl = SITE;
+export { send as sendFamilyPortalEmail };
+
+/** `footer: false` for an instructor: the enrops line is for families and partners. */
 async function send(admin: SupabaseClient, brand: OrgBrand, args: {
   to: string; firstName: string; copy: Copy; url: string; source: SendSource; contextKey: string; parentId?: string | null;
+  footer?: boolean;
 }): Promise<{ ok: true } | { ok: false; error: string; suppressed?: boolean }> {
   if (!isEmailAllowed(args.to)) return { ok: false, error: 'suppressed by staging email allowlist', suppressed: true };
   let outcome: { ok: true; id: string | null } | { ok: false; error: string };
@@ -104,7 +109,7 @@ async function send(admin: SupabaseClient, brand: OrgBrand, args: {
       method: 'POST',
       // A checkout may be waiting on a pickup email. An invite is never cut short:
       // one that arrived but looked failed would be a login that does not work.
-      signal: args.source === 'pickup_changed' ? AbortSignal.timeout(8000) : undefined,
+      signal: args.source === 'other_parent_invite' ? undefined : AbortSignal.timeout(8000),
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${Deno.env.get('RESEND_API_KEY')}` },
       body: JSON.stringify({
         from: formatFromAddress(brand),
@@ -112,7 +117,7 @@ async function send(admin: SupabaseClient, brand: OrgBrand, args: {
         // never reply_to: it falls back to an enrops address
         reply_to: brand.tenant_reply_to ?? undefined,
         subject: args.copy.subject,
-        html: html(brand, args.firstName, args.copy, args.url),
+        html: html(brand, args.firstName, args.copy, args.url, args.footer !== false),
         tags: [{ name: 'type', value: args.source }],
       }),
     });
@@ -149,8 +154,8 @@ interface InviteRow {
  * back, which also keeps the invite from being usable.
  */
 export async function sendOtherParentInvites(admin: SupabaseClient, ids: string[]):
-  Promise<{ sent: number; failed: number; suppressed: number }> {
-  const out = { sent: 0, failed: 0, suppressed: 0 };
+  Promise<{ sent: number; failed: number; suppressed: number; ids: string[] }> {
+  const out = { sent: 0, failed: 0, suppressed: 0, ids: [] as string[] }; // ids: the invites that went out
   if (!ids.length) return out;
   const { data, error } = await admin.from('student_parents').select('*').in('id', ids)
     .is('removed_at', null).is('accepted_at', null);
@@ -195,7 +200,7 @@ export async function sendOtherParentInvites(admin: SupabaseClient, ids: string[
     } catch (e) {
       result = { ok: false, error: (e as Error).message };
     }
-    if (result.ok) { out.sent++; continue; }
+    if (result.ok) { out.sent++; out.ids.push(...rows.map((r) => r.id)); continue; }
     if (result.suppressed) out.suppressed++; else out.failed++;
     console.error('[otherParent] invite not sent', first.id, result.error);
     for (const r of rows) {

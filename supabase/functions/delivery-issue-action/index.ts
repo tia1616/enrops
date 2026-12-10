@@ -35,12 +35,14 @@ interface Body {
 }
 
 // context_key: camp:<csid>:parent:<pid>:student:<sid> | program:<pid>:parent:<pid>:student:<sid>[:suffix]
-function parseContextKey(ck: string): { kind: "camp" | "program" | null; refId: string | null; studentId: string | null } {
+// parentId is the parent who REGISTERED the child. rec.parent_id is who was
+// emailed, which is somebody else on the other parent's copy ([...]:other:<hash>).
+function parseContextKey(ck: string): { kind: "camp" | "program" | null; refId: string | null; parentId: string | null; studentId: string | null } {
   const p = (ck || "").split(":");
   if ((p[0] === "camp" || p[0] === "program") && p[2] === "parent" && p[4] === "student") {
-    return { kind: p[0] as "camp" | "program", refId: p[1], studentId: p[5] };
+    return { kind: p[0] as "camp" | "program", refId: p[1], parentId: p[3], studentId: p[5] };
   }
-  return { kind: null, refId: null, studentId: null };
+  return { kind: null, refId: null, parentId: null, studentId: null };
 }
 
 serve(async (req: Request) => {
@@ -126,9 +128,16 @@ serve(async (req: Request) => {
       return json({ ok: false, action, reason: "not_resendable_transactional" });
     }
 
+    // A second parent's copy is keyed by the address it went to, so a corrected
+    // address is a different row: resending this one can never work. The panel
+    // offers no button for these either.
+    if ((rec.context_key ?? "").includes(":other:")) {
+      return json({ ok: false, action, reason: "unsupported_context" });
+    }
+
     // Map the recipient back to its confirmed registration.
     const pk = parseContextKey(rec.context_key);
-    if (!pk.kind || !pk.refId || !pk.studentId) {
+    if (!pk.kind || !pk.refId || !pk.parentId || !pk.studentId) {
       return json({ ok: false, action, reason: "unsupported_context" });
     }
     const { data: reg } = await supabase
@@ -136,7 +145,7 @@ serve(async (req: Request) => {
       .select("id")
       .eq(pk.kind === "camp" ? "camp_session_id" : "program_id", pk.refId)
       .eq("student_id", pk.studentId)
-      .eq("parent_id", rec.parent_id)
+      .eq("parent_id", pk.parentId)
       .eq("organization_id", rec.organization_id)
       .eq("status", "confirmed")
       .maybeSingle();
@@ -160,7 +169,6 @@ serve(async (req: Request) => {
 
     // Fire event mode for just this registration. The cron's own send + upsert
     // flips the row to 'sent' when it goes out.
-    let sent = 0;
     let audience = 0;
     try {
       const resp = await fetch(`${SUPABASE_URL}/functions/v1/lifecycle-automations-cron`, {
@@ -170,14 +178,17 @@ serve(async (req: Request) => {
       });
       const data = await resp.json().catch(() => null);
       for (const a of data?.summary?.automations ?? []) {
-        sent += Number(a?.sent ?? 0);
         audience += Number(a?.audience ?? 0);
       }
     } catch (e) {
       console.error("[delivery-issue-action] event-mode invoke failed:", e);
     }
 
-    if (sent >= 1) {
+    // THIS row, not the run's count: one registration can email two parents, and
+    // the other one getting theirs is not this one getting theirs.
+    const { data: after } = await supabase
+      .from("automation_run_recipients").select("status").eq("id", recipientId).maybeSingle();
+    if (after?.status === "sent") {
       return json({ ok: true, action, status: "sent" });
     }
     // Nothing sent. Restore the prior cap (honest state), and tell the operator

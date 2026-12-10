@@ -38,6 +38,9 @@ export const SEND_SOURCES = {
   registration_moved: "Moved to another class",
   other_parent_invite: "Other parent invited",
   pickup_changed: "Pickup updated",
+  // These two go to the instructor (or the business), not the family.
+  absence_reported: "Absence reported",
+  absence_withdrawn: "Absence taken back",
 } as const;
 
 export type SendSource = keyof typeof SEND_SOURCES;

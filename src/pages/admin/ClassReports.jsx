@@ -423,6 +423,7 @@ function ClassReportPanel({ org, kind, classId, title, campMeta }) {
   const [roster, setRoster] = useState([]); // [{ registration_id, student_id, name, pickups:[], doNotRelease:[] }]
   const [dates, setDates] = useState([]); // meeting dates (ISO)
   const [recByKey, setRecByKey] = useState({}); // `${student_id}|${date}` -> attendance row
+  const [saidOut, setSaidOut] = useState({}); // `${student_id}|${date}` -> what the family said
   const [instructors, setInstructors] = useState({}); // id -> row
   const [selected, setSelected] = useState(null); // clicked grid cell -> detail panel
 
@@ -477,6 +478,15 @@ function ClassReportPanel({ org, kind, classId, title, campMeta }) {
           .eq(filterCol, classId);
         if (aErr) throw aErr;
 
+        // What families said ahead of time. Shown only where the instructor has
+        // recorded nothing: their record is what happened.
+        const { data: said, error: sErr } = await supabase
+          .from("absence_reports")
+          .select(`session_date, note, registrations!inner(student_id, ${filterCol})`)
+          .eq(`registrations.${filterCol}`, classId)
+          .is("withdrawn_at", null);
+        if (sErr) console.warn("[ClassReports] reported absences unavailable", sErr.message);
+
         // Instructors for name resolution (checked_in_by / released_by).
         const instrMap = {};
         const { data: instr } = await supabase
@@ -525,6 +535,7 @@ function ClassReportPanel({ org, kind, classId, title, campMeta }) {
         );
         setDates(meetingDates);
         setRecByKey(byKey);
+        setSaidOut(Object.fromEntries((said ?? []).map((r) => [`${r.registrations?.student_id}|${r.session_date}`, r.note || ""])));
         setInstructors(instrMap);
         setState({ loading: false, error: "" });
       } catch (e) {
@@ -586,7 +597,8 @@ function ClassReportPanel({ org, kind, classId, title, campMeta }) {
       const dnrSet = new Set(child.doNotRelease.map((s) => s.toLowerCase()));
       for (const d of dates) {
         const rec = recByKey[`${child.student_id}|${d}`];
-        const present = rec?.present == null ? "" : rec.present ? "Present" : "Absent";
+        const said = saidOut[`${child.student_id}|${d}`];
+        const present = rec?.present == null ? (said != null ? "Parent reported absent" : "") : rec.present ? "Present" : "Absent";
         const relName = (rec?.released_to_name ?? "").toLowerCase().trim();
         let flag = "";
         if (d <= today) {
@@ -682,7 +694,7 @@ function ClassReportPanel({ org, kind, classId, title, campMeta }) {
                           onClick={clickable ? () => setSelected({ childName: child.name, date: d, rec, dnrSet }) : undefined}
                           style={{ ...tdStyle, cursor: clickable ? "pointer" : "default" }}
                         >
-                          <Cell rec={rec} isPast={d <= today} dnrSet={dnrSet} />
+                          <Cell rec={rec} isPast={d <= today} dnrSet={dnrSet} said={saidOut[`${child.student_id}|${d}`]} />
                         </td>
                       );
                     })}
@@ -768,8 +780,9 @@ function FlagGroup({ color, label, items, render }) {
 
 // Compact cell visual only. Full detail (incl. which instructor) is one click
 // away in CellDetail, not a hover tooltip.
-function Cell({ rec, isPast, dnrSet }) {
+function Cell({ rec, isPast, dnrSet, said }) {
   if (!rec || rec.present == null) {
+    if (said != null) return <span style={{ color: MUTED }}>parent said out{said && <span style={{ display: "block", fontSize: 11 }}>{said}</span>}</span>;
     return <span style={{ color: isPast ? AMBER : "#c9c4b8" }}>{isPast ? "—" : ""}</span>;
   }
 

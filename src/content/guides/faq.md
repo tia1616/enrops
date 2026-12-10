@@ -96,11 +96,18 @@ They go to your page, tap sign in, and get a link by email. To nudge them, use *
 No. Checkout starts with **Let's start with your email**. A new family types their email and carries on. If we already know that email, they see **Welcome back!** and get a code by email. Typing it fills in their children's details from last time and keeps each child on the record they already have. They can tap **Skip the code, I'll type the details in** and check out as usual. Skipping never changes what's on file. A child added that way can show up in **Merge a child listed more than once**.
 
 ### Can a second parent get their own login? {#faq-second-parent}
-Yes. The parent who registered gives it to them, from their child's pickup page under **Other parent's login**. If they add a second parent at checkout, they're asked there too. If they weren't signed in at checkout, they confirm it the next time they sign in.
+Yes. The parent who registered gives it to them, from **Settings**, under **Other parent's login**. One invite covers every child they tick, so siblings don't need one each. If they add a second parent at checkout, they're asked there too. If they weren't signed in at checkout, they confirm it the next time they sign in.
 
-The other parent can see that child's classes, change who picks them up, and register them for more. They can't see the first parent's payments or the do-not-release list. When one of them changes pickup, the other gets an email.
+The other parent can see that child's classes, report an absence, change who picks them up, and register them for more. They can't see the first parent's payments or the do-not-release list. When one of them changes pickup, the other gets an email.
 
 To see who has a login, or to end one, go to **Programs → Class rosters** and expand the class. The child's row shows **Other parent's login** with a **Remove** button. Classes the other parent paid for stay booked.
+
+### Do both parents get class emails? {#faq-both-parents-emails}
+Yes, when the family has added the other parent's email. They can type it at checkout as the second parent or guardian, or give that parent their own login.
+
+The other parent gets whichever of these you have switched on in **Automations**: welcome, check-in, recap, and no-school day. Photo emails go to them too if they have their own login. Receipts and payment reminders go only to the parent who registered.
+
+To be safe, if a family has anyone on a do-not-release list, these automatic copies go only to a parent they gave a login. If the family turns down or ends a parent's login, the copies to that parent stop too. A parent who registered the child themselves still gets their own emails. Messages you send with **Message families** aren't filtered by that list.
 
 ### Can I add or remove a family contact by hand? {#faq-contact-add-remove}
 Not yet from the Contacts screen. You can add a child to a roster by hand (see **Your rosters**).
