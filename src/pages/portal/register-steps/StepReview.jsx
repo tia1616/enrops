@@ -35,6 +35,8 @@ const nm = (c) => `${c?.first_name ?? ''} ${c?.last_name ?? ''}`.trim();
 
 export default function StepReview({
   cart,
+  offerLogin = false,
+  confirmed = false, // signed in
   pricing,
   // curriculum_id -> prerequisite text, loaded this visit (curriculumPrereqs.js).
   // Defaulted so the screen renders without lines if it is ever mounted bare.
@@ -250,7 +252,9 @@ export default function StepReview({
           if (!seen.has(l.child_index)) { seen.add(l.child_index); kids.push(cart.children[l.child_index]); }
         }
         const g2 = cart.parent.guardian2 || {};
-        const hasG2 = (g2.first_name || '').trim().length > 0;
+        // Not saved on a child the other parent owns, so not listed for one.
+        const hasG2 = (g2.first_name || '').trim().length > 0
+          && cart.children.some((c) => !c.other_parents_child);
         const kidHasExtra = (c) =>
           c?.student?.dismissal_method || (c?.authorized_pickup || []).length > 0 || (c?.do_not_release || []).length > 0;
         if (!hasG2 && !kids.some(kidHasExtra)) return null;
@@ -261,6 +265,9 @@ export default function StepReview({
               <p className="mt-2 text-sm text-j2s-ink/80">
                 <span className="font-semibold">Second guardian:</span> {nm(g2)}
                 {g2.phone && ` · ${g2.phone}`}
+                {offerLogin && g2.give_login === true && g2.email && (confirmed
+                  ? ` · gets their own login at ${g2.email}`
+                  : ' · confirm their login when you sign in')}
               </p>
             )}
             {kids.filter(kidHasExtra).map((c, i) => (

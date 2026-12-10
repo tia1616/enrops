@@ -19,7 +19,7 @@
 // Deliberately its own route rather than a modal on the dashboard: the "please
 // update your info in your parent portal" email needs somewhere to link a family
 // straight to, per child.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabase.js';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -29,8 +29,17 @@ import {
 } from './register-steps/RegExtraFields.jsx';
 import {
   CARE_CONTACT_COLUMNS, careProblem, careRpcArgs, careSaveMessage,
-  doNotReleaseToSave, homeroomPatch, lockedDoNotRelease,
+  doNotReleaseToSave, homeroomPatch, lockedDoNotRelease, savableContacts, toRpcContact,
 } from '../../lib/studentCare.js';
+import { questionAppliesToCart } from '../../lib/registrationFields.js';
+import { isCampProgram } from '../../lib/programSchedule.js';
+import OtherParentLogin from './OtherParentLogin.jsx';
+
+// What the other parent is told about: how the child leaves and who may collect
+// them. Deliberately not the do-not-release list.
+const pickupFacts = (d) => JSON.stringify([
+  d?.dismissal_method || '', d?.aftercare_provider || '', savableContacts(d?.pickup).map(toRpcContact),
+]);
 
 export default function StudentCare() {
   const { org } = useOutletContext() ?? {};
@@ -47,6 +56,9 @@ export default function StudentCare() {
   // The homeroom value as LOADED, kept separately so the save can send the field
   // only when it actually changed rather than writing the whole row back.
   const [loadedHomeroom, setLoadedHomeroom] = useState('');
+  const [role, setRole] = useState(null); // 'owner' | 'shared' (the other parent) | null
+  const [saves, setSaves] = useState(0); // a save can end the other parent's access
+  const savedPickup = useRef('');
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -88,16 +100,16 @@ export default function StudentCare() {
       setNotFound(false);
       setLoadError('');
       try {
-        const [fieldsRes, stuRes, contactsRes] = await Promise.all([
+        const [fieldsRes, stuRes, contactsRes, meRes, regsRes] = await Promise.all([
           supabase.rpc('get_active_registration_fields', { p_org_id: org.id }),
-          // RLS does the authorization: parents_see_own_students is
-          // `parent_id = current_parent_id()`, so another family's child comes
-          // back as NO ROW rather than as data. The org filter is belt and
+          // RLS does the authorization: a family reads its own children and any
+          // another parent shared with it, so a stranger's child comes back as
+          // NO ROW rather than as data. The org filter is belt and
           // braces for a student row shared across... nothing, today - but it
           // costs nothing and states the tenancy this screen assumes.
           supabase
             .from('students')
-            .select('id, first_name, last_name, homeroom_teacher, dismissal_method, aftercare_provider')
+            .select('id, parent_id, first_name, last_name, homeroom_teacher, dismissal_method, aftercare_provider')
             .eq('id', studentId)
             .eq('organization_id', org.id)
             .maybeSingle(),
@@ -109,7 +121,33 @@ export default function StudentCare() {
             .select(CARE_CONTACT_COLUMNS)
             .eq('student_id', studentId)
             .order('sort_order'),
+          supabase.rpc('current_parent_id'),
+          // What this child is enrolled in, only to decide whether homeroom is
+          // asked of them (see `asked` below). Unknown means it is asked.
+          supabase
+            .from('registrations')
+            .select('camp_session_id, programs(class_days)')
+            .eq('student_id', studentId)
+            .eq('status', 'confirmed'),
         ]);
+        // Is this the child's own parent, or the other parent with their own
+        // login? The other parent edits pickup and how the child leaves; the
+        // rest of this page is between the first parent and the provider. The
+        // database enforces that (20261210a); this only decides what is shown.
+        // A failed read here must not guess: guessing "owner" offers the other
+        // parent a do-not-release box whose answer the database ignores.
+        if (meRes.error) throw meRes.error;
+        const me = typeof meRes.data === 'string' ? meRes.data : null;
+        const ownsChild = !!me && stuRes.data?.parent_id === me;
+        let shared = false;
+        if (me && stuRes.data && !ownsChild) {
+          const { data: link, error: linkErr } = await supabase
+            .from('student_parents').select('id')
+            .eq('student_id', studentId).eq('parent_id', me)
+            .not('accepted_at', 'is', null).is('removed_at', null).limit(1);
+          if (linkErr) throw linkErr;
+          shared = !!link?.length;
+        }
         if (cancelled) return;
 
         // A FAILED CONTACTS READ MUST NOT LOOK LIKE "THIS CHILD HAS NOBODY".
@@ -123,7 +161,19 @@ export default function StudentCare() {
         if (!stu) { setNotFound(true); setLoading(false); return; }
 
         const rows = contactsRes.data || [];
-        setStd(parseRegFields(fieldsRes.data || []).std);
+        // Only the questions meant for this child: an after-school-only question
+        // (homeroom) is not asked of a camp-only child, same rule as checkout.
+        const asked = {};
+        for (const [key, cfg] of Object.entries(parseRegFields(fieldsRes.data || []).std)) {
+          if (shared && ['do_not_release', 'guardian_secondary', 'homeroom_teacher'].includes(key)) continue;
+          if (questionAppliesToCart(cfg, regsRes.data || [], (r) => !!r.camp_session_id || isCampProgram(r.programs))) asked[key] = cfg;
+        }
+        setStd(asked);
+        setRole(ownsChild ? 'owner' : shared ? 'shared' : null);
+        savedPickup.current = pickupFacts({
+          dismissal_method: stu.dismissal_method, aftercare_provider: stu.aftercare_provider,
+          pickup: rows.filter((c) => c.role === 'authorized_pickup'),
+        });
         setStudent(stu);
         setLoadedHomeroom(stu.homeroom_teacher ?? '');
         setData({
@@ -186,6 +236,16 @@ export default function StudentCare() {
         careRpcArgs({ studentId, organizationId: org.id, data }),
       );
       if (rpcErr) throw rpcErr;
+      setSaves((n) => n + 1);
+      // Tell the child's other parent, if there is one - only when pickup or how
+      // they leave really changed. Not waited for, and never an error here: the
+      // change itself is saved.
+      const facts = pickupFacts(data);
+      if (facts !== savedPickup.current) {
+        savedPickup.current = facts;
+        supabase.functions.invoke('family-access', { body: { action: 'pickup_changed', student_id: studentId } })
+          .catch(() => {});
+      }
 
       const patch = homeroomPatch(loadedHomeroom, data.homeroom_teacher);
       if (patch) {
@@ -302,6 +362,11 @@ export default function StudentCare() {
           doNotRelease={data.doNotRelease}
           onDoNotReleaseChange={(v) => update({ doNotRelease: v })}
         />
+        {role === 'shared' && (
+          <p className="help-text mt-4">
+            Is there someone we should not release {student?.first_name || 'your child'} to? Please tell {org.name} directly.
+          </p>
+        )}
 
         {std.guardian_secondary && (
           <GuardianSecondarySection
@@ -377,6 +442,15 @@ export default function StudentCare() {
           Done
         </button>
       </div>
+
+      {role === 'owner' && (
+        <OtherParentLogin
+          studentId={studentId}
+          childFirst={student?.first_name}
+          guardian={data.guardian2}
+          reloadKey={saves}
+        />
+      )}
     </div>
   );
 }

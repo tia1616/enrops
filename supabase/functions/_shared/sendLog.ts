@@ -36,6 +36,8 @@ export const SEND_SOURCES = {
   waitlist_lapsed: "Waiting-list offer expired",
   parent_invite: "Portal invitation",
   registration_moved: "Moved to another class",
+  other_parent_invite: "Other parent invited",
+  pickup_changed: "Pickup updated",
 } as const;
 
 export type SendSource = keyof typeof SEND_SOURCES;

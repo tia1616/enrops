@@ -155,6 +155,11 @@ export default function Register() {
   // family's, or the one a guest typed (a new family, or Skip). '' = still on
   // the email step. A family session always wins over a guest email from earlier.
   const checkoutEmail = signedInEmail || String(cart.guest_email || '').trim().toLowerCase();
+  // "Give them their own login?" - not for a guest whose email we recognize and
+  // who skipped the code, nor when every child here is the other parent's
+  // (create-registration refuses both too).
+  const allOtherParents = cart.children.every((c) => c.other_parents_child);
+  const offerLogin = (!!signedInEmail || !cart.guest_recognized) && !allOtherParents;
   useEffect(() => {
     let cancelled = false;
     if (!authUserId || !ORG_ID) {
@@ -184,12 +189,26 @@ export default function Register() {
           if (!cancelled) setSavedFamily({ ...emptySavedFamily, loadedFor: authUserId });
           return;
         }
+        // Plus the children another parent shared with this login. Listed by id
+        // rather than left to RLS, which also lets an operator who is a parent
+        // read every child at the business. A failed read only costs the shared
+        // ones.
+        const { data: sharedRows } = await supabase
+          .from('student_parents')
+          .select('student_id')
+          .eq('parent_id', parentRow.id)
+          .eq('organization_id', ORG_ID)
+          .not('accepted_at', 'is', null)
+          .is('removed_at', null);
+        const sharedIds = (sharedRows || []).map((r) => r.student_id);
         const { data: kids, error: kErr } = await supabase
           .from('students')
-          .select(`id, first_name, last_name, homeroom_teacher, birthdate, allergies, medical_notes,
+          .select(`id, parent_id, first_name, last_name, homeroom_teacher, birthdate, allergies, medical_notes,
             emergency_contact_name, emergency_contact_phone, dismissal_method, aftercare_provider,
             created_at, registrations(status)`)
-          .eq('parent_id', parentRow.id)
+          .or(sharedIds.length
+            ? `parent_id.eq.${parentRow.id},id.in.(${sharedIds.join(',')})`
+            : `parent_id.eq.${parentRow.id}`)
           .eq('organization_id', ORG_ID)
           // A child a GUEST filed under this family is never offered: the guest
           // may not have been this family (see 20261204b). Needs that migration
@@ -265,6 +284,7 @@ export default function Register() {
     existing_student_id: null,
     saved_pickup_on_file: false,
     saved_dnr_on_file: false,
+    other_parents_child: false,
     authorized_pickup: [],
     do_not_release: [],
     // Their answers and waiver ticks were given FOR that child, so they go too.
@@ -324,6 +344,9 @@ export default function Register() {
     updateActiveStudent(studentPrefill(saved, { askDismissal }));
     updateActiveChild({
       existing_student_id: saved.id,
+      // The other parent's record: the do-not-release question is not theirs to
+      // answer (nor to see), so regFieldsForChild drops it.
+      other_parents_child: !!savedFamily.parent && saved.parent_id !== savedFamily.parent.id,
       saved_pickup_on_file: contacts.pickupOnFile,
       saved_dnr_on_file: contacts.dnrOnFile,
       // On file: show their list. Not on file: start empty, so names typed for a
@@ -961,13 +984,16 @@ export default function Register() {
     const itemIsCamp = (it) => isCampProgram(it?.program);
     const std = {};
     for (const [key, cfg] of Object.entries(regFields.std ?? {})) {
+      if (key === 'do_not_release' && activeChild?.other_parents_child) continue;
+      // The second guardian on file is the first parent's to choose.
+      if (key === 'guardian_secondary' && allOtherParents) continue;
       if (questionAppliesToCart(cfg, items, itemIsCamp)) std[key] = cfg;
     }
     const custom = (regFields.custom ?? []).filter((r) => questionAppliesToCart(
       { appliesTo: r?.applies_to, appliesToValue: r?.applies_to_value }, items, itemIsCamp,
     ));
     return { ...regFields, std, custom };
-  }, [regFields, activeChild]);
+  }, [regFields, activeChild, allOtherParents]);
 
   const advanceBlocker = advanceProblem({
     step,
@@ -983,6 +1009,7 @@ export default function Register() {
     // Read only on the review step, where one press pays for every child.
     children: cart.children,
     checkoutEmail,
+    offerLogin,
   });
 
   // Has this step had a Continue press REFUSED? Continue stays enabled and the
@@ -1511,9 +1538,10 @@ export default function Register() {
               parent={cart.parent}
               checkoutEmail={checkoutEmail}
               confirmed={!!signedInEmail}
+              offerLogin={offerLogin}
               onChangeEmail={changeCheckoutEmail}
               onUpdate={updateParent}
-              guardianConfig={regFields.std.guardian_secondary}
+              guardianConfig={allOtherParents ? null : regFields.std.guardian_secondary}
             />
           )}
           {step === 2 && (
@@ -1527,6 +1555,8 @@ export default function Register() {
           {step === 3 && (
             <StepReview
               cart={cart}
+              offerLogin={offerLogin}
+              confirmed={!!signedInEmail}
               pricing={pricing}
               prereqMap={prereqMap}
               orgName={org?.name || ''}

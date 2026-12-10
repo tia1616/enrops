@@ -45,3 +45,23 @@ export function supportEmailOf(org) {
   const trimmed = value.trim();
   return trimmed === '' ? null : trimmed;
 }
+
+const joinNames = (list) => {
+  const n = [...new Set(list.map((x) => String(x ?? '').trim()).filter(Boolean))];
+  return n.length < 2 ? (n[0] ?? '') : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
+};
+
+/**
+ * A mailto: link whose subject already says which child and which site, so the
+ * provider does not have to write back and ask.
+ *
+ * @param {string} email
+ * @param {Array<{ student?: { first_name?: string, last_name?: string }|null, site?: string|null }>} [enrollments]
+ *   the dashboard's cards; none yet (an error screen) gives a plain subject.
+ */
+export function supportMailto(email, enrollments = []) {
+  const kids = joinNames(enrollments.map((e) => `${e?.student?.first_name ?? ''} ${e?.student?.last_name ?? ''}`));
+  const sites = joinNames(enrollments.map((e) => e?.site));
+  const subject = kids ? `Question about ${kids}${sites ? ` (${sites})` : ''}` : 'Question about my account';
+  return `mailto:${email}?subject=${encodeURIComponent(subject)}`;
+}

@@ -6,7 +6,7 @@ import { GuardianSecondarySection } from './RegExtraFields.jsx';
 // guest typed. It IS this registration's email, so it is shown, not edited here;
 // "Use a different email" goes back to the first step (signing out first when
 // signed in).
-export default function StepParent({ parent, onUpdate, guardianConfig, checkoutEmail = '', confirmed = false, onChangeEmail = () => {} }) {
+export default function StepParent({ parent, onUpdate, guardianConfig, checkoutEmail = '', confirmed = false, offerLogin = false, onChangeEmail = () => {} }) {
   return (
     <div>
       <h1 className="font-titan text-3xl text-j2s-ink sm:text-4xl">
@@ -76,6 +76,8 @@ export default function StepParent({ parent, onUpdate, guardianConfig, checkoutE
         config={guardianConfig}
         value={parent.guardian2}
         onChange={(v) => onUpdate({ guardian2: v })}
+        loginOffer={offerLogin ? 'ask' : confirmed ? null : 'later'}
+        loginNeedsSignIn={!confirmed}
         // Signed in only: a guest's child is always a new record (the guardian
         // typed here is saved) and a guest has no family page to point at.
         checkoutNote={confirmed ? 'If a child already has a second guardian on file, change it on your family page.' : null}

@@ -125,9 +125,13 @@ export function CartProvider({ children }) {
   // they tapped Skip instead of typing the code. It is the registration's email,
   // so it is written to the parent too. '' puts them back on the email step.
   // Stored with the cart so a reload does not ask again.
-  function setGuestEmail(email) {
+  // `recognized`: we know this family but they skipped the code. Such a guest has
+  // proved nothing, so they are not offered to give someone else a login.
+  function setGuestEmail(email, { recognized = false } = {}) {
     const clean = String(email ?? '').trim().toLowerCase();
-    setCart((c) => ({ ...c, guest_email: clean, parent: { ...c.parent, email: clean } }));
+    setCart((c) => ({
+      ...c, guest_email: clean, guest_recognized: recognized, parent: { ...c.parent, email: clean },
+    }));
   }
 
   function setActiveChildItem(item) {

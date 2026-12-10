@@ -7,7 +7,7 @@
 // an absent address stays absent.
 import { strict as assert } from 'node:assert';
 import test from 'node:test';
-import { supportEmailOf } from './supportContact.js';
+import { supportEmailOf, supportMailto } from './supportContact.js';
 
 test('returns the provider address the view resolved', () => {
   assert.equal(
@@ -47,4 +47,11 @@ test('the platform address is not reachable through this function', () => {
   for (const org of [null, undefined, {}, { support_email: null }, { support_email: '' }]) {
     assert.notEqual(supportEmailOf(org), 'jessica@enrops.com');
   }
+});
+
+test('the mailto subject says which child and site', () => {
+  const s = (e) => decodeURIComponent(supportMailto('x@y.com', e).split('subject=')[1]);
+  assert.equal(s([{ student: { first_name: 'Mia', last_name: 'Lee' }, site: 'Oak' }, { student: { first_name: 'Mia', last_name: 'Lee' }, site: 'Oak' }]), 'Question about Mia Lee (Oak)');
+  assert.equal(s([{ student: { first_name: 'Mia' } }, { student: { first_name: 'Leo' } }]), 'Question about Mia and Leo');
+  assert.equal(s([{ student: null }]), 'Question about my account');
 });

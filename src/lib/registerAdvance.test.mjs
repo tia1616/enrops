@@ -504,5 +504,24 @@ clear('review ignores a gradeless child with nothing in the cart', {
 blocked('an answered but out-of-range grade still gets the class message', review('0'), 'Grades 2–5');
 focusOf('the blank-grade refusal also names no field to scroll to', review(''), '');
 
+// "Give them their own login?" (2026-12-10)
+{
+  const parent = { first_name: 'A', last_name: 'B', email: 'a@b.com', phone: '1' };
+  const step1 = (guardian2, extra = {}) => ({
+    step: 1, checkoutEmail: 'a@b.com', offerLogin: true, regFields: { std: { guardian_secondary: { label: 'x' } }, custom: [] },
+    activeChild: {}, children: [], parent: { ...parent, guardian2 }, ...extra,
+  });
+  const g = { first_name: 'C', last_name: 'D', email: 'c@d.com' };
+  clear('no second parent: nothing to answer', step1({}));
+  blocked('a mistyped second email is caught', step1({ ...g, email: 'c@d' }), 'does not look right');
+  blocked('login question has no default', step1(g), 'Yes or No');
+  clear('No is an answer', step1({ ...g, give_login: false }));
+  clear('Yes is an answer', step1({ ...g, give_login: true }));
+  blocked('Yes needs a name', step1({ ...g, last_name: '', give_login: true }), 'first and last name');
+  blocked('not your own email', step1({ ...g, email: 'A@b.com', give_login: true }), 'your own email');
+  blocked('not somebody on do-not-release', step1({ ...g, give_login: true }, { children: [{ do_not_release: [{ first_name: 'c', last_name: 'd' }] }] }), 'do-not-release');
+  clear('not asked when not offered', step1(g, { offerLogin: false }));
+}
+
 console.log(`\nregisterAdvance: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

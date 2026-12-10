@@ -1,0 +1,74 @@
+// family-access — a parent managing who else can see their child (20261210a).
+//
+//   { action: 'invite', student_id, first_name, last_name, email }
+//       Gives the other parent their own login. Sending it again re-sends.
+//   { action: 'pickup_changed', student_id }
+//       Called after a pickup save; emails the child's other parent(s).
+//
+// verify_jwt is true, but the anon key passes that too, so the caller is always
+// resolved to a signed-in parent here. The invite rules themselves live in the
+// database (invite_student_parent), run AS the caller.
+
+import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.0';
+import { corsHeaders, json, adminClient } from '../_shared/instructor.ts';
+import { sendOtherParentInvites, sendCareChanged } from '../_shared/otherParent.ts';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SORRY = 'Something went wrong. Please try again.';
+
+serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+  try {
+    const auth = req.headers.get('Authorization') ?? '';
+    const token = auth.replace(/^Bearer\s+/i, '').trim();
+    const admin = adminClient();
+    const { data: u, error: uErr } = await admin.auth.getUser(token);
+    if (uErr || !u?.user) return json({ error: 'Please sign in again.' }, 401);
+
+    const caller = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const body = await req.json().catch(() => ({}));
+    const studentId = String(body.student_id ?? '');
+    if (!UUID_RE.test(studentId)) return json({ error: SORRY }, 400);
+
+    if (body.action === 'invite') {
+      const { data: id, error } = await caller.rpc('invite_student_parent', {
+        p_student_id: studentId,
+        p_first_name: String(body.first_name ?? '').slice(0, 80),
+        p_last_name: String(body.last_name ?? '').slice(0, 80),
+        p_email: String(body.email ?? '').slice(0, 200),
+      });
+      if (error) {
+        // PF001 is written for a parent; anything else carries internals.
+        console.warn('[family-access] invite refused', error.code, error.message);
+        return json({ error: error.code === 'PF001' ? error.message : SORRY }, 400);
+      }
+      const { data: row } = await admin.from('student_parents').select('sent_at').eq('id', id).maybeSingle();
+      // Once a day per invite: it goes out in the provider's name.
+      if (row?.sent_at && Date.now() - Date.parse(row.sent_at) < 20 * 3_600_000) {
+        return json({ error: 'We already emailed them today. They can sign in any time with that email address, or you can send it again tomorrow.' }, 400);
+      }
+      const r = await sendOtherParentInvites(admin, [id as string]);
+      if (r.suppressed) return json({ error: 'This test site does not email that address.' }, 400);
+      if (!r.sent) return json({ error: "We couldn't send that email. Please check the address and try again." }, 502);
+      return json({ ok: true, id });
+    }
+
+    if (body.action === 'pickup_changed') {
+      const [{ data: can }, { data: me }] = await Promise.all([
+        caller.rpc('parent_can_manage_student', { p_student_id: studentId }),
+        caller.rpc('current_parent_id'),
+      ]);
+      if (can !== true || typeof me !== 'string') return json({ error: 'not_allowed' }, 403);
+      return json({ ok: true, ...(await sendCareChanged(admin, { studentId, byParentId: me })) });
+    }
+    return json({ error: SORRY }, 400);
+  } catch (e) {
+    console.error('[family-access]', (e as Error).message);
+    return json({ error: SORRY }, 500);
+  }
+});

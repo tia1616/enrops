@@ -67,6 +67,7 @@ import Stripe from 'https://esm.sh/stripe@14.14.0?target=deno';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.0';
 import { buildChargeRouting, ConnectOrgConfig } from '../_shared/connectChargeParams.ts';
 import { UPLIFT_METADATA_KEY } from '../_shared/chargeFeeFacts.ts';
+import { sendRegisteredInvites } from '../_shared/otherParent.ts';
 import { passThroughLineItemForAmount } from '../_shared/passThroughFee.ts';
 import {
   cartFeeCents, allocateCartFeeByLine, feePerLine, LINE_FEE_METADATA_KEY, encodeLineFees,
@@ -379,6 +380,9 @@ serve(async (req) => {
           dedupeKey: `payment_completed:comp:${regId}`,
         });
       }
+      // The other parent's login, if asked for. A $0 order never reaches the
+      // Stripe webhook, so it is sent from here. Never throws.
+      await sendRegisteredInvites(guardAdmin, registration_ids);
       return json({ comp: true, registration_ids });
     }
     {

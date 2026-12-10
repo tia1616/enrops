@@ -531,6 +531,7 @@ function RosterEditor({ target, orgId, onChanged, refreshToken, excludeCancelled
   const [contactsByStudent, setContactsByStudent] = useState({}); // { [student_id]: [student_contacts] }
   // Did the contacts read SUCCEED? Distinct from "is it empty" - see the load.
   const [contactsLoaded, setContactsLoaded] = useState(false);
+  const [loginsByStudent, setLoginsByStudent] = useState({}); // { [student_id]: [student_parents] }
   // The org's registration-question config, so the editor offers exactly the
   // ways of leaving this provider offers families and never a sixth one the
   // CHECK constraint would reject.
@@ -655,6 +656,18 @@ function RosterEditor({ target, orgId, onChanged, refreshToken, excludeCancelled
         setContactsByStudent(byStudent);
         setContactsLoaded(true);
       }
+      // Other parents a family gave their own login. Display only, so a failed
+      // read just leaves the line off.
+      const { data: logins, error: lErr } = await supabase
+        .from("student_parents")
+        .select("id, student_id, invited_first_name, invited_last_name, invited_email, accepted_at")
+        .in("student_id", sids)
+        .is("removed_at", null)
+        .not("sent_at", "is", null);
+      if (lErr) console.warn("[RosterEditor] other parent logins unavailable", lErr.message);
+      const loginMap = {};
+      for (const l of logins ?? []) (loginMap[l.student_id] ||= []).push(l);
+      setLoginsByStudent(loginMap);
     } else {
       // No students, so nothing to load and nothing to lose.
       setContactsLoaded(true);
@@ -716,6 +729,7 @@ function RosterEditor({ target, orgId, onChanged, refreshToken, excludeCancelled
               key={reg.id}
               registration={reg}
               contacts={contactsByStudent[reg.student?.id] || []}
+              logins={loginsByStudent[reg.student?.id] || []}
               contactsLoaded={contactsLoaded}
               regStd={regStd}
               customLabels={customLabels}
@@ -763,7 +777,7 @@ function TelLink({ phone }) {
   return <a href={`tel:${phone.replace(/[^0-9+]/g, "")}`} style={{ color: PURPLE, textDecoration: "underline" }}>{phone}</a>;
 }
 
-function CamperEditableRow({ registration, contacts = [], contactsLoaded = false, regStd = null, customLabels = {}, isEditing, onToggleEdit, orgId, onSaved, canManage, onRemoved, justSaved, classLabel = "", canMove = false }) {
+function CamperEditableRow({ registration, contacts = [], logins = [], contactsLoaded = false, regStd = null, customLabels = {}, isEditing, onToggleEdit, orgId, onSaved, canManage, onRemoved, justSaved, classLabel = "", canMove = false }) {
   const s = registration.student;
   // WHICH ROLE MAY EDIT A CHILD'S DETAILS - and it is NOT canManage. canManage is
   // owner/admin, deliberately stricter than the DB, and it correctly gates Refund
@@ -890,7 +904,7 @@ function CamperEditableRow({ registration, contacts = [], contactsLoaded = false
                 : <em>no emergency contact</em>
               )}
             </div>
-            {(s.dismissal_method || sad?.dismissal || sad?.arrival || guardians.length > 0 || pickups.length > 0 || doNotRelease.length > 0) && (
+            {(s.dismissal_method || sad?.dismissal || sad?.arrival || guardians.length > 0 || logins.length > 0 || pickups.length > 0 || doNotRelease.length > 0) && (
               <div style={{ fontSize: 11, color: MUTED, marginTop: 3, lineHeight: 1.55 }}>
                 {sad?.arrival && (
                   <div><strong style={{ color: INK }}>Arrival:</strong> {sad.arrival}</div>
@@ -906,6 +920,9 @@ function CamperEditableRow({ registration, contacts = [], contactsLoaded = false
                     {guardians.map((g, i) => <span key={g.id}>{i ? "; " : ""}{cFullName(g)}{g.phone && <> · <TelLink phone={g.phone} /></>}</span>)}
                   </div>
                 )}
+                {logins.map((l) => (
+                  <OtherParentLoginLine key={l.id} login={l} canEdit={canEditStudent} onRemoved={onSaved} />
+                ))}
                 {pickups.length > 0 && (
                   <div><strong style={{ color: INK }}>Pickup:</strong>{" "}
                     {pickups.map((c, i) => <span key={c.id}>{i ? "; " : ""}{cFullName(c)}{c.phone && <> · <TelLink phone={c.phone} /></>}</span>)}
@@ -1132,6 +1149,52 @@ function CamperEditableRow({ registration, contacts = [], contactsLoaded = false
           onSaved={() => { setEditingCare(false); onSaved(); }}
         />
       )}
+    </div>
+  );
+}
+
+// Another parent the family gave their own login (20261210a), and the one thing a
+// provider does about it: take it away, e.g. when a custody order says so.
+function OtherParentLoginLine({ login, canEdit, onRemoved }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const name = `${login.invited_first_name ?? ""} ${login.invited_last_name ?? ""}`.trim();
+  const link = {
+    background: "none", border: "none", padding: "2px 4px", fontSize: 11, fontWeight: 600,
+    fontFamily: "inherit", cursor: "pointer", textDecoration: "underline",
+  };
+
+  async function remove() {
+    setBusy(true);
+    setErr("");
+    const { error } = await supabase.rpc("remove_student_parent", { p_id: login.id });
+    if (error) {
+      console.error("[OtherParentLoginLine] remove failed", error);
+      setErr("That didn't work. Please try again.");
+      setBusy(false);
+      return;
+    }
+    onRemoved();
+  }
+
+  return (
+    <div>
+      <strong style={{ color: INK }}>Other parent's login:</strong> {name}, {login.invited_email}
+      {" "}({login.accepted_at ? "has access" : "invited"})
+      {canEdit && !asking && (
+        <button type="button" style={{ ...link, color: PURPLE }} onClick={() => setAsking(true)}>Remove</button>
+      )}
+      {asking && (
+        <span>
+          {" "}Remove access for {name || "this parent"}?
+          <button type="button" style={{ ...link, color: RED }} disabled={busy} onClick={remove}>
+            {busy ? "Removing…" : "Remove access"}
+          </button>
+          <button type="button" style={{ ...link, color: MUTED }} disabled={busy} onClick={() => setAsking(false)}>Not now</button>
+        </span>
+      )}
+      {err && <span role="alert" style={{ color: RED }}> {err}</span>}
     </div>
   );
 }

@@ -314,6 +314,8 @@ const FIX_THE_RECORD = 'That release record has to be sorted out before this wil
 export function careSaveMessage(error, { action = 'save' } = {}) {
   const raw = (error && (error.message || String(error))) || '';
   const m = raw.toLowerCase();
+  // PF001: a sentence the database wrote for the family (20261210a).
+  if (error?.code === 'PF001') return raw;
   // FIRST, and never `return raw` - see the header. Anything from this trigger
   // that is not one of the two known sentences falls through to the generic
   // line rather than leaking whatever ids it carries.

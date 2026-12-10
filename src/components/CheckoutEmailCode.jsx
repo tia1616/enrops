@@ -167,7 +167,7 @@ export default function CheckoutEmailCode({ org, initialEmail = '', onSignedIn =
             <button
               type="button"
               className="mt-4 w-full rounded-xl border-2 border-j2s-purple/30 px-4 py-3 font-semibold text-j2s-purple hover:bg-j2s-purple-soft/30 sm:w-auto"
-              onClick={() => onGuest(sentTo)}
+              onClick={() => onGuest(sentTo, { recognized: true })}
               disabled={busy}
             >
               Skip the code, I'll type the details in
