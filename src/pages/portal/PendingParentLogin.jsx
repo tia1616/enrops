@@ -25,7 +25,7 @@ export default function PendingParentLogin({ parentId, orgId }) {
         .select('id, student_id, invited_first_name, invited_last_name, invited_email, students(first_name, parent_id, registrations(status))')
         .eq('invited_by_parent_id', parentId)
         .eq('organization_id', orgId)
-        .is('sent_at', null).is('removed_at', null)
+        .is('sent_at', null).is('accepted_at', null).is('removed_at', null)
         .order('created_at');
       if (error) console.warn('[pending login] could not load:', error.message);
       // Only a child really registered: an order started and never paid leaves one too.
