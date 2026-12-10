@@ -35,3 +35,5 @@ goal: Next term's classes are copied, dated and open, and this term's families h
 
 - A term code is a season plus a two-digit year: **FA** fall, **WI** winter, **SP** spring, **SU** summer. **WI27** is winter 2027.
 - Winter is December to February, spring March to May, summer June to August, fall September to November. A class starting in December is in the next year's winter.
+- A weekly class that starts in August is a fall class, so it skips the new school year's no-school days. Camps and one-off workshops in August stay in summer.
+- Change a class's dates and it moves to the season it now starts in. Programs opens that season so you can see it. (If your account opens one term at a time, only camps move. Weekly classes stay in the term you put them in.)
