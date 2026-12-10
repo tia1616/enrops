@@ -1127,7 +1127,7 @@ export default function Dashboard() {
 }
 
 /* ==================================================================== */
-/*  TODAY TAB                                                            */
+/*  HOME TAB (key 'today')                                               */
 /* ==================================================================== */
 // `org` is a PROP, not a closure read. TodayTab is a module-level sibling of
 // Dashboard, so the `org` from Dashboard's useOutletContext() is not in scope
@@ -1196,7 +1196,8 @@ function TodayTab({ todayClasses, enrollments, notifications, org }) {
         </div>
       )}
 
-      {todayClasses.length === 0 && upcoming.length === 0 && (
+      {/* Only when every class is over. Dates that failed to load are not proof. */}
+      {upcoming.length === 0 && enrollments.every((e) => e.sessionInfo?.state === 'complete') && (
         <div className="rounded-2xl border border-j2s-purple/10 bg-white p-6 text-center shadow-card">
           <p className="text-sm text-j2s-ink/60">No classes coming up.</p>
         </div>
