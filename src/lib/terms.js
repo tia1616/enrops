@@ -11,17 +11,19 @@
 
 import { supabase } from "./supabase.js";
 
-// fetchOrgTerms(orgId) -> { terms, defaultTerm }
+// fetchOrgTerms(orgId) -> { terms, defaultTerm, error }
 //   terms       — the full row array from org_terms (or [] on error/empty)
 //   defaultTerm — the `term` string of the is_default row (or null if none)
+//   error       — set when the list could not be read, so a caller can tell
+//                 "no classes yet" from "we couldn't check"
 export async function fetchOrgTerms(orgId) {
-  if (!orgId) return { terms: [], defaultTerm: null };
+  if (!orgId) return { terms: [], defaultTerm: null, error: null };
   const { data, error } = await supabase.rpc("org_terms", { p_org: orgId });
   if (error || !Array.isArray(data)) {
-    return { terms: [], defaultTerm: null };
+    return { terms: [], defaultTerm: null, error: error ?? new Error("org_terms returned no list") };
   }
   const defaultRow = data.find((r) => r?.is_default === true);
-  return { terms: data, defaultTerm: defaultRow?.term ?? null };
+  return { terms: data, defaultTerm: defaultRow?.term ?? null, error: null };
 }
 
 const SEASON_LABELS = { FA: "Fall", WI: "Winter", SP: "Spring", SU: "Summer" };

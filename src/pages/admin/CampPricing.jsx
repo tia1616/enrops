@@ -18,6 +18,8 @@ import { useAdminNarrow } from "../../lib/adminViewport.js";
 import { isCampProgram } from "../../lib/programSchedule.js";
 import { isOnRoster } from "../../lib/rosterOrder.js";
 import { formatTermLabel } from "../../lib/terms.js";
+import { termChoices } from "../../lib/classSeasons.js";
+import { todayIso } from "../../lib/studentBirthdate.js";
 import {
   scheduleStepsProblem, describeScheduleSteps, describeStayAllDaySteps,
   autoRuleMatches, CAMP_LENGTH_LABELS, scheduleStartsTooLateProblem,
@@ -340,22 +342,7 @@ function CampPriceSchedules({ org, programs, narrow, onSaved }) {
   }
   // Seasons the rule can name: every season the business has programs in, plus
   // the next four, so a schedule can be set up BEFORE its camps exist.
-  const ruleTerms = useMemo(() => {
-    const now = new Date();
-    const order = ["WI", "SP", "SU", "FA"];
-    const startMonth = { WI: 0, SP: 2, SU: 5, FA: 8 };
-    let y = now.getFullYear();
-    let i = order.findLastIndex((s) => startMonth[s] <= now.getMonth());
-    // The season we're in, then the next four.
-    const upcoming = [`${order[i]}${String(y % 100).padStart(2, "0")}`];
-    for (let k = 0; k < 4; k++) {
-      i += 1;
-      if (i === order.length) { i = 0; y += 1; }
-      upcoming.push(`${order[i]}${String(y % 100).padStart(2, "0")}`);
-    }
-    const known = programs.map((p) => p.term).filter((t) => t && termSortKey(t) !== Number.MAX_SAFE_INTEGER);
-    return Array.from(new Set([...known, ...upcoming])).sort((a, b) => termSortKey(a) - termSortKey(b));
-  }, [programs]);
+  const ruleTerms = useMemo(() => termChoices(todayIso(), programs.map((p) => p.term)), [programs]);
 
   const draftSteps = editing
     ? [

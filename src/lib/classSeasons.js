@@ -54,6 +54,26 @@ export function nextTerm(term) {
   return `${SEASONS[next % 4]}${String(Math.floor(next / 4) % 100).padStart(2, "0")}`;
 }
 
+// Season codes in time order, duplicates and non-season codes dropped.
+export function sortTerms(terms) {
+  return [...new Set((terms ?? []).filter((t) => termOrdinal(t) !== null))]
+    .sort((a, b) => termOrdinal(a) - termOrdinal(b));
+}
+
+// The seasons to offer when someone picks one for something NEW: today's season,
+// the next four (a full year plus one, so next fall can be set up this fall), and
+// any the provider already uses. Worked out from today's date, so it never runs
+// out. A typed-in list is what stopped Class rosters at Spring 2027
+// (noHardcodedTerms.test.mjs keeps one from coming back).
+//
+// For finding what ALREADY exists, use fetchOrgTerms (lib/terms.js) instead.
+export function termChoices(todayIso, known = []) {
+  const upcoming = [];
+  let t = campTermForDate(todayIso);
+  for (let i = 0; t && i < 5; i++) { upcoming.push(t); t = nextTerm(t); }
+  return sortTerms([...known, ...upcoming]);
+}
+
 export function followsDates(org) {
   return org?.classes_follow_dates === true;
 }
@@ -131,10 +151,19 @@ export function hasStarted(sessions) {
 // builder also re-saves EXISTING classes, and a clamp would silently move a
 // September class into Winter the first time it was edited in December.
 // Otherwise the open season, as before.
-export function classTermFor(org, firstMeetingIso) {
+//
+// A WEEKLY class that starts in AUGUST is a FALL class. Camp seasons call August
+// Summer, but a weekly class starting then is the new school year (both school
+// providers on prod file their late-August classes under Fall). It matters beyond
+// the name: a Summer season maps to no school year (SQL term_to_school_year), so
+// such a class would run straight through every school holiday until Christmas.
+// weekly: false is a one-time class, which keeps the plain calendar season.
+export function classTermFor(org, firstMeetingIso, { weekly = true } = {}) {
   const open = org?.active_registration_term ?? null;
   if (!followsDates(org)) return open;
-  return campTermForDate(firstMeetingIso) || open;
+  const term = campTermForDate(firstMeetingIso);
+  if (!term) return open;
+  return weekly && String(firstMeetingIso).trim().slice(5, 7) === "08" ? nextTerm(term) : term;
 }
 
 // Has this class's season already ended? A LATER season is never "past" (an

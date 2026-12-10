@@ -1,6 +1,6 @@
 // Pins the one "which seasons are on sale" rule (classSeasons.js), and that it
 // orders seasons the same way as SQL term_for_date / term_ordinal (20261123d).
-import { termOrdinal, nextTerm, isTermOnSale, isClassOnSale, classTermFor, isPastTerm, classSaleStatus } from "./classSeasons.js";
+import { termOrdinal, nextTerm, sortTerms, termChoices, isTermOnSale, isClassOnSale, classTermFor, isPastTerm, classSaleStatus } from "./classSeasons.js";
 
 let pass = 0;
 let fail = 0;
@@ -76,6 +76,27 @@ eq(classTermFor(dates, "2026-12-01"), "WI27", "December belongs to the next Wint
 eq(classTermFor(dates, "2026-09-17"), "FA26", "a September class stays Fall when re-saved later (no clamp to the open season)");
 eq(classTermFor({ classes_follow_dates: true, active_registration_term: "WI27" }, "2026-09-17"), "FA26",
   "editing a Fall class in Winter does NOT move it into Winter");
+eq(classTermFor(dates, "2027-08-02"), "FA27", "a weekly class starting in August is Fall, so school holidays apply");
+eq(classTermFor(dates, "2027-08-31"), "FA27", "...and so is one starting August 31");
+eq(classTermFor(dates, "2027-07-31"), "SU27", "a weekly class starting in July is Summer");
+eq(classTermFor(dates, "2027-08-05", { weekly: false }), "SU27", "a one-time August class stays Summer");
+eq(classTermFor(manual, "2027-08-31"), "WI27", "August changes nothing for a season-switching org");
+
+// The pickers never run out: every month for 30 years offers today's season and
+// the next four, each a real code.
+eq(termChoices("2026-12-10"), ["WI27", "SP27", "SU27", "FA27", "WI28"], "December 2026 offers Winter 2027 through Winter 2028");
+eq(termChoices("2026-12-10", ["FA26", "SP27", null, "junk"])[0], "FA26", "a season already in use stays, blanks and junk do not");
+eq(sortTerms(["SP27", "FA26", "SU26", "WI27", "FA26"]), ["SU26", "FA26", "WI27", "SP27"], "seasons sort by time, once each");
+eq(termChoices(null, []), [], "no date and nothing in use offers nothing rather than crashing");
+let ranOut = null;
+for (let y = 2026; y < 2056; y++) {
+  for (let m = 1; m <= 12; m++) {
+    const c = termChoices(`${y}-${String(m).padStart(2, "0")}-15`);
+    if (c.length !== 5 || c.some((t) => !/^(WI|SP|SU|FA)\d{2}$/.test(t))) ranOut = ranOut ?? `${y}-${m}: ${c}`;
+  }
+}
+eq(ranOut, null, "every month through 2055 has five seasons to choose from");
+
 eq(classTermFor(dates, null), "FA26", "no first day yet falls back to the open season");
 eq(classTermFor(manual, "2027-04-01"), "WI27", "a season-switching org files under its open season (unchanged)");
 
