@@ -47,6 +47,8 @@ import { birthdateProblem } from './studentBirthdate.js';
 import { namedContacts } from './registrationFields.js';
 import { gradeFitProblem, ageFitProblem, isUnset } from './grades.js';
 import { programsForChild, childNeedsGrade } from './cartPrograms.js';
+import { emailIsValid, EMAIL_LOOKS_WRONG } from './validation.js';
+import { pickupDnrConflicts } from './studentCare.js';
 
 // The grade gate, in one place so step 0 and step 3 cannot disagree about it.
 //
@@ -119,6 +121,8 @@ export function advanceProblem({
   // (a new family, or one who chose Skip). '' or null when the family has not
   // done the email step yet (2026-12-04).
   checkoutEmail,
+  // Is "Give them their own login?" on screen? (Not for a guest we recognize.)
+  offerLogin = false,
 } = {}) {
   const std = regFields?.std || {};
   const child = activeChild || {};
@@ -246,6 +250,33 @@ export function advanceProblem({
         if (!(g.first_name || '').trim() || !(g.last_name || '').trim()) {
           const label = std.guardian_secondary.label || 'second parent or guardian';
           return stop('guardian_secondary', `Add a first and last name for the ${label.toLowerCase()}.`);
+        }
+      }
+      if (std.guardian_secondary) {
+        const g = p.guardian2 || {};
+        const email = String(g.email ?? '').trim().toLowerCase();
+        if (email && !emailIsValid(email)) {
+          return stop('guardian_secondary', EMAIL_LOOKS_WRONG);
+        }
+        // "Give them their own login?" is only on screen when offerLogin is, and
+        // only once there is an email to send it to. No default: this decides who
+        // can see a child, so it is answered, never assumed.
+        if (offerLogin && email) {
+          if (typeof g.give_login !== 'boolean') {
+            return stop('guardian_secondary', 'Choose Yes or No: should they get their own login?');
+          }
+          if (g.give_login) {
+            if (!(g.first_name || '').trim() || !(g.last_name || '').trim()) {
+              return stop('guardian_secondary', 'Add their first and last name so we can send their login.');
+            }
+            if (email === confirmedEmail) {
+              return stop('guardian_secondary', "That is your own email. Use the other parent's email, or choose No.");
+            }
+            const named = { first_name: g.first_name, last_name: g.last_name };
+            if ((children || []).some((c) => pickupDnrConflicts([named], c?.do_not_release).length > 0)) {
+              return stop('guardian_secondary', "That person is on the do-not-release list, so they can't have a login. Choose No, or take them off the list.");
+            }
+          }
         }
       }
       return null;

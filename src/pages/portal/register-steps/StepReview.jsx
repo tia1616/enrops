@@ -35,6 +35,7 @@ const nm = (c) => `${c?.first_name ?? ''} ${c?.last_name ?? ''}`.trim();
 
 export default function StepReview({
   cart,
+  offerLogin = false,
   pricing,
   // curriculum_id -> prerequisite text, loaded this visit (curriculumPrereqs.js).
   // Defaulted so the screen renders without lines if it is ever mounted bare.
@@ -261,6 +262,7 @@ export default function StepReview({
               <p className="mt-2 text-sm text-j2s-ink/80">
                 <span className="font-semibold">Second guardian:</span> {nm(g2)}
                 {g2.phone && ` · ${g2.phone}`}
+                {offerLogin && g2.give_login === true && g2.email && ` · gets their own login at ${g2.email}`}
               </p>
             )}
             {kids.filter(kidHasExtra).map((c, i) => (

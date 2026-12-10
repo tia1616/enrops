@@ -143,6 +143,9 @@ export default function PickupInfoGate({ students, parent, orgId, onComplete }) 
           careRpcArgs({ studentId: s.student_id, organizationId: orgId, data: byStudent[s.student_id] }),
         );
         if (saveErr) throw saveErr;
+        // Emails the child's other parent, if they have one with a login.
+        supabase.functions.invoke("family-access", { body: { action: "pickup_changed", student_id: s.student_id } })
+          .catch(() => {});
       }
       onComplete();
     } catch (e) {

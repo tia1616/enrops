@@ -94,6 +94,7 @@ import { receiptFeeCents } from '../_shared/receiptFee.ts';
 import { cartFeeCents, decodeLineFees, LINE_FEE_METADATA_KEY } from '../_shared/cartFee.ts';
 import { resolveFeeConfig, loadPlatformFeeDefaults } from '../_shared/feeConfig.ts';
 import { isEmailAllowed } from '../_shared/emailGuard.ts';
+import { sendRegisteredInvites } from '../_shared/otherParent.ts';
 import { logTransactionalSend, formatSendError } from '../_shared/sendLog.ts';
 import { maybeAlertOperatorFlagged } from '../_shared/operatorFlagAlert.ts';
 import { resolveChargeOwner, handleEarlyFraudWarning } from '../_shared/fraudWarningAlert.ts';
@@ -1069,6 +1070,10 @@ serve(async (req) => {
           console.error('Auto-create parent account failed:', accountErr);
         }
       }
+
+      // The other parent's login, if the family asked for one at checkout. Only
+      // now that it is confirmed; never throws.
+      await sendRegisteredInvites(admin, regIds);
 
       // Give back any part of the Stripe-fee uplift we over-recovered. The
       // application fee was sized from an ESTIMATE before the family chose how

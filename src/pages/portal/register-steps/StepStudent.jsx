@@ -376,6 +376,11 @@ export default function StepStudent({ student, onUpdate, childIndex, regFields =
             pickupOnFile={!!(pickedId && child.saved_pickup_on_file)}
             dnrOnFile={!!(pickedId && child.saved_dnr_on_file)}
           />
+          {child.other_parents_child && (
+            <p className="help-text mt-3">
+              Is there someone we should not release this child to? Please tell {orgName || 'us'} directly.
+            </p>
+          )}
         </>
       )}
 

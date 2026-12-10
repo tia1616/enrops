@@ -34,6 +34,7 @@ import { renderWaiverText } from '../_shared/waiverText.ts';
 import { isCampProgram } from '../_shared/campProgram.ts';
 import { sanitizeAttribution } from '../_shared/emailAttribution.ts';
 import { clientIp, userAgent } from '../_shared/instructor.ts';
+import { emailIsValid } from '../_shared/emailAddress.ts';
 import { todayInTimezone } from '../_shared/refundFeeProration.ts';
 
 // The winter and spring terms that complete a fall term's school year:
@@ -727,6 +728,23 @@ serve(async (req) => {
       if (gpErr) throw new Error(`parent lookup: ${gpErr.message}`);
       guestParent = (gp && gp[0]) ?? null;
     }
+    // Does this business already have children for the email a GUEST typed? Only
+    // used to refuse "give the other parent a login" below, for a guest who has
+    // proved nothing. A child whose only registration is still unpaid does not
+    // count: that is this same family's own first try at this checkout. Unknown
+    // counts as yes.
+    let guestHasFamilyHere = false;
+    if (guestParent) {
+      const { data: hereRows, error: hereErr } = await admin
+        .from('students')
+        .select('id, registrations(status)')
+        .eq('parent_id', guestParent.id)
+        .eq('organization_id', orgId);
+      guestHasFamilyHere = !!hereErr || (hereRows || []).some((s) => {
+        const regs = (s.registrations ?? []) as Array<{ status: string }>;
+        return regs.length === 0 || regs.some((r) => r.status !== 'pending');
+      });
+    }
 
     // A WAITLIST INVITE IS FOR THE FAMILY THAT JOINED THE LIST. The token alone
     // used to be enough, so a forwarded invite email let anyone claim the held
@@ -791,6 +809,8 @@ serve(async (req) => {
       }
     }
     const savedIds = [...savedIdByChildIndex.values()];
+    // Children in this cart that belong to the OTHER parent's record.
+    const sharedStudentIds = new Set<string>();
     const savedNameById = new Map<string, string>();
     if (savedIds.length) {
       if (new Set(savedIds).size !== savedIds.length) {
@@ -804,11 +824,26 @@ serve(async (req) => {
         .select('id, parent_id, organization_id, first_name, added_by_guest_checkout')
         .in('id', savedIds);
       if (savedErr) throw new Error(`saved child lookup: ${savedErr.message}`);
+      // THE OTHER PARENT (20261210a): a child another parent shared with this
+      // login may be registered by them too. Their checkout then follows the
+      // MATCHED CHILD rule below (details are added, nothing is erased).
+      if ((savedRows || []).some((r) => r.parent_id !== accountParentId)) {
+        const { data: shared, error: sharedErr } = await admin
+          .from('student_parents')
+          .select('student_id')
+          .eq('parent_id', accountParentId)
+          .in('student_id', savedIds)
+          .not('accepted_at', 'is', null)
+          .is('removed_at', null);
+        if (sharedErr) throw new Error(`shared child lookup: ${sharedErr.message}`);
+        for (const r of shared || []) sharedStudentIds.add(r.student_id as string);
+      }
       for (const id of savedIds) {
         const s = (savedRows || []).find((r) => r.id === id);
         // added_by_guest_checkout: never offered by the picker (20261204b), so a
         // request naming one is stale or crafted - refused like a stranger's child.
-        if (!s || s.parent_id !== accountParentId || s.organization_id !== orgId || s.added_by_guest_checkout) {
+        if (!s || (s.parent_id !== accountParentId && !sharedStudentIds.has(id))
+            || s.organization_id !== orgId || s.added_by_guest_checkout) {
           console.warn('[create-registration] BLOCKED: saved child is not this family\'s at this business', { id });
           return json({ error: 'Something on this page is out of date. Please refresh and try again.' }, 400);
         }
@@ -935,6 +970,46 @@ serve(async (req) => {
                 }, 409);
               }
             }
+          }
+        }
+      }
+    }
+
+    // A typed-in name can match a SHARED child too (find_family_child covers
+    // them). Find out which, then refuse what the other parent may not do: the
+    // do-not-release list is between the child's first parent and the business.
+    // Said out loud, never dropped in silence - it is a safety answer. The same
+    // refusal covers a pickup person who is on that list, worded so it does not
+    // reveal the list. All of it before anything is written.
+    if (isSignedIn && accountParentId) {
+      const matchedNow = [...new Set(matchedIdByChildIndex.values())];
+      if (matchedNow.length) {
+        const { data: owners, error: ownErr } = await admin
+          .from('students').select('id, parent_id').in('id', matchedNow);
+        if (ownErr) throw new Error(`matched child owner lookup: ${ownErr.message}`);
+        for (const o of owners || []) {
+          if (o.parent_id !== accountParentId) sharedStudentIds.add(o.id as string);
+        }
+      }
+      for (const child of children) {
+        const id = savedIdByChildIndex.get(child.child_index) ?? matchedIdByChildIndex.get(child.child_index);
+        if (!id || !sharedStudentIds.has(id)) continue;
+        const named = (l: unknown) => (Array.isArray(l) ? l : [])
+          .filter((p: { first_name?: string; last_name?: string }) => `${p?.first_name ?? ''}${p?.last_name ?? ''}`.trim());
+        if (named(child.do_not_release).length) {
+          return json({ error: `Please contact ${org.name} to change who we should not release this child to. Remove those names here to continue.` }, 400);
+        }
+        const pickups = named(child.authorized_pickup);
+        if (pickups.length) {
+          const { data: dnr, error: dnrErr } = await admin
+            .from('student_contacts').select('first_name, last_name')
+            .eq('student_id', id).eq('role', 'do_not_release');
+          if (dnrErr) throw new Error(`shared child contacts: ${dnrErr.message}`);
+          const key = (p: { first_name?: string | null; last_name?: string | null }) =>
+            `${p?.first_name ?? ''} ${p?.last_name ?? ''}`.toLowerCase().replace(/\s+/g, ' ').trim();
+          const blocked = new Set((dnr || []).map(key));
+          if (pickups.some((p) => blocked.has(key(p)))) {
+            return json({ error: `One of the pickup people can't be added here. Please contact ${org.name} about pickup.` }, 400);
           }
         }
       }
@@ -1293,10 +1368,14 @@ serve(async (req) => {
           invited: reuseStudentId, picked: pickedForSlot,
         });
       }
-      const savedStudentId = reuseStudentId ? null : pickedForSlot;
+      // A picked child who is the OTHER parent's record follows the matched rule.
+      const pickedIsShared = !!pickedForSlot && sharedStudentIds.has(pickedForSlot);
+      const savedStudentId = reuseStudentId || pickedIsShared ? null : pickedForSlot;
       // Typed in by name and matched to this family's child (MATCHED CHILD above).
       const matchedStudentId = reuseStudentId || savedStudentId
         ? null
+        : pickedIsShared
+        ? pickedForSlot
         : matchedIdByChildIndex.get(child.child_index) ?? null;
 
       let studentId: string;
@@ -1318,7 +1397,9 @@ serve(async (req) => {
           .select(`homeroom_teacher, birthdate, allergies, medical_notes, special_needs_accommodations,
             emergency_contact_name, emergency_contact_phone, dismissal_method, aftercare_provider`)
           .eq('id', matchedStudentId)
-          .eq('parent_id', parentId)
+          // Proven this family's above: theirs, or shared with them (whose
+          // record carries the other parent's id, so not filtered on ours).
+          .eq('organization_id', orgId)
           .maybeSingle();
         if (onRecErr) throw new Error(`returning child read: ${onRecErr.message}`);
         // Matched moments ago under this same family; gone now only if it was
@@ -1359,7 +1440,7 @@ serve(async (req) => {
             .from('students')
             .update(patch)
             .eq('id', matchedStudentId)
-            .eq('parent_id', parentId);
+            .eq('organization_id', orgId);
           if (mUpErr) throw new Error(`returning child update: ${mUpErr.message}`);
         }
         console.log('[create-registration] reused the returning child\'s record', {
@@ -1698,6 +1779,50 @@ serve(async (req) => {
             amount_cents: pl.amount_cents,
             child_label: `Child ${child.child_index + 1}`,
           });
+        }
+      }
+
+      // --- The other parent's own login (20261210a) ---
+      // Asked for on the form ("Give them their own login?" Yes). Written as a
+      // PENDING invite tied to this registration: nothing is emailed, and it
+      // opens nothing, until stripe-webhook / create-checkout confirm it.
+      //
+      // ONLY for the child's own parent, and never when a GUEST typed the email
+      // of a family already here: that guest has proved nothing, and this hands
+      // out access to a child. (A new guest family's child is new, so there is
+      // nothing already on file to hand out.) Never fails a registration.
+      if (g2?.give_login === true && childRegIds.length && (isSignedIn || !guestHasFamilyHere)) {
+        try {
+          const email = String(g2.email ?? '').trim().toLowerCase();
+          const first = String(g2.first_name ?? '').trim();
+          const last = String(g2.last_name ?? '').trim();
+          const own = String((isSignedIn ? verifiedEmail : guestEmail) ?? '').trim().toLowerCase();
+          const { data: kid } = await admin.from('students').select('parent_id').eq('id', studentId).maybeSingle();
+          const { data: dnr, error: dnrErr } = await admin.from('student_contacts')
+            .select('first_name, last_name, email').eq('student_id', studentId).eq('role', 'do_not_release');
+          const key = (f: unknown, l: unknown) => `${String(f ?? '')} ${String(l ?? '')}`.toLowerCase().replace(/\s+/g, ' ').trim();
+          const barred = !!dnrErr || (dnr || []).some((d) =>
+            key(d.first_name, d.last_name) === key(first, last)
+            || String(d.email ?? '').trim().toLowerCase() === email);
+          if (emailIsValid(email) && first && last && email !== own && kid?.parent_id === parentId && !barred) {
+            const { data: existing, error: exErr } = await admin.from('student_parents')
+              .select('id, sent_at').eq('student_id', studentId).eq('invited_email', email)
+              .is('removed_at', null).maybeSingle();
+            if (exErr) throw new Error(exErr.message);
+            const { error: invErr } = existing
+              ? existing.sent_at
+                ? { error: null } // already invited: nothing to do
+                : await admin.from('student_parents')
+                  .update({ registration_id: childRegIds[0] }).eq('id', existing.id)
+              : await admin.from('student_parents').insert({
+                student_id: studentId, organization_id: orgId, invited_email: email,
+                invited_first_name: first, invited_last_name: last,
+                invited_by_parent_id: parentId, registration_id: childRegIds[0],
+              });
+            if (invErr) throw new Error(invErr.message);
+          }
+        } catch (e) {
+          console.error('[create-registration] other parent invite not saved:', (e as Error).message);
         }
       }
 

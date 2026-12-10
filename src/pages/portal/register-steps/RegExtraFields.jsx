@@ -304,7 +304,9 @@ function SavedPeople({ rows, emptyText, note }) {
 }
 
 // ── Second guardian ─────────────────────────────────────────────────────────
-export function GuardianSecondarySection({ config, value, onChange, checkoutNote = null }) {
+// `loginOffer` (checkout only): 'ask' shows "Give them their own login?", 'later'
+// points a family who skipped the code at their family page, null shows neither.
+export function GuardianSecondarySection({ config, value, onChange, checkoutNote = null, loginOffer = null }) {
   if (!config) return null;
   const g = value || {};
   const set = (patch) => onChange({ ...g, ...patch });
@@ -338,6 +340,39 @@ export function GuardianSecondarySection({ config, value, onChange, checkoutNote
           <input type="tel" className="input-field" value={g.phone || ''} onChange={(e) => set({ phone: e.target.value })} />
         </div>
       </div>
+      {loginOffer === 'ask' && (g.email || '').trim() && (
+        <fieldset className="mt-5 rounded-xl border-2 border-j2s-purple/15 p-4">
+          <legend className="px-1 text-sm font-semibold text-j2s-ink">Give them their own login? *</legend>
+          <p className="text-sm text-j2s-ink/70">
+            They can see classes, change who picks up your child, and register them for more. They can't see your payments.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-3">
+            {[[true, 'Yes'], [false, 'No']].map(([v, label]) => (
+              <label
+                key={label}
+                className={`flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg border-2 px-5 py-2 transition ${
+                  g.give_login === v ? 'border-j2s-purple bg-j2s-purple-soft' : 'border-j2s-purple/15 hover:border-j2s-purple/40'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="guardian2-give-login"
+                  className="accent-j2s-purple"
+                  checked={g.give_login === v}
+                  onChange={() => set({ give_login: v })}
+                />
+                <span className="text-sm text-j2s-ink">{label}</span>
+              </label>
+            ))}
+          </div>
+          {g.give_login === true && (
+            <p className="help-text">We'll email them a sign-in link once your registration is complete.</p>
+          )}
+        </fieldset>
+      )}
+      {loginOffer === 'later' && (g.email || '').trim() && (
+        <p className="help-text mt-3">Want to give them their own login? After you register, sign in and open your child's page.</p>
+      )}
     </div>
   );
 }

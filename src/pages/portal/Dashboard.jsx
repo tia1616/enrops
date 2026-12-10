@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabase.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { supportEmailOf } from '../../lib/supportContact.js';
+import { supportEmailOf, supportMailto } from '../../lib/supportContact.js';
 import { formatMoney } from '../../lib/pricing.js';
 import { formatTermLabel } from '../../lib/terms.js';
 import { getUserRoles } from '../../lib/useUserRoles.js';
@@ -400,6 +400,12 @@ export default function Dashboard() {
         setError(null);
       }
 
+      // An invite to another parent's child, waiting for this email, is accepted
+      // here - so it has to run for a family that already has a record too. It
+      // does nothing when there is nothing waiting. A failure is not fatal: the
+      // read below still finds an ordinary family.
+      const { data: claimedId } = await supabase.rpc('claim_parent_record');
+
       // 1. Parent
       let { data: p, error: pErr } = await supabase
         .from('parents')
@@ -412,10 +418,8 @@ export default function Dashboard() {
       // parents row with no auth_id, because the auth.users trigger only links
       // when the ACCOUNT is the new side. They land here and see nothing. Being
       // signed in means they received mail at this address, which is the proof
-      // that makes claiming the row safe -- so claim it now and re-read.
-      // Returns null when there is nothing to claim, which is the ordinary case.
+      // that makes claiming the row safe -- claimed above, read by its id here.
       if (!p) {
-        const { data: claimedId } = await supabase.rpc('claim_parent_record');
         if (claimedId) {
           const { data: claimed } = await supabase
             .from('parents')
@@ -529,7 +533,7 @@ export default function Dashboard() {
       const { data: asRegs } = await supabase
         .from('registrations')
         .select(`id, status, registered_at, program_id,
-          students(id, first_name, last_name, dismissal_method, aftercare_provider),
+          students(id, parent_id, first_name, last_name, dismissal_method, aftercare_provider),
           programs(
             id, curriculum, curriculum_id, day_of_week, start_time, end_time,
             first_session_date, term, session_count, room,
@@ -610,6 +614,9 @@ export default function Dashboard() {
         const seenStu = new Set();
         for (const r of asRegs || []) {
           const stu = r.students;
+          // The other parent's child: this gate also collects do-not-release and
+          // the second guardian, which are not theirs to answer.
+          if (stu?.parent_id !== p.id) continue;
           // Unanswered OR answered-but-incomplete. "Aftercare" with no program
           // named is the second case: the family DID answer, so the old
           // `dismissal_method == null` test skipped them, which meant the one
@@ -631,18 +638,28 @@ export default function Dashboard() {
       // the badge. A half is badged only while THE SAME CHILD's other half is
       // still confirmed here (asRegs is confirmed rows only): a cancelled
       // afternoon must not leave the morning card saying "pack a lunch".
+      // Everything this login can SEE: their own registrations, plus the ones the
+      // other parent made for a child they share (20261210a). Display only - the
+      // waiver and pickup gates above stay on their own. A failure costs only
+      // the shared cards.
+      const { data: shared, error: sharedErr } = await supabase.rpc('my_shared_enrollments', { p_org_id: org.id });
+      if (sharedErr) console.warn('[dashboard] shared classes unavailable:', sharedErr.message);
+      const asSeen = [...(asRegs || []), ...(shared?.programs || [])];
+      const campsSeen = [...(cRegs || []), ...(shared?.camps || [])];
+
       const sadLive = new Set();
-      if ((asRegs || []).length) {
+      if (asSeen.length) {
         const { data: pairRows, error: pairErr } = await supabase
           .from('registrations').select('id, program_pair_id')
-          .in('id', asRegs.map((r) => r.id))
+          .in('id', (asRegs || []).map((r) => r.id))
           .not('program_pair_id', 'is', null);
         if (!pairErr) {
           const pairOf = new Map((pairRows || []).map((x) => [x.id, x.program_pair_id]));
-          for (const r of asRegs) {
+          for (const r of shared?.programs || []) if (r.program_pair_id) pairOf.set(r.id, r.program_pair_id);
+          for (const r of asSeen) {
             const pair = pairOf.get(r.id);
             if (!pair) continue;
-            if (asRegs.some((o) => o.id !== r.id && pairOf.get(o.id) === pair
+            if (asSeen.some((o) => o.id !== r.id && pairOf.get(o.id) === pair
               && o.students?.id && o.students.id === r.students?.id && o.program_id !== r.program_id)) {
               sadLive.add(r.id);
             }
@@ -654,7 +671,7 @@ export default function Dashboard() {
       const merged = [];
       const programIdsForDates = [];
 
-      (asRegs || []).forEach((r) => {
+      asSeen.forEach((r) => {
         const pr = r.programs;
         const cur = pr?.curricula;
         const maxSessions = pr?.session_count || 999;
@@ -671,6 +688,7 @@ export default function Dashboard() {
           stayAllDay: sadLive.has(r.id),
           student: r.students,
           name: pr?.curriculum || 'Class',
+          site: pr?.program_locations?.name ?? null,
           // Parents kept emailing to ask which room, because the room was typed
           // on the class and read by instructors and rosters but by nothing the
           // family could see. venueLabel owns both the class-beats-site
@@ -705,7 +723,7 @@ export default function Dashboard() {
         if (pr?.id) programIdsForDates.push({ enrollmentId: r.id, programId: pr.id });
       });
 
-      (cRegs || []).forEach((r) => {
+      campsSeen.forEach((r) => {
         const cs = r.camp_sessions;
         const cur = cs?.curricula;
         const sessions = cur?.curriculum_sessions
@@ -715,6 +733,7 @@ export default function Dashboard() {
           id: r.id, type: 'camp',
           student: r.students,
           name: cs?.curriculum_name || cur?.name || 'Camp',
+          site: cs?.location_name ?? null,
           // A camp has no room of its own yet, so the SITE room is its only
           // source - that is the camp case, class room null. The site name
           // still comes from the denormalized location_name, which is what this
@@ -825,7 +844,6 @@ export default function Dashboard() {
           id: n.id,
           name: n.automations?.automation_templates?.display_name || 'Update',
           sentAt: n.sent_at,
-          status: n.status,
         })));
         setEnrollments(merged);
       });
@@ -890,7 +908,7 @@ export default function Dashboard() {
         <p className="mt-3 text-j2s-ink/70">If you just registered, we sent a sign-in link to your inbox — click it to see your child&rsquo;s schedule and details.{supportEmail ? ' Still stuck? Email us and we’ll sort it out right away.' : ''}</p>
         <Link to={`/${slug}`} className="mt-6 inline-block rounded-lg bg-j2s-purple px-6 py-3 font-bold text-white transition hover:bg-j2s-purple-dark">Browse programs</Link>
         {supportEmail && (
-          <p className="mt-4 text-sm text-j2s-ink/60"><a href={`mailto:${supportEmail}`} className="font-semibold text-j2s-purple hover:underline">Email {supportEmail}</a></p>
+          <p className="mt-4 text-sm text-j2s-ink/60"><a href={supportMailto(supportEmail)} className="font-semibold text-j2s-purple hover:underline">Email {supportEmail}</a></p>
         )}
         <p className="mt-6 text-sm text-j2s-ink/60">
           Are you an instructor?{' '}
@@ -907,7 +925,7 @@ export default function Dashboard() {
             true when an address resolved. */}
         <p className="mt-3 text-j2s-ink/70">We had trouble loading your dashboard. Please try refreshing{supportEmail ? ', or email us if the problem continues.' : '.'}</p>
         {supportEmail && (
-          <a href={`mailto:${supportEmail}`} className="mt-4 inline-block font-bold text-j2s-purple underline">{supportEmail}</a>
+          <a href={supportMailto(supportEmail)} className="mt-4 inline-block font-bold text-j2s-purple underline">{supportEmail}</a>
         )}
       </div>
     );
@@ -1023,7 +1041,7 @@ export default function Dashboard() {
           <p className="mt-1 font-titan text-2xl text-j2s-ink">{formatMoney(creditCents)}</p>
           <p className="mt-2 text-sm text-j2s-ink/70">
             This never expires. Get in touch at{' '}
-            <a href={`mailto:${supportEmail}`} className="font-semibold text-j2s-purple underline">
+            <a href={supportMailto(supportEmail, enrollments)} className="font-semibold text-j2s-purple underline">
               {supportEmail}
             </a>{' '}
             and we&rsquo;ll put it towards your next class.
@@ -1097,11 +1115,11 @@ export default function Dashboard() {
       </div>
 
       <div className="mt-6">
-        {tab === 'today' && <TodayTab todayClasses={todayClasses} enrollments={enrollments} notifications={notifications} slug={org.slug} org={org} />}
+        {tab === 'today' && <TodayTab todayClasses={todayClasses} enrollments={enrollments} notifications={notifications} org={org} />}
         {tab === 'schedule' && <ScheduleTab enrollments={enrollments} />}
         {tab === 'classes' && <ClassesTab enrollments={enrollments} expandedCards={expandedCards} toggleCard={toggleCard} slug={org.slug} />}
         {tab === 'photos' && classPhotosOn && <ClassPhotosTab enrollments={enrollments} supportEmail={supportEmail} orgName={org?.name} />}
-        {tab === 'settings' && <SettingsTab prefs={prefs} savingPrefs={savingPrefs} prefsSaved={prefsSaved} onToggle={(key) => savePrefs({ ...prefs, [key]: !prefs[key] })} supportEmail={supportEmail} />}
+        {tab === 'settings' && <SettingsTab prefs={prefs} savingPrefs={savingPrefs} prefsSaved={prefsSaved} onToggle={(key) => savePrefs({ ...prefs, [key]: !prefs[key] })} supportEmail={supportEmail} enrollments={enrollments} />}
       </div>
     </div>
   );
@@ -1119,9 +1137,9 @@ export default function Dashboard() {
 // Live on prod from 2026-07-24 until this commit; a paying parent reported it
 // as "this link doesn't work" because it fires right after the first automation
 // email lands. There is no ESLint in this repo, so no-undef never ran on it.
-function TodayTab({ todayClasses, enrollments, notifications, slug, org }) {
+function TodayTab({ todayClasses, enrollments, notifications, org }) {
   if (enrollments.length === 0) {
-    return <EmptyState title="No enrollments yet" body="Once you register for a class, you'll see what your child is learning each day." cta="Browse programs" to={`/${slug}`} />;
+    return <EmptyState title="No enrollments yet" body="Once you register for a class, you'll see what your child is learning each day." cta="Browse programs" to={`/${org.slug}`} />;
   }
 
   return (
@@ -1129,7 +1147,7 @@ function TodayTab({ todayClasses, enrollments, notifications, slug, org }) {
       {/* Notification feed — top of page */}
       {notifications.length > 0 && (
         <>
-          <SectionLabel>From {org?.name || 'your provider'}</SectionLabel>
+          <SectionLabel>From {org.name}</SectionLabel>
           <div className="space-y-2">
             {notifications.map((n) => (
               <div key={n.id} className="flex items-center gap-3 rounded-xl border-l-4 border-l-j2s-purple border border-j2s-purple/10 bg-j2s-purple/[0.03] px-4 py-3">
@@ -1363,7 +1381,7 @@ function ClassesTab({ enrollments, expandedCards, toggleCard, slug }) {
 
   const byStudent = {};
   enrollments.forEach((e) => {
-    const key = e.student ? `${e.student.first_name} ${e.student.last_name}` : 'Unknown';
+    const key = e.student ? `${e.student.first_name} ${e.student.last_name}` : 'Your child';
     if (!byStudent[key]) byStudent[key] = [];
     byStudent[key].push(e);
   });
@@ -1492,7 +1510,7 @@ function ClassCard({ enrollment: e, expanded, onToggle }) {
 /* ==================================================================== */
 /*  SETTINGS TAB                                                        */
 /* ==================================================================== */
-function SettingsTab({ prefs, savingPrefs, prefsSaved, onToggle, supportEmail }) {
+function SettingsTab({ prefs, savingPrefs, prefsSaved, onToggle, supportEmail, enrollments }) {
   return (
     <div className="space-y-6">
       <div>
@@ -1521,7 +1539,7 @@ function SettingsTab({ prefs, savingPrefs, prefsSaved, onToggle, supportEmail })
         <div className="rounded-2xl border border-j2s-purple/10 bg-white p-5 text-center shadow-card">
           <p className="text-sm text-j2s-ink/50">
             Questions? Email{' '}
-            <a href={`mailto:${supportEmail}`} className="font-semibold text-j2s-purple hover:underline">{supportEmail}</a>
+            <a href={supportMailto(supportEmail, enrollments)} className="font-semibold text-j2s-purple hover:underline">{supportEmail}</a>
           </p>
         </div>
       )}

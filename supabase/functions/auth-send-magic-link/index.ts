@@ -103,9 +103,22 @@ async function findPartnerGrant(supabase: any, email: string, orgId: string | nu
 // because there are children to fill in. A parent record with no children here
 // (another business's family, or one who only joined a mailing list) is not.
 // Any failure answers false: the family gets ordinary checkout, never an error.
+//
+// The OTHER PARENT of a child counts too (20261210a): an invited email, accepted
+// or not, has children here to fill in.
+async function otherParentInvited(supabase: any, email: string, orgId?: string): Promise<boolean> {
+  let q = supabase.from('student_parents').select('id')
+    .eq('invited_email', email).not('sent_at', 'is', null).is('removed_at', null);
+  if (orgId) q = q.eq('organization_id', orgId);
+  const { data, error } = await q.limit(1).maybeSingle();
+  if (error) console.warn('other parent lookup failed', error.message);
+  return !!data;
+}
+
 const ORG_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 async function checkoutFamilyRecognized(supabase: any, email: string, orgId: unknown): Promise<boolean> {
   if (typeof orgId !== 'string' || !ORG_UUID_RE.test(orgId)) return false;
+  if (await otherParentInvited(supabase, email, orgId)) return true;
   // Same escaped case-insensitive match the family-on-file branch uses.
   const { data: parentRows, error: pErr } = await supabase
     .from('parents')
@@ -324,7 +337,9 @@ serve(async (req: Request) => {
             .is('auth_id', null)
             .limit(1)
             .maybeSingle();
-          familyOnFile = !!parentRow;
+          // An invited other parent has no record yet: claim_parent_record makes
+          // it when they sign in.
+          familyOnFile = !!parentRow || await otherParentInvited(supabase, email);
         }
         if (!familyOnFile) {
           // Don't reveal whether email exists — always say "check your inbox"

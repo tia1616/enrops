@@ -27,6 +27,8 @@ export function looksLikeName(s) {
   return true;
 }
 
+export const EMAIL_LOOKS_WRONG = 'That email address does not look right. Please check it, for example name@gmail.com.';
+
 // Standard email shape. Not exhaustive (no RFC 5322) but catches the
 // common typos we want to block.
 export function emailIsValid(s) {

@@ -14,6 +14,7 @@
 
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { listClassPhotos, signPhotoUrls, groupByDay } from "../../lib/classPhotos.js";
+import { supportMailto } from "../../lib/supportContact.js";
 import { PhotoGrid, PhotoLightbox } from "../../components/ClassPhotoGrid.jsx";
 
 const prettyDay = (d) =>
@@ -96,7 +97,7 @@ export default function ClassPhotosTab({ enrollments, supportEmail, orgName }) {
       <p className="text-xs text-j2s-ink/50">
         Don't want your child in class photos?{" "}
         {supportEmail ? (
-          <>Email <a className="underline" href={`mailto:${supportEmail}`}>{supportEmail}</a>.</>
+          <>Email <a className="underline" href={supportMailto(supportEmail, enrollments)}>{supportEmail}</a>.</>
         ) : (
           <>Let {orgName || "your program"} know.</>
         )}
