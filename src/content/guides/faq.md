@@ -62,7 +62,7 @@ The location probably has no district, or the district has no calendar saved. Se
 Mark it as a no-school day: open the class and tap **Mark a no-school day**. Choose **Just this school**, or every class in that district skips the date too. The schedule runs a week longer and families see the new dates.
 
 ### What does FA26 or WI27 mean? {#faq-term-codes}
-Season plus year: FA fall, WI winter, SP spring, SU summer. WI27 is winter 2027. Winter is December to February, so a class starting in December or January is in winter. A class goes in the season of its first class.
+Season plus year: FA fall, WI winter, SP spring, SU summer. WI27 is winter 2027. Winter is December to February, so a class starting in December or January is in winter. A class goes in the season of its first class, except that a weekly class starting in August is in fall.
 
 ### How do I copy my classes to next term? {#faq-copy-term}
 **Copy classes to another term** on Programs. Copies are drafts and need a first class date before you publish. See **Copy your classes to the next term**.
