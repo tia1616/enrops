@@ -70,8 +70,7 @@ export default function OtherParentSettings({ parentId, enrollments }) {
     const options = p?.options ?? kids;
     // Somebody on a do-not-release list may be the very person being added, under
     // a spelling the list would not catch. The parent ticks that child themselves.
-    const ticked = options.length === 1 ? options.map((k) => k.id)
-      : p?.kidIds ?? options.filter((k) => !k.restricted).map((k) => k.id);
+    const ticked = p?.kidIds ?? options.filter((k) => !k.restricted).map((k) => k.id);
     setForm({ first_name: p?.first ?? '', last_name: p?.last ?? '', email: p?.email ?? '', kidIds: ticked, options, openedAt: Date.now() });
   }
 
