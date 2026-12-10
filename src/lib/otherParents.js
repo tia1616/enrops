@@ -27,11 +27,11 @@ export function groupLogins(rows) {
  * Somebody with a login already has their own card, so is not offered again.
  * kids: [{ id, guardian, restricted }], rows: student_parents.
  */
-export function suggestParents(kids, rows) {
+export function suggestParents(kids, rows, myEmail) {
   const out = new Map();
   for (const { guardian: g } of kids || []) {
     const email = key(g?.email);
-    if (!g?.first_name || !email || out.has(email)) continue;
+    if (!g?.first_name || !email || email === key(myEmail) || out.has(email)) continue;
     if ((rows || []).some((r) => key(r.invited_email) === email)) continue;
     const theirs = (k) => {
       if (k.restricted) return false;

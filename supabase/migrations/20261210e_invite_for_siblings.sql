@@ -26,9 +26,9 @@ begin
       id := public.invite_student_parent(v_kid, p_first_name, p_last_name, p_email);
     exception when sqlstate 'PF001' then
       -- Say which child, when there is more than one to choose from.
-      if cardinality(v_kids) > 1 and sqlerrm like '%do-not-release%' then
-        raise exception '% No email was sent. Untick % to send it for the others.', sqlerrm,
-          coalesce((select s.first_name from public.students s where s.id = v_kid), 'that child') using errcode = 'PF001';
+      if cardinality(v_kids) > 1 and (sqlerrm like '%do-not-release%' or sqlerrm like '%registered for a class%') then
+        raise exception '%: % No email was sent.',
+          coalesce((select s.first_name from public.students s where s.id = v_kid), 'One child'), sqlerrm using errcode = 'PF001';
       end if;
       raise;
     end;

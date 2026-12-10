@@ -7,6 +7,7 @@
 // the do-not-release list) are the database's; its sentences are shown as they come.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase.js';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { pickupChildren } from '../../lib/parentHome.js';
 import { groupLogins, nameList, suggestParents } from '../../lib/otherParents.js';
 import { emailIsValid, EMAIL_LOOKS_WRONG } from '../../lib/validation.js';
@@ -16,6 +17,7 @@ const OUTLINE = 'min-h-[44px] rounded-xl border-2 border-j2s-purple/30 px-4 py-2
 const LINK = 'min-h-[44px] text-sm font-semibold text-j2s-purple hover:underline disabled:opacity-50';
 
 export default function OtherParentSettings({ parentId, enrollments }) {
+  const { user } = useAuth();
   const [data, setData] = useState(null); // { own: [{ id, guardian, restricted }], rows }; null = not loaded (or could not be)
   const [form, setForm] = useState(null); // { first_name, last_name, email, kidIds, options: the children to choose from }
   const [removing, setRemoving] = useState(null); // { email, ids: [student_parents.id] }
@@ -24,7 +26,7 @@ export default function OtherParentSettings({ parentId, enrollments }) {
 
   const bottom = useRef(null);
   // The form opens under every card, which on a phone is off the screen.
-  const opened = !!form;
+  const opened = form?.openedAt;
   useEffect(() => { if (opened) bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [opened]);
 
   const shown = pickupChildren(enrollments);
@@ -61,15 +63,16 @@ export default function OtherParentSettings({ parentId, enrollments }) {
   if (!kids.length) return null;
   const namesOf = (ids) => nameList(kids.filter((k) => ids.includes(k.id)).map((k) => k.label));
   const people = groupLogins(data.rows);
-  const suggested = suggestParents(kids, data.rows);
+  const suggested = suggestParents(kids, data.rows, user?.email);
 
   function start(p) {
     setMsg(null); setRemoving(null);
     const options = p?.options ?? kids;
     // Somebody on a do-not-release list may be the very person being added, under
     // a spelling the list would not catch. The parent ticks that child themselves.
-    const ticked = options.length === 1 ? options : options.filter((k) => !k.restricted);
-    setForm({ first_name: p?.first ?? '', last_name: p?.last ?? '', email: p?.email ?? '', kidIds: p?.kidIds ?? ticked.map((k) => k.id), options });
+    const ticked = options.length === 1 ? options.map((k) => k.id)
+      : p?.kidIds ?? options.filter((k) => !k.restricted).map((k) => k.id);
+    setForm({ first_name: p?.first ?? '', last_name: p?.last ?? '', email: p?.email ?? '', kidIds: ticked, options, openedAt: Date.now() });
   }
 
   async function send(who, kidIds, key) {
@@ -207,7 +210,7 @@ export default function OtherParentSettings({ parentId, enrollments }) {
                   autoComplete="off" disabled={!!busy} value={form[k]} onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} />
               </div>
             ))}
-            {(form.options.length > 1 || kids.length > 1) && (
+            {(kids.length > 1 || form.options[0].restricted) && (
               <fieldset className="sm:col-span-2">
                 <legend className="label-field">Which children can they see?</legend>
                 {form.options.map((k) => (
