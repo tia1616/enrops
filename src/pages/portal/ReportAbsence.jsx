@@ -58,7 +58,7 @@ export default function ReportAbsence({ orgId, orgName }) {
     const now = await load();
     // A lost connection can follow a save that worked. What is on file decides.
     if (failed) {
-      const saved = now && items.every((i) => !!now.find((r) => keyOf(r) === keyOf(i))?.absent === absent);
+      const saved = now && items.every((i) => now.find((r) => keyOf(r) === keyOf(i))?.absent === absent);
       setMsg(saved ? unsent : { ok: false, text: failed });
       if (!saved) { setBusy(''); return; }
     }

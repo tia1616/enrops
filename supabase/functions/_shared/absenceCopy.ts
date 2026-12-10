@@ -51,7 +51,7 @@ export function absenceCopy(args: { absent: boolean; by: string; items: Absence[
         : `${by} took back an absence. Please expect ${kids} in class.`,
       ...[...items].sort((a, b) => a.date.localeCompare(b.date)).map(line),
       ...notes.map((n) => `Note from ${by}: ${n}`),
-      ...(args.forOffice ? ['No instructor is on this class in enrops, so please pass this on.'] : []),
+      ...(args.forOffice ? ['We could not email an instructor for this class, so please pass this on.'] : []),
     ],
     button: 'See the roster',
     note: '',
