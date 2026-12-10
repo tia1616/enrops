@@ -44,6 +44,7 @@ import { usePermissions } from "../../lib/permissions.js";
 import { requireWritten, isWriteRefused } from "../../lib/writeGuard.js";
 import { PARENT_EMAIL_TAKEN_ON_ROSTER, isParentEmailTaken } from "../../lib/parentEmailTaken.js";
 import { WAITLIST_STATUS } from "../../lib/waitlistState.js";
+import { upcomingAbsences } from "../../lib/absences.js";
 import { mergeableCount } from "../../lib/duplicateChildren.js";
 import WaitingList from "../../components/WaitingList.jsx";
 import EmailRosterModal from "./EmailRosterModal";
@@ -534,6 +535,7 @@ function RosterEditor({ target, orgId, onChanged, refreshToken, excludeCancelled
   // Did the contacts read SUCCEED? Distinct from "is it empty" - see the load.
   const [contactsLoaded, setContactsLoaded] = useState(false);
   const [loginsByStudent, setLoginsByStudent] = useState({}); // { [student_id]: [student_parents] }
+  const [absencesByReg, setAbsencesByReg] = useState({}); // { [registration_id]: "Mon, Dec 21; ..." }
   // The org's registration-question config, so the editor offers exactly the
   // ways of leaving this provider offers families and never a sixth one the
   // CHECK constraint would reject.
@@ -670,6 +672,7 @@ function RosterEditor({ target, orgId, onChanged, refreshToken, excludeCancelled
       const loginMap = {};
       for (const l of logins ?? []) (loginMap[l.student_id] ||= []).push(l);
       setLoginsByStudent(loginMap);
+      setAbsencesByReg(await upcomingAbsences(supabase, target.column, target.id));
     } else {
       // No students, so nothing to load and nothing to lose.
       setContactsLoaded(true);
@@ -732,6 +735,7 @@ function RosterEditor({ target, orgId, onChanged, refreshToken, excludeCancelled
               registration={reg}
               contacts={contactsByStudent[reg.student?.id] || []}
               logins={loginsByStudent[reg.student?.id] || []}
+              absences={absencesByReg[reg.id] || ""}
               contactsLoaded={contactsLoaded}
               regStd={regStd}
               customLabels={customLabels}
@@ -779,7 +783,7 @@ function TelLink({ phone }) {
   return <a href={`tel:${phone.replace(/[^0-9+]/g, "")}`} style={{ color: PURPLE, textDecoration: "underline" }}>{phone}</a>;
 }
 
-function CamperEditableRow({ registration, contacts = [], logins = [], contactsLoaded = false, regStd = null, customLabels = {}, isEditing, onToggleEdit, orgId, onSaved, canManage, onRemoved, justSaved, classLabel = "", canMove = false }) {
+function CamperEditableRow({ registration, contacts = [], logins = [], absences = "",contactsLoaded = false, regStd = null, customLabels = {}, isEditing, onToggleEdit, orgId, onSaved, canManage, onRemoved, justSaved, classLabel = "", canMove = false }) {
   const s = registration.student;
   // WHICH ROLE MAY EDIT A CHILD'S DETAILS - and it is NOT canManage. canManage is
   // owner/admin, deliberately stricter than the DB, and it correctly gates Refund
@@ -906,6 +910,9 @@ function CamperEditableRow({ registration, contacts = [], logins = [], contactsL
                 : <em>no emergency contact</em>
               )}
             </div>
+            {absences && !isCancelled && (
+              <div style={{ fontSize: 11, color: "#9a3412", marginTop: 3 }}><strong>Parent says out:</strong> {absences}</div>
+            )}
             {(s.dismissal_method || sad?.dismissal || sad?.arrival || guardians.length > 0 || logins.length > 0 || pickups.length > 0 || doNotRelease.length > 0) && (
               <div style={{ fontSize: 11, color: MUTED, marginTop: 3, lineHeight: 1.55 }}>
                 {sad?.arrival && (

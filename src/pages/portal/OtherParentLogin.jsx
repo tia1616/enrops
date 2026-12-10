@@ -1,5 +1,6 @@
-// "Other parent's login" on a child's page: the child's own parent gives another
-// parent their own sign-in, sends it again, or takes it away (20261210a).
+// One child's card under "Other parent's login" in Settings (OtherParentSettings):
+// the child's own parent gives another parent their own sign-in, sends it again,
+// or takes it away (20261210a).
 //
 // Only the child's own parent sees this. The rules (not your own email, not
 // somebody on the do-not-release list) are the database's; its sentences are
@@ -10,7 +11,7 @@ import { emailIsValid, EMAIL_LOOKS_WRONG } from '../../lib/validation.js';
 
 const SORRY = 'Sorry, that didn’t work. Please try again.';
 
-export default function OtherParentLogin({ studentId, childFirst, guardian, reloadKey = 0 }) {
+export default function OtherParentLogin({ studentId, childFirst, className, guardian }) {
   const [rows, setRows] = useState(null); // null = not loaded (or could not be)
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ first_name: '', last_name: '', email: '' });
@@ -29,7 +30,7 @@ export default function OtherParentLogin({ studentId, childFirst, guardian, relo
     if (e) console.warn('[other parent] could not load:', e.message);
     setRows(e ? null : data || []);
   }, [studentId]);
-  useEffect(() => { load(); }, [load, reloadKey]);
+  useEffect(() => { load(); }, [load]);
 
   if (!rows) return null;
   const child = childFirst || 'your child';
@@ -85,12 +86,9 @@ export default function OtherParentLogin({ studentId, childFirst, guardian, relo
   }
 
   return (
-    <section className="mt-8 rounded-2xl border-2 border-j2s-purple/10 bg-white p-6">
-      <h2 className="font-titan text-xl text-j2s-ink">Other parent&rsquo;s login</h2>
-      <p className="mt-1 text-sm text-j2s-ink/70">
-        Give another parent their own login. They can see {child}&rsquo;s classes, change who picks {child} up,
-        and register {child} for more. They can&rsquo;t see your payments or your do-not-release list.
-      </p>
+    <section className="rounded-2xl border border-j2s-purple/10 bg-white p-5 shadow-card">
+      <h2 className="font-bold text-j2s-ink">{childFirst || 'Your child'}</h2>
+      {className && <p className="text-sm text-j2s-ink/70">{className}</p>}
 
       {rows.map((r) => (
         <div key={r.id} className="mt-4 rounded-xl border-2 border-j2s-purple/10 p-4">
@@ -135,9 +133,9 @@ export default function OtherParentLogin({ studentId, childFirst, guardian, relo
         <form className="mt-4 grid gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); send(form, 'new'); }}>
           {[['first_name', 'First name', 'text'], ['last_name', 'Last name', 'text'], ['email', 'Email', 'email']].map(([k, label, type]) => (
             <div key={k} className={k === 'email' ? 'sm:col-span-2' : ''}>
-              <label className="label-field" htmlFor={`other-parent-${k}`}>{label}</label>
+              <label className="label-field" htmlFor={`other-parent-${studentId}-${k}`}>{label}</label>
               {/* Not type=email: the browser's own bubble would replace our sentence. */}
-              <input id={`other-parent-${k}`} className="input-field" inputMode={type === 'email' ? 'email' : undefined}
+              <input id={`other-parent-${studentId}-${k}`}className="input-field" inputMode={type === 'email' ? 'email' : undefined}
                 autoComplete="off" value={form[k]} onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} />
             </div>
           ))}

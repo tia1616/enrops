@@ -19,6 +19,7 @@ import { dismissalSummary } from "../../../lib/dismissal.js";
 import { ROSTER_PAIR_COLS, stayAllDayRole, markLiveHalves } from "../../../lib/stayAllDay.js";
 import { roomDisplay } from "../../../lib/roomLabel.js";
 import { sortRosterRows, isOnRoster } from "../../../lib/rosterOrder.js";
+import { upcomingAbsences } from "../../../lib/absences.js";
 import { formatDayLabel } from "../../../lib/programSchedule.js";
 import { WAITLIST_STATUS } from "../../../lib/waitlistState.js";
 import { usePermissions } from "../../../lib/permissions.js";
@@ -114,6 +115,7 @@ export default function ProgramRoster() {
   // them up by accident.
   const [waitlist, setWaitlist] = useState([]);
   const [contactsByStudent, setContactsByStudent] = useState({}); // { [student_id]: [student_contacts] }
+  const [absencesByReg, setAbsencesByReg] = useState({}); // { [registration_id]: "Mon, Dec 21; ..." }
 
   useEffect(() => {
     if (!org?.id || !programId) return;
@@ -184,10 +186,12 @@ export default function ProgramRoster() {
 
         // Stay All Day: which halves still have a live other half.
         const markedRows = await markLiveHalves(supabase, regRows ?? []);
+        const absences = await upcomingAbsences(supabase, "program_id", programId);
 
         if (mounted) {
           setProgram(prog);
           setRows(markedRows);
+          setAbsencesByReg(absences);
 
           // Waiting families, in line order. Only the light fields exist for these:
           // a waitlist join collects child name + grade and parent contact, and NOT
@@ -432,7 +436,7 @@ export default function ProgramRoster() {
           <div style={emptyState}>No one's enrolled yet. As families register, they'll show up here.</div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {enrolled.map((r) => <StudentCard key={r.id} reg={r} contacts={contactsByStudent[r.student?.id] || []} />)}
+            {enrolled.map((r) => <StudentCard key={r.id} reg={r} absences={absencesByReg[r.id]} contacts={contactsByStudent[r.student?.id] || []} />)}
           </div>
         )}
       </div>
@@ -483,7 +487,7 @@ export default function ProgramRoster() {
   );
 }
 
-function StudentCard({ reg, contacts = [] }) {
+function StudentCard({ reg, absences, contacts = [] }) {
   const s = reg.student ?? {};
   const guardians = contacts.filter((c) => c.role === "guardian");
   const pickups = contacts.filter((c) => c.role === "authorized_pickup");
@@ -562,6 +566,10 @@ function StudentCard({ reg, contacts = [] }) {
             </span>
           ))}
         </div>
+      )}
+
+      {absences && (
+        <div style={{ marginTop: 6, fontSize: 12.5, color: "#9a3412" }}><strong>Parent says out:</strong> {absences}</div>
       )}
 
       {/* Contact + safety logistics */}

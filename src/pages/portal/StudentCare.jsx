@@ -33,7 +33,6 @@ import {
 } from '../../lib/studentCare.js';
 import { questionAppliesToCart } from '../../lib/registrationFields.js';
 import { isCampProgram } from '../../lib/programSchedule.js';
-import OtherParentLogin from './OtherParentLogin.jsx';
 
 // What the other parent is told about: how the child leaves and who may collect
 // them. Deliberately not the do-not-release list.
@@ -57,7 +56,6 @@ export default function StudentCare() {
   // only when it actually changed rather than writing the whole row back.
   const [loadedHomeroom, setLoadedHomeroom] = useState('');
   const [role, setRole] = useState(null); // 'owner' | 'shared' (the other parent) | null
-  const [saves, setSaves] = useState(0); // a save can end the other parent's access
   const savedPickup = useRef('');
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
@@ -236,7 +234,6 @@ export default function StudentCare() {
         careRpcArgs({ studentId, organizationId: org.id, data }),
       );
       if (rpcErr) throw rpcErr;
-      setSaves((n) => n + 1);
       // Tell the child's other parent, if there is one - only when pickup or how
       // they leave really changed. Not waited for, and never an error here: the
       // change itself is saved.
@@ -443,14 +440,6 @@ export default function StudentCare() {
         </button>
       </div>
 
-      {role === 'owner' && (
-        <OtherParentLogin
-          studentId={studentId}
-          childFirst={student?.first_name}
-          guardian={data.guardian2}
-          reloadKey={saves}
-        />
-      )}
     </div>
   );
 }

@@ -243,6 +243,7 @@ They stop getting rosters and partner emails, and their portal login is turned o
 - Families don't need an invite. They can always go to your page, tap sign in, and get a sign-in link by email.
 - In the portal, families sign your required waivers before they see class details.
 - Families change who picks up their child with the **Pickup & dismissal** button at the top of their **Home** tab. With more than one child, it asks which one.
+- Families report an absence ahead of time with **Report an absence** on the same tab. The instructor gets an email right away, or the sub if one is covering that day, and sees it on their roster. A class with no instructor on it emails you instead. You see it on the class roster, and in **Programs → Class Reports** if your plan has it.
 
 ## Instructors {#instructors}
 

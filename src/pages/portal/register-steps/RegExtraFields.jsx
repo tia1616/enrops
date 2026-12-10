@@ -376,7 +376,7 @@ export function GuardianSecondarySection({ config, value, onChange, checkoutNote
         </fieldset>
       )}
       {loginOffer === 'later' && (g.email || '').trim() && (
-        <p className="help-text mt-3">Want to give them their own login? After you register, sign in and open your child's page.</p>
+        <p className="help-text mt-3">Want to give them their own login? After you register, sign in and go to Settings.</p>
       )}
     </div>
   );

@@ -4211,6 +4211,35 @@ function RosterSection({ campSessionId, programId, enrollment, startsOn, noun = 
     return () => { cancelled = true; };
   }, [filterCol, filterId, sessionDate]);
 
+  // What families said ahead of time about this day (20261210d): registration id
+  // -> their note. Re-read when the phone comes back to this screen, because a
+  // parent often reports on the way to class. A failed read says so: a missing
+  // note must not look like "everyone is coming".
+  const [outByReg, setOutByReg] = useState({});
+  const [outErr, setOutErr] = useState(false);
+  useEffect(() => {
+    if (!filterId || !sessionDate) return undefined;
+    let cancelled = false;
+    setOutByReg({});
+    setOutErr(false);
+    const read = async () => {
+      const { data, error } = await supabase
+        .from("absence_reports")
+        .select(`registration_id, note, registrations!inner(${filterCol})`)
+        .eq(`registrations.${filterCol}`, filterId)
+        .eq("session_date", sessionDate)
+        .is("withdrawn_at", null);
+      if (cancelled) return;
+      if (error) console.error("[RosterSection] absences load failed", error);
+      setOutErr(Boolean(error));
+      if (!error) setOutByReg(Object.fromEntries((data ?? []).map((r) => [r.registration_id, r.note || ""])));
+    };
+    const onShow = () => { if (document.visibilityState === "visible") read(); };
+    read();
+    document.addEventListener("visibilitychange", onShow);
+    return () => { cancelled = true; document.removeEventListener("visibilitychange", onShow); };
+  }, [filterCol, filterId, sessionDate]);
+
   // Upsert an attendance/dismissal patch for one registration on the selected day.
   // organization_id is authoritative from the class (a DB trigger re-derives it),
   // so we pass the instructor's org purely to satisfy NOT NULL before the trigger.
@@ -4497,6 +4526,17 @@ function RosterSection({ campSessionId, programId, enrollment, startsOn, noun = 
               </div>
             )}
 
+            {rows.some((r) => r.id in outByReg) && (
+              <div style={{ background: "#ffedd5", border: "1px solid #9a3412", color: "#9a3412", padding: 8, borderRadius: 6, marginBottom: 10, fontSize: 13, fontWeight: 600 }}>
+                Out {prettyDay(sessionDate)}: {rows.filter((r) => r.id in outByReg).map((r) => contactName(r.student ?? {})).join(", ")}
+              </div>
+            )}
+            {outErr && (
+              <div style={{ background: `${CORAL}1F`, border: `1px solid ${CORAL}`, color: CORAL, padding: 8, borderRadius: 6, marginBottom: 10, fontSize: 12 }}>
+                Couldn't check which children are out today. Refresh to try again.
+              </div>
+            )}
+
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {rows.map((r) => (
                 <CamperRow
@@ -4505,6 +4545,7 @@ function RosterSection({ campSessionId, programId, enrollment, startsOn, noun = 
                   contacts={contactsByStudent[r.student?.id] || []}
                   canRecord={canRecord && !isFutureSession}
                   orgAsksDismissal={orgAsksDismissal}
+                  absence={r.id in outByReg ? { day: prettyDay(sessionDate), note: outByReg[r.id] } : null}
                   attRecord={attByStudent[r.student?.id] || null}
                   saving={savingIds.has(r.student?.id)}
                   saveError={saveErrByStudent[r.student?.id] || ""}
@@ -4533,7 +4574,7 @@ function TelPhone({ phone }) {
 
 const contactName = (c) => `${c.first_name ?? ""} ${c.last_name ?? ""}`.trim();
 
-function CamperRow({ registration, contacts = [], canRecord = false, orgAsksDismissal = false, attRecord = null, saving = false, saveError = "", onSave }) {
+function CamperRow({ registration, contacts = [], canRecord = false, orgAsksDismissal = false, absence = null, attRecord = null, saving = false, saveError = "", onSave }) {
   const s = registration.student;
   if (!s) return null;
   const p = registration.parent;
@@ -4592,6 +4633,12 @@ function CamperRow({ registration, contacts = [], canRecord = false, orgAsksDism
           </div>
         </div>
       </div>
+
+      {absence && (
+        <div style={{ marginTop: 8, padding: "6px 10px", background: "#ffedd5", borderRadius: 4, fontSize: 13, color: "#9a3412" }}>
+          <strong>Parent says: out {absence.day}.</strong>{absence.note ? ` ${absence.note}` : ""}
+        </div>
+      )}
 
       {/* Parent contact — always show if we have a parent row at all.
           The instructor calls the parent first for pickup or anything

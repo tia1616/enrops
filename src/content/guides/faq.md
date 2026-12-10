@@ -96,9 +96,9 @@ They go to your page, tap sign in, and get a link by email. To nudge them, use *
 No. Checkout starts with **Let's start with your email**. A new family types their email and carries on. If we already know that email, they see **Welcome back!** and get a code by email. Typing it fills in their children's details from last time and keeps each child on the record they already have. They can tap **Skip the code, I'll type the details in** and check out as usual. Skipping never changes what's on file. A child added that way can show up in **Merge a child listed more than once**.
 
 ### Can a second parent get their own login? {#faq-second-parent}
-Yes. The parent who registered gives it to them, from **Pickup & dismissal** on their **Home** tab, under **Other parent's login**. If they add a second parent at checkout, they're asked there too. If they weren't signed in at checkout, they confirm it the next time they sign in.
+Yes. The parent who registered gives it to them, from **Settings**, under **Other parent's login**. If they add a second parent at checkout, they're asked there too. If they weren't signed in at checkout, they confirm it the next time they sign in.
 
-The other parent can see that child's classes, change who picks them up, and register them for more. They can't see the first parent's payments or the do-not-release list. When one of them changes pickup, the other gets an email.
+The other parent can see that child's classes, report an absence, change who picks them up, and register them for more. They can't see the first parent's payments or the do-not-release list. When one of them changes pickup, the other gets an email.
 
 To see who has a login, or to end one, go to **Programs → Class rosters** and expand the class. The child's row shows **Other parent's login** with a **Remove** button. Classes the other parent paid for stay booked.
 

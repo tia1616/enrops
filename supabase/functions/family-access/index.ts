@@ -4,6 +4,9 @@
 //       Gives the other parent their own login. Sending it again re-sends.
 //   { action: 'pickup_changed', student_id }
 //       Called after a pickup save; emails the child's other parent(s).
+//   { action: 'absence', items: [{ registration_id, date }], absent, note }
+//       A child will miss these class days (or won't after all); emails whoever
+//       is teaching.
 //
 // verify_jwt is true, but the anon key passes that too, so the caller is always
 // resolved to a signed-in parent here. The invite rules themselves live in the
@@ -13,6 +16,7 @@ import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.0';
 import { corsHeaders, json, adminClient } from '../_shared/instructor.ts';
 import { sendOtherParentInvites, sendCareChanged } from '../_shared/otherParent.ts';
+import { sendAbsences } from '../_shared/absence.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SORRY = 'Something went wrong. Please try again.';
@@ -32,6 +36,31 @@ serve(async (req: Request) => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
     const body = await req.json().catch(() => ({}));
+
+    if (body.action === 'absence') {
+      // The database decides which days this parent may report, and answers with
+      // only the ones that really changed, so nothing is announced twice.
+      const absent = body.absent === true;
+      const [{ data: ids, error }, { data: me }] = await Promise.all([
+        caller.rpc('set_absences', { p_items: body.items, p_absent: absent, p_note: String(body.note ?? '').slice(0, 300) }),
+        caller.rpc('current_parent_id'),
+      ]);
+      if (error) {
+        console.warn('[family-access] absence refused', error.code, error.message);
+        return json({ error: error.code === 'PF001' ? error.message : SORRY }, 400);
+      }
+      // Saved now. An email that fails must not read as a report that failed.
+      let sent = { told: 0, missed: (ids as string[]).length };
+      if (sent.missed) {
+        try {
+          sent = await sendAbsences(admin, { ids: ids as string[], absent, byParentId: me as string });
+        } catch (e) {
+          console.error('[family-access] absence emails:', (e as Error).message);
+        }
+      }
+      return json({ ok: true, ...sent });
+    }
+
     const studentId = String(body.student_id ?? '');
     if (!UUID_RE.test(studentId)) return json({ error: SORRY }, 400);
 

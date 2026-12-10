@@ -4,6 +4,8 @@ import { supabase } from '../../lib/supabase.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { supportEmailOf, supportMailto } from '../../lib/supportContact.js';
 import PendingParentLogin from './PendingParentLogin.jsx';
+import OtherParentSettings from './OtherParentSettings.jsx';
+import ReportAbsence from './ReportAbsence.jsx';
 import { formatMoney } from '../../lib/pricing.js';
 import { formatTermLabel } from '../../lib/terms.js';
 import { campTermForDate, formatCalendarDate } from '../../lib/programSchedule.js';
@@ -1120,7 +1122,7 @@ export default function Dashboard() {
         {tab === 'schedule' && <ScheduleTab enrollments={enrollments} />}
         {tab === 'classes' && <ClassesTab enrollments={enrollments} expandedCards={expandedCards} toggleCard={toggleCard} slug={org.slug} />}
         {tab === 'photos' && classPhotosOn && <ClassPhotosTab enrollments={enrollments} supportEmail={supportEmail} orgName={org?.name} />}
-        {tab === 'settings' && <SettingsTab prefs={prefs} savingPrefs={savingPrefs} prefsSaved={prefsSaved} onToggle={(key) => savePrefs({ ...prefs, [key]: !prefs[key] })} supportEmail={supportEmail} enrollments={enrollments} />}
+        {tab === 'settings' && <SettingsTab prefs={prefs} savingPrefs={savingPrefs} prefsSaved={prefsSaved} onToggle={(key) => savePrefs({ ...prefs, [key]: !prefs[key] })} supportEmail={supportEmail} enrollments={enrollments} parentId={parent?.id} />}
       </div>
     </div>
   );
@@ -1152,6 +1154,7 @@ function TodayTab({ todayClasses, enrollments, notifications, org }) {
           small link on the Classes tab, and parents could not find it. What is
           on file is said out loud, so nobody opens the page just to check. */}
       {kids.length > 0 && <PickupButton kids={kids} slug={org.slug} />}
+      <ReportAbsence orgId={org.id} orgName={org.name} />
 
       {todayClasses.length > 0 && (
         <div className="space-y-2">
@@ -1545,9 +1548,10 @@ function ClassCard({ enrollment: e, expanded, onToggle }) {
 /* ==================================================================== */
 /*  SETTINGS TAB                                                        */
 /* ==================================================================== */
-function SettingsTab({ prefs, savingPrefs, prefsSaved, onToggle, supportEmail, enrollments }) {
+function SettingsTab({ prefs, savingPrefs, prefsSaved, onToggle, supportEmail, enrollments, parentId }) {
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
+      <OtherParentSettings parentId={parentId} enrollments={enrollments} />
       <div>
         <SectionLabel>Email preferences</SectionLabel>
         <p className="mt-1 text-sm text-j2s-ink/40">Choose which emails you'd like to receive.</p>
