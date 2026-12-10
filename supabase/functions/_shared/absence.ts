@@ -10,7 +10,7 @@ import { loadOrgBrand } from './orgBrand.ts';
 import { absenceCopy, byInstructor, type Absence, type Assignment, type Sub } from './absenceCopy.ts';
 import { sendFamilyPortalEmail, siteUrl } from './otherParent.ts';
 
-/** Email everyone who needs to know. `missed` counts absences no email went out for. */
+/** Email everyone who needs to know. `missed` counts absences somebody who needed the email did not get. */
 export async function sendAbsences(admin: SupabaseClient, args: { ids: string[]; absent: boolean; byParentId: string }):
   Promise<{ told: number; missed: number }> {
   const read = async <T>(q: PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[]> => {
@@ -31,8 +31,11 @@ export async function sendAbsences(admin: SupabaseClient, args: { ids: string[];
     className: r.registrations!.programs?.curriculum ?? 'Class',
     site: r.registrations!.programs?.program_locations?.name ?? null, note: r.note,
   }));
-  const assignments = await read<Assignment>(admin.from('program_assignments').select('id, program_id, instructor_id')
-    .in('program_id', [...new Set(all.map((a) => a.programId))]).eq('status', 'confirmed'));
+  // 'confirmed' alone is not enough: locking in matches sets it before the offer
+  // is sent. A sub teaches their day whatever the regular's own answer is.
+  const assignments = await read<Omit<Assignment, 'teaching'> & { status: string; published_at: string | null }>(
+    admin.from('program_assignments').select('id, program_id, instructor_id, status, published_at')
+      .in('program_id', [...new Set(all.map((a) => a.programId))]).not('status', 'in', '(withdrawn,declined)'));
   const subs = assignments.length
     ? await read<Sub>(admin.from('assignment_substitutions').select('parent_assignment_id, sub_instructor_id, date')
       .eq('parent_assignment_type', 'program').in('status', ['confirmed', 'taught'])
@@ -45,12 +48,13 @@ export async function sendAbsences(admin: SupabaseClient, args: { ids: string[];
     : [];
   const byId = new Map(people.filter((p) => p.email).map((p) => [p.id, p]));
   // Somebody we cannot email does not count as teaching it.
-  const usable = assignments.filter((a) => byId.has(a.instructor_id) || subs.some((s) => s.parent_assignment_id === a.id));
+  const usable = assignments.map((a) => ({ ...a, teaching: a.status === 'confirmed' && !!a.published_at && byId.has(a.instructor_id) }));
   const parent = await read<{ first_name: string | null; last_name: string | null }>(
     admin.from('parents').select('first_name, last_name').eq('id', args.byParentId));
   const by = `${parent[0]?.first_name ?? ''} ${parent[0]?.last_name ?? ''}`.trim();
 
   const told = new Set<string>();
+  const unsent = new Set<string>(); // anyone left out means the parent should tell them too
   for (const orgId of new Set(all.map((a) => a.organizationId))) {
     const brand = await loadOrgBrand(admin, orgId);
     const slug = (await read<{ slug: string | null }>(admin.from('organizations').select('slug').eq('id', orgId)))[0]?.slug;
@@ -58,7 +62,7 @@ export async function sendAbsences(admin: SupabaseClient, args: { ids: string[];
     for (const [who, items] of groups) {
       const p = who ? byId.get(who) : null;
       const to = p?.email ?? brand.tenant_alert_email;
-      if (!to) continue;
+      if (!to) { items.forEach((i) => unsent.add(i.id)); continue; }
       const r = await sendFamilyPortalEmail(admin, brand, {
         to, firstName: p ? p.preferred_name || p.first_name : '',
         copy: absenceCopy({ absent: args.absent, by, items, forOffice: !p }),
@@ -66,8 +70,8 @@ export async function sendAbsences(admin: SupabaseClient, args: { ids: string[];
         source: args.absent ? 'absence_reported' : 'absence_withdrawn',
         contextKey: `absence:${items[0].id}:${who ?? 'office'}:${Date.now()}`, footer: false,
       });
-      if (r.ok) items.forEach((i) => told.add(i.id));
+      items.forEach((i) => (r.ok ? told : unsent).add(i.id));
     }
   }
-  return { told: told.size, missed: args.ids.length - told.size };
+  return { told: told.size, missed: args.ids.filter((id) => unsent.has(id) || !told.has(id)).length };
 }

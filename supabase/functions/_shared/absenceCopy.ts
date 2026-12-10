@@ -7,7 +7,8 @@ export interface Absence {
   id: string; organizationId: string; programId: string; date: string;
   child: string; className: string; site: string | null; note: string | null;
 }
-export interface Assignment { id: string; program_id: string; instructor_id: string }
+/** `teaching`: accepted the class, so it is theirs unless a sub has the day. */
+export interface Assignment { id: string; program_id: string; instructor_id: string; teaching: boolean }
 export interface Sub { parent_assignment_id: string; sub_instructor_id: string; date: string }
 
 /** instructor id -> what they need to know. `null` holds the ones nobody teaches. */
@@ -18,7 +19,7 @@ export function byInstructor(absences: Absence[], assignments: Assignment[], sub
     for (const x of assignments.filter((y) => y.program_id === a.programId)) {
       const cover = subs.filter((s) => s.parent_assignment_id === x.id && s.date === a.date);
       if (cover.length) cover.forEach((s) => who.add(s.sub_instructor_id));
-      else who.add(x.instructor_id);
+      else if (x.teaching) who.add(x.instructor_id);
     }
     for (const k of who.size ? who : [null]) out.set(k, [...(out.get(k) ?? []), a]);
   }

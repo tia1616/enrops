@@ -535,7 +535,7 @@ function ClassReportPanel({ org, kind, classId, title, campMeta }) {
         );
         setDates(meetingDates);
         setRecByKey(byKey);
-        setSaidOut(Object.fromEntries((said ?? []).map((r) => [`${r.registrations?.student_id}|${r.session_date}`, r.note || "Parent reported absent"])));
+        setSaidOut(Object.fromEntries((said ?? []).map((r) => [`${r.registrations?.student_id}|${r.session_date}`, r.note || ""])));
         setInstructors(instrMap);
         setState({ loading: false, error: "" });
       } catch (e) {
@@ -598,7 +598,7 @@ function ClassReportPanel({ org, kind, classId, title, campMeta }) {
       for (const d of dates) {
         const rec = recByKey[`${child.student_id}|${d}`];
         const said = saidOut[`${child.student_id}|${d}`];
-        const present = rec?.present == null ? (said ? "Parent reported absent" : "") : rec.present ? "Present" : "Absent";
+        const present = rec?.present == null ? (said != null ? "Parent reported absent" : "") : rec.present ? "Present" : "Absent";
         const relName = (rec?.released_to_name ?? "").toLowerCase().trim();
         let flag = "";
         if (d <= today) {
@@ -782,7 +782,7 @@ function FlagGroup({ color, label, items, render }) {
 // away in CellDetail, not a hover tooltip.
 function Cell({ rec, isPast, dnrSet, said }) {
   if (!rec || rec.present == null) {
-    if (said) return <span style={{ color: MUTED }} title={said}>parent said out</span>;
+    if (said != null) return <span style={{ color: MUTED }}>parent said out{said && <span style={{ display: "block", fontSize: 11 }}>{said}</span>}</span>;
     return <span style={{ color: isPast ? AMBER : "#c9c4b8" }}>{isPast ? "—" : ""}</span>;
   }
 

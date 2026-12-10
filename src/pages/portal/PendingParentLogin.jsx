@@ -76,7 +76,7 @@ export default function PendingParentLogin({ parentId, orgId }) {
             Give {r.invited_first_name} a login for {r.students?.first_name || 'your child'}?
           </p>
           <p className="mt-1 break-words text-sm text-j2s-ink/70">
-            {`${r.invited_first_name} ${r.invited_last_name}`.trim()}, {r.invited_email}. They could see classes, change
+            {`${r.invited_first_name} ${r.invited_last_name}`.trim()}, {r.invited_email}. They could see classes, report an absence, change
             who picks up {r.students?.first_name || 'your child'}, and register them for more. They can&rsquo;t see your payments.
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-4">

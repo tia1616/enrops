@@ -1050,7 +1050,9 @@ export default function Dashboard() {
         </div>
       )}
 
-      <PendingParentLogin parentId={parent?.id} orgId={org?.id} />
+      {/* Not on Settings, which has the same invite's own controls: two live copies
+          would each act on what the other already changed. */}
+      {tab !== 'settings' && <PendingParentLogin parentId={parent?.id} orgId={org?.id} />}
 
       {/* The ONE truth for what a family can register for is the org's
           active_registration_term — the same term the catalog serves. This used

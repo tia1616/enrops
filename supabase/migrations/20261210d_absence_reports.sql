@@ -63,6 +63,8 @@ as $$
    where public.current_parent_id() is not null
      and (p_org_id is null or r.organization_id = p_org_id)
      and r.status = 'confirmed' and r.cancelled_at is null
+     -- Cancelling a class leaves its registrations confirmed until refunded.
+     and p.status is distinct from 'cancelled'
      -- Whoever may change this child's pickup may report them out. NOT "whoever
      -- paid": a removed other parent keeps the classes they paid for, not this.
      and ((st.parent_id = public.current_parent_id()

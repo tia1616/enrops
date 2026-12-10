@@ -24,6 +24,7 @@ export default function ReportAbsence({ orgId, orgName }) {
     const { data, error } = await supabase.rpc('my_absence_days', { p_org_id: orgId });
     if (error) console.warn('[absence] could not load:', error.message);
     else setRows(data || []);
+    return error ? null : data || [];
   }, [orgId]);
   useEffect(() => { load(); }, [load]);
 
@@ -35,6 +36,8 @@ export default function ReportAbsence({ orgId, orgName }) {
   async function send(items, absent, key) {
     if (busy) return;
     setBusy(key); setMsg(null);
+    const unsent = { ok: false, text: `Saved, but we couldn’t email the instructor. Please let ${orgName} know too.` };
+    let failed = null;
     try {
       const { data, error } = await supabase.functions.invoke('family-access', {
         body: {
@@ -44,19 +47,23 @@ export default function ReportAbsence({ orgId, orgName }) {
       });
       if (error || !data?.ok) {
         const detail = await error?.context?.json?.().catch(() => null);
-        setMsg({ ok: false, text: detail?.error || SORRY });
-        return;
+        failed = detail?.error || SORRY;
+      } else {
+        setMsg(data.missed ? unsent
+          : { ok: true, text: absent ? 'Thanks for letting us know. We’ve passed it on.' : 'Got it. We’ve let them know to expect your child.' });
       }
-      if (absent) { setPicked(new Set()); setNote(''); }
-      setMsg(data.missed
-        ? { ok: false, text: `Saved, but we couldn’t email the instructor. Please let ${orgName} know too.` }
-        : { ok: true, text: absent ? 'Thanks for letting us know. We’ve told the class.' : 'Got it. We’ve told the class to expect them.' });
     } catch {
-      setMsg({ ok: false, text: SORRY });
-    } finally {
-      await load();
-      setBusy('');
+      failed = SORRY;
     }
+    const now = await load();
+    // A lost connection can follow a save that worked. What is on file decides.
+    if (failed) {
+      const saved = now && items.every((i) => !!now.find((r) => keyOf(r) === keyOf(i))?.absent === absent);
+      setMsg(saved ? unsent : { ok: false, text: failed });
+      if (!saved) { setBusy(''); return; }
+    }
+    if (absent) { setPicked(new Set()); setNote(''); }
+    setBusy('');
   }
 
   const chosen = rows.filter((r) => !r.absent && picked.has(keyOf(r)));

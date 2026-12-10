@@ -4533,7 +4533,7 @@ function RosterSection({ campSessionId, programId, enrollment, startsOn, noun = 
             )}
             {outErr && (
               <div style={{ background: `${CORAL}1F`, border: `1px solid ${CORAL}`, color: CORAL, padding: 8, borderRadius: 6, marginBottom: 10, fontSize: 12 }}>
-                Couldn't check which children are out today. Refresh to try again.
+                Couldn't check who is out {prettyDay(sessionDate)}. Refresh to try again.
               </div>
             )}
 

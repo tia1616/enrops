@@ -6,8 +6,8 @@ const ab = (o: Partial<Absence> = {}): Absence => ({
   id: 'a1', organizationId: 'o', programId: 'p', date: '2026-12-21', child: 'Otto Ames',
   className: 'Robotics', site: 'Oak', note: null, ...o,
 });
-const lead = { id: 'x1', program_id: 'p', instructor_id: 'lead' };
-const second = { id: 'x2', program_id: 'p', instructor_id: 'second' };
+const lead = { id: 'x1', program_id: 'p', instructor_id: 'lead', teaching: true };
+const second = { id: 'x2', program_id: 'p', instructor_id: 'second', teaching: true };
 
 Deno.test('every instructor on the class is told', () => {
   assertEquals([...byInstructor([ab()], [lead, second], []).keys()], ['lead', 'second']);
@@ -22,6 +22,12 @@ Deno.test('a sub on another day changes nothing', () => {
 });
 Deno.test('an instructor on another class is not told; nobody teaching goes to the business', () => {
   assertEquals([...byInstructor([ab()], [{ ...lead, program_id: 'other' }], []).keys()], [null]);
+});
+Deno.test('an instructor who has not accepted is not told, but a sub for them is', () => {
+  const asked = { ...lead, teaching: false };
+  const subs = [{ parent_assignment_id: 'x1', sub_instructor_id: 'sub', date: '2026-12-21' }];
+  assertEquals([...byInstructor([ab()], [asked], []).keys()], [null]);
+  assertEquals([...byInstructor([ab()], [asked], subs).keys()], ['sub']);
 });
 Deno.test('siblings and days share one email per instructor', () => {
   const g = byInstructor([ab(), ab({ id: 'a2', child: 'Skip Ames' })], [lead], []);
