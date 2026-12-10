@@ -50,6 +50,7 @@ export default function ReportAbsence({ orgId, orgName }) {
         failed = detail?.error || SORRY;
       } else {
         setMsg(data.missed ? unsent
+          : data.unchanged ? { ok: true, text: 'Nothing to change. Someone in your family already did this.' }
           : { ok: true, text: absent ? 'Thanks for letting us know. We’ve passed it on.' : 'Got it. We’ve let them know to expect your child.' });
       }
     } catch {

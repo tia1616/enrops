@@ -32,7 +32,8 @@ export async function sendAbsences(admin: SupabaseClient, args: { ids: string[];
     site: r.registrations!.programs?.program_locations?.name ?? null, note: r.note,
   }));
   // Unpublished means the offer was never sent (locking in matches sets 'confirmed'
-  // before that) and nobody can see the roster, so it goes to the business. A sub teaches their day whatever the regular's own answer is.
+  // before that) and nobody can see the roster, so it goes to the business. A sub
+  // teaches their day whatever the regular's own answer is.
   const assignments = await read<Omit<Assignment, 'teaching'> & { status: string }>(
     admin.from('program_assignments').select('id, program_id, instructor_id, status')
       .in('program_id', [...new Set(all.map((a) => a.programId))]).not('status', 'in', '(withdrawn,declined)')

@@ -58,7 +58,7 @@ serve(async (req: Request) => {
           console.error('[family-access] absence emails:', (e as Error).message);
         }
       }
-      return json({ ok: true, ...sent });
+      return json({ ok: true, unchanged: !(ids as string[]).length, ...sent });
     }
 
     const studentId = String(body.student_id ?? '');
