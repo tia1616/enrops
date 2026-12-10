@@ -116,6 +116,9 @@ serve(async (req) => {
   const byOrg = new Map<string, any[]>();
   for (const r of (failed ?? []) as any[]) {
     if (!needsAttention(r).needsYou) continue;
+    // A second parent's copy. The family still got the email, so it is not worth
+    // the alert; the Automations panel lists it.
+    if ((r.context_key ?? "").includes(":other:")) continue;
     if (!byOrg.has(r.organization_id)) byOrg.set(r.organization_id, []);
     byOrg.get(r.organization_id)!.push(r);
   }

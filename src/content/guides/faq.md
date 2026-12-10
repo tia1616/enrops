@@ -102,6 +102,13 @@ The other parent can see that child's classes, change who picks them up, and reg
 
 To see who has a login, or to end one, go to **Programs → Class rosters** and expand the class. The child's row shows **Other parent's login** with a **Remove** button. Classes the other parent paid for stay booked.
 
+### Do both parents get class emails? {#faq-both-parents-emails}
+Yes, when the family has added the other parent's email. They can type it at checkout as the second parent or guardian, or give that parent their own login.
+
+The other parent gets whichever of these you have switched on in **Automations**: welcome, check-in, recap, and no-school day. Photo emails go to them too if they have their own login. Receipts, payment reminders, and everything else still go only to the parent who registered.
+
+Anyone on a child's do-not-release list never gets that child's emails. To be safe, neither does anyone who shares a first or last name with a person on it. If the family turns down or ends a parent's login, that parent's emails stop too.
+
 ### Can I add or remove a family contact by hand? {#faq-contact-add-remove}
 Not yet from the Contacts screen. You can add a child to a roster by hand (see **Your rosters**).
 

@@ -70,7 +70,10 @@ export async function buildOtherParentCopies<T extends CopyableEntry>(
   }
   const seen = new Set(entries.map((e) => signature(e, e.parent_email)));
   const out: T[] = [];
-  for (const e of entries) {
+  // Sorted, so when two families' entries would send one adult the same email,
+  // the same entry always wins and every run writes the same ledger key.
+  const inOrder = [...entries].sort((x, y) => (x.context_key < y.context_key ? -1 : 1));
+  for (const e of inOrder) {
     // Only the children THIS adult is on file for: siblings can share one parent
     // and not the other, and an email must never name a child to a stranger.
     const byEmail = new Map<string, { who: OtherParent; names: string[] }>();
@@ -104,6 +107,17 @@ export async function buildOtherParentCopies<T extends CopyableEntry>(
   return out;
 }
 
+/**
+ * Why this person is getting it, in the footer of every copy. A family typed
+ * their address in and nothing has proved it is theirs, so a stranger needs a
+ * way to say so.
+ */
+export function copyWhyLine(e: CopyableEntry): string {
+  if (!e.copy_of) return "";
+  const who = e.child_first_name?.trim();
+  return `You're getting this because you're listed as a parent or guardian${who ? ` for ${who}` : ""}. Not you? Reply and we'll stop.`;
+}
+
 /** Copies that may go now: see COPY_WINDOW_MS. One already in the ledger stays, so a failed one can retry. */
 export function copiesDue<T extends CopyableEntry>(
   copies: T[],
@@ -113,7 +127,10 @@ export function copiesDue<T extends CopyableEntry>(
   return copies.filter((c) => {
     if (prior.has(c.context_key)) return true;
     const base = c.copy_of ? prior.get(c.copy_of) : undefined;
-    if (!base || base.status !== "sent") return true;
+    if (!base || base.status === "failed") return true;
+    // Anything else that is not a send (skipped_throttle) was held back on
+    // purpose, so the copy is held back with it.
+    if (base.status !== "sent") return false;
     const at = base.sentAt ? Date.parse(base.sentAt) : NaN;
     return Number.isFinite(at) && nowMs - at <= COPY_WINDOW_MS;
   });

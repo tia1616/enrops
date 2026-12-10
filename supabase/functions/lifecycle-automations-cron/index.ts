@@ -71,7 +71,7 @@ import {
   type WelcomeWindow,
 } from "./welcomeWindow.ts";
 import { claimSend, loadPriorSends, type PriorSend } from "./sendLedger.ts";
-import { buildOtherParentCopies, copiesDue, type ChildRef, type OtherParent } from "./otherParentCopies.ts";
+import { buildOtherParentCopies, copiesDue, copyWhyLine, type ChildRef, type OtherParent } from "./otherParentCopies.ts";
 import {
   EVENING_HOUR, eveningDue, plusDays, groupReviewFamilies, reviewAskContextKey,
   reviewReminderContextKey, reminderSubject, type ReviewCandidateRow,
@@ -1017,9 +1017,11 @@ async function sendOne(
     a.template?.audience,
     entry.recipient_role,
   );
-  const fullHtml = wrapInShell(innerBody, brand, unsubscribeUrl, platformSurface, !entry.omit_signature);
+  const whyLine = copyWhyLine(entry);
+  const fullHtml = wrapInShell(innerBody, brand, unsubscribeUrl, platformSurface, !entry.omit_signature, whyLine);
   const platformFooterText = renderPlatformFooterText(platformSurface);
   const plainBody = htmlToPlainText(renderedHtml) + downloadButtonsText
+    + (whyLine ? `\n\n${whyLine}` : "")
     + (platformFooterText ? `\n\n${platformFooterText}` : "");
   const plainText = unsubscribeUrl
     ? `${plainBody}\n\nUnsubscribe: ${unsubscribeUrl}`
@@ -5282,7 +5284,7 @@ async function buildReviewRateUrls(registrationId: string | null, orgId: string)
 // _shared/platformFooter.ts). null renders NO line, which is what instructor
 // automations get — the checklist scopes the line to parents and partners — so
 // those emails stay byte-for-byte unchanged.
-function wrapInShell(innerBody: string, brand: OrgBrand, unsubscribeUrl = "", surface: string | null = null, includeSignature = true): string {
+function wrapInShell(innerBody: string, brand: OrgBrand, unsubscribeUrl = "", surface: string | null = null, includeSignature = true, whyLine = ""): string {
   // White-background shell with the tenant logo on top — no generic gradient
   // banner. Every provider will brand differently and a hardcoded purple
   // bleeds platform color into their identity. Wordmark fallback only when
@@ -5318,7 +5320,7 @@ ${innerBody}
 ${includeSignature ? renderSignatureBlock(brand) : ""}
 </div>
 <div style="padding:18px 30px;text-align:center;color:#888;font-size:11px;border-top:1px solid #eee;">
-${escapeHtml(brand.org_name)} · ${new Date().getFullYear()}${addressBlock}${unsubBlock}
+${escapeHtml(brand.org_name)} · ${new Date().getFullYear()}${addressBlock}${unsubBlock}${whyLine ? `<br>${escapeHtml(whyLine)}` : ""}
 ${renderPlatformFooterHtml(surface)}
 </div>
 </div>

@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertNotEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { buildOtherParentCopies, copiesDue, copyContextKey, COPY_WINDOW_MS, type CopyableEntry, type OtherParent } from "./otherParentCopies.ts";
+import { buildOtherParentCopies, copiesDue, copyContextKey, copyWhyLine, COPY_WINDOW_MS, type CopyableEntry, type OtherParent } from "./otherParentCopies.ts";
 
 const entry = (over: Partial<CopyableEntry> = {}): CopyableEntry => ({
   context_key: "program:p1:parent:mom:student:s1",
@@ -53,6 +53,25 @@ Deno.test("photos go only to a parent who can sign in to see them", async () => 
   assertEquals((await buildOtherParentCopies([entry()], [other({ can_sign_in: true, parent_id: "dad" })], { signInOnly: true })).length, 1);
 });
 
+Deno.test("only a copy says why this person is getting it", async () => {
+  assertEquals(copyWhyLine(entry()), "");
+  const [c] = await buildOtherParentCopies([entry()], [other()]);
+  assert(copyWhyLine(c).includes("for Ada. Not you?"));
+  assert(copyWhyLine({ ...c, child_first_name: null }).includes("guardian. Not you?"));
+});
+
+Deno.test("a third adult on both families' children gets one copy under the same key every run", async () => {
+  const ns = (p: string, kid: string) => entry({
+    context_key: `noschool:2026-12-21:program:p1:parent:${p}`, parent_id: p, parent_email: `${p}@x.test`,
+    child_first_name: null, children: [{ id: kid, first_name: kid }],
+  });
+  const step = [other({ email: "step@x.test" }), other({ student_id: "s2", email: "step@x.test" })];
+  const a = await buildOtherParentCopies([ns("mom", "s1"), ns("dad", "s2")], step);
+  const b = await buildOtherParentCopies([ns("dad", "s2"), ns("mom", "s1")], step);
+  assertEquals(a.length, 1);
+  assertEquals(a[0].context_key, b[0].context_key);
+});
+
 Deno.test("the ledger key carries no address and ignores its spelling", async () => {
   const k = await copyContextKey("program:p1", "Dad@x.test");
   assert(!k.includes("@") && !k.includes("dad"));
@@ -68,6 +87,8 @@ Deno.test("a copy goes with the first parent's email or just after, never weeks 
   assertEquals(copiesDue([c], base("sent", COPY_WINDOW_MS - 1), now).length, 1);
   assertEquals(copiesDue([c], base("sent", COPY_WINDOW_MS + 1), now).length, 0);
   assertEquals(copiesDue([c], base("failed", COPY_WINDOW_MS * 9), now).length, 1);
+  // Held back on purpose for the first parent: held back for the other one too.
+  assertEquals(copiesDue([c], base("skipped_throttle", 1000), now).length, 0);
   const retry = base("sent", COPY_WINDOW_MS * 9).set(c.context_key, { status: "failed", attempts: 1, sentAt: "" });
   assertEquals(copiesDue([c], retry, now).length, 1);
 });

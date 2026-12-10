@@ -128,6 +128,13 @@ serve(async (req: Request) => {
       return json({ ok: false, action, reason: "not_resendable_transactional" });
     }
 
+    // A second parent's copy is keyed by the address it went to, so a corrected
+    // address is a different row: resending this one can never work. The panel
+    // offers no button for these either.
+    if ((rec.context_key ?? "").includes(":other:")) {
+      return json({ ok: false, action, reason: "unsupported_context" });
+    }
+
     // Map the recipient back to its confirmed registration.
     const pk = parseContextKey(rec.context_key);
     if (!pk.kind || !pk.refId || !pk.parentId || !pk.studentId) {
