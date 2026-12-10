@@ -135,7 +135,7 @@ export default function OtherParentLogin({ studentId, childFirst, className, gua
             <div key={k} className={k === 'email' ? 'sm:col-span-2' : ''}>
               <label className="label-field" htmlFor={`other-parent-${studentId}-${k}`}>{label}</label>
               {/* Not type=email: the browser's own bubble would replace our sentence. */}
-              <input id={`other-parent-${studentId}-${k}`}className="input-field" inputMode={type === 'email' ? 'email' : undefined}
+              <input id={`other-parent-${studentId}-${k}`} className="input-field" inputMode={type === 'email' ? 'email' : undefined}
                 autoComplete="off" value={form[k]} onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} />
             </div>
           ))}
@@ -152,7 +152,7 @@ export default function OtherParentLogin({ studentId, childFirst, className, gua
       ) : (
         <button type="button" onClick={start}
           className="mt-4 min-h-[44px] rounded-xl border-2 border-j2s-purple/30 px-4 py-2 font-semibold text-j2s-purple hover:bg-j2s-purple-soft/30">
-          {rows.length ? 'Add someone else' : 'Give them a login'}
+          {rows.length ? 'Add another parent' : guardian?.first_name ? `Give ${guardian.first_name.trim()} a login` : 'Add another parent'}
         </button>
       )}
 
