@@ -337,7 +337,7 @@ export default function QuickProgramBuilder() {
     : (firstMeetingDayOnOrAfter(startDate, day ? [day] : []) || startDate || null);
   const effectiveTerm = mode === "camp"
     ? (campTermForDate(campFirstMeetingDay) || org.active_registration_term)
-    : classTermFor(org, classFirstMeetingDay);
+    : classTermFor(org, classFirstMeetingDay, { weekly: !isOneOff });
   // Whether families can buy this class the moment it is published.
   const classOnSale = isTermOnSale(org, effectiveTerm);
   // A camp is the same thing to an operator - something families register for -

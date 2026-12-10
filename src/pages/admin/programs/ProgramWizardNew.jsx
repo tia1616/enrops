@@ -22,7 +22,9 @@ import FamiliesPayNote, { useOrgFeeConfig } from "../../../components/FamiliesPa
 import { pixelWorkflowCreated } from "../../../lib/metaPixel.js";
 import { PROGRAM_DESCRIPTION_MAX, describeDescriptionLength } from "../../../lib/programText.js";
 import { GRADE_OPTIONS, isUnset, rangeBackwards, rangeBackwardsMessage } from "../../../lib/grades.js";
-import { formatTermLabel } from "../../../lib/terms.js";
+import { fetchOrgTerms, formatTermLabel } from "../../../lib/terms.js";
+import { termChoices } from "../../../lib/classSeasons.js";
+import { todayIso } from "../../../lib/studentBirthdate.js";
 import EarlyBirdRow, { useEarlyBirdPreview, earlyBirdPatch } from "../../../components/EarlyBirdRow.jsx";
 import PriceTierField from "../../../components/PriceTierField.jsx";
 import {
@@ -147,24 +149,13 @@ function dayLabel(dow) {
   return found ? found.label : "";
 }
 
-function termLabel(term) {
-  const found = TERM_OPTIONS.find((t) => t.value === term);
-  return found ? found.label : term;
-}
-
-const TERM_OPTIONS = [
-  { value: "FA26", label: "Fall 2026 (FA26)" },
-  { value: "WI27", label: "Winter 2027 (WI27)" },
-  { value: "SP27", label: "Spring 2027 (SP27)" },
-];
-
 const STEP_LABELS = ["What & where", "When & how many", "Price & open"];
 
 // The wizard's starting state, lifted OUT of useState so Cancel can tell whether
 // anything was actually typed. Every value is a primitive, so a key-by-key compare
 // against this object is a complete dirty check - no deep equality needed.
 const INITIAL_FORM_DATA = {
-  term: "FA26",
+  term: "", // set to the starting term when the wizard opens (startingTerm)
   curriculum_id: null,
   curriculum: "", // denormalized name (NOT NULL column)
   program_location_id: null,
@@ -250,7 +241,30 @@ export default function ProgramWizardNew() {
   // Wizard state. Written only on final submit. Pre-fills from curriculum
   // happen in the curriculum-change handler.
   const [currentStep, setCurrentStep] = useState(1);
-  const [formData, setFormData] = useState(() => ({ ...INITIAL_FORM_DATA }));
+  // THE TERM IS STILL ASKED, not worked out from the first class date. A provider
+  // who switches terms by hand files a class that starts August 31 under Fall and
+  // one that starts March 23 under Winter; the date alone gets both wrong. What
+  // changed is that the list is worked out from today and never runs out.
+  const [termOptions, setTermOptions] = useState(() => termChoices(todayIso()));
+  // Opens on the term families are signing up for now, or the current season when
+  // that one is already over.
+  const [startingTerm] = useState(() => (
+    termOptions.includes(org?.active_registration_term)
+      ? org.active_registration_term
+      : termOptions[0]
+  ));
+  const initialFormData = { ...INITIAL_FORM_DATA, term: startingTerm };
+  const [formData, setFormData] = useState(() => ({ ...initialFormData }));
+  useEffect(() => {
+    if (!org?.id) return undefined;
+    let cancelled = false;
+    // Adds terms they already have classes in (a past one, or one further out).
+    // If it can't be read, the coming seasons are still all there.
+    fetchOrgTerms(org.id).then(({ terms }) => {
+      if (!cancelled) setTermOptions(termChoices(todayIso(), terms.map((t) => t.term)));
+    });
+    return () => { cancelled = true; };
+  }, [org?.id]);
   // On by default: a new class in a term that is running an early bird joins it.
   // Switch position, not a column -- what it writes is worked out at submit.
   const [earlyBirdOn, setEarlyBirdOn] = useState(true);
@@ -665,8 +679,8 @@ export default function ProgramWizardNew() {
   // programs" in the header - so unlike the lean builder it never trapped anyone.
   // What both exits lacked was a prompt: three steps of typing vanished on a
   // single click with no confirmation. Both now route through here.
-  const formIsDirty = Object.keys(INITIAL_FORM_DATA)
-    .some((k) => formData[k] !== INITIAL_FORM_DATA[k]);
+  const formIsDirty = Object.keys(initialFormData)
+    .some((k) => formData[k] !== initialFormData[k]);
 
   function leaveWizard() {
     // Already saved: there is nothing left to lose, and the success screen's own
@@ -907,6 +921,7 @@ export default function ProgramWizardNew() {
         {currentStep === 1 && (
           <Step1WhatAndWhere
             formData={formData}
+            termOptions={termOptions}
             curricula={curricula}
             locations={locations}
             prefilledFields={prefilledFields}
@@ -1037,7 +1052,7 @@ function WizardRecap({ currentStep, formData, selectedLocation }) {
   const parts = [];
   if (formData.curriculum) parts.push(formData.curriculum);
   if (selectedLocation?.name) parts.push(`at ${selectedLocation.name}`);
-  parts.push(`for ${termLabel(formData.term)}`);
+  parts.push(`for ${formatTermLabel(formData.term)}`);
 
   // Step 3 adds the timing chunk locked in during Step 2.
   let timing = null;
@@ -1084,6 +1099,7 @@ function WizardRecap({ currentStep, formData, selectedLocation }) {
 // ---------------------------------------------------------------
 function Step1WhatAndWhere({
   formData,
+  termOptions,
   curricula,
   locations,
   prefilledFields = [],
@@ -1103,8 +1119,8 @@ function Step1WhatAndWhere({
           onChange={(e) => onTermChange(e.target.value)}
           style={inputStyle}
         >
-          {TERM_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>{opt.label}</option>
+          {termOptions.map((t) => (
+            <option key={t} value={t}>{formatTermLabel(t)}</option>
           ))}
         </select>
       </div>
