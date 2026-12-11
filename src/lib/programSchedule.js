@@ -5,7 +5,9 @@
 // formatting the same date two different ways, or disagree about what a
 // one-session workshop is called.
 //
-// Deliberately absent: an end date. A program's real last session is NOT
+// Deliberately never COMPUTED here: an end date. One is shown only when the
+// caller attaches last_session from class_last_sessions (20261124c), the
+// SECURITY DEFINER wrapper described below. A program's real last session is NOT
 // first_session_date + 7 x (sessions - 1). School closures push sessions out, so
 // J2S's 8-session FA26 classes actually run nine weeks (Sep 4 -> Nov 6). The one
 // function that knows the truth, derive_program_session_dates(), reads
@@ -52,6 +54,18 @@ export function formatStartDate(iso, now = new Date()) {
   return formatCalendarDate(iso, opts);
 }
 
+// "Jan 13 – Mar 3, 2027": the year once when both ends share it, and not at all
+// when that year is this one. null unless both dates are real and in order.
+function dateRangeLabel(firstIso, lastIso, now) {
+  const first = typeof firstIso === 'string' ? firstIso.slice(0, 10) : '';
+  const last = typeof lastIso === 'string' ? lastIso.slice(0, 10) : '';
+  if (!first || !last || last <= first) return null;
+  const sameYear = first.slice(0, 4) === last.slice(0, 4);
+  const start = sameYear ? formatCalendarDate(first) : formatCalendarDate(first, { month: 'short', day: 'numeric', year: 'numeric' });
+  const end = sameYear ? formatStartDate(last, now) : formatCalendarDate(last, { month: 'short', day: 'numeric', year: 'numeric' });
+  return start && end ? `${start} – ${end}` : null;
+}
+
 // Reads `first_session_date` and `session_count` off a program row OR a pricing
 // line (both carry those exact keys). Returns null when the operator has told us
 // neither, so the caller renders nothing rather than an empty line or a
@@ -79,6 +93,13 @@ export function programScheduleSummary(program, now = new Date()) {
   // A one-off workshop does not "start" - it happens. "Starts Aug 15 - 1 session"
   // reads to a skimming parent like the first of a series they are committing to.
   if (count === 1) return start ? `Meets ${start}` : null;
+
+  // "Jan 13 – Mar 3, 2027 · 8 sessions" when the caller knows the REAL last
+  // session. It is never worked out here (see the note at the top of this file):
+  // last_session comes from class_last_sessions, which is the server's own
+  // closure-aware answer, attached by the registration page.
+  const range = dateRangeLabel(program?.first_session_date, program?.last_session, now);
+  if (range) return count ? `${range} ${SEP} ${count} sessions` : range;
 
   const parts = [];
   if (start) parts.push(`Starts ${start}`);
