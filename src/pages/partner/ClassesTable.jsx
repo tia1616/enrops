@@ -357,6 +357,7 @@ export default function ClassesTable({ partnerId, orgId, orgName, viewer = "part
                 const roster = rosters[k];
                 const canEnter = viewer === "provider" && canEdit && c.count_source === "provider";
                 const editingThis = edit?.key === k;
+                const tentative = confirmationBadge(c, todayIso());
                 return [
                   <tr key={k}>
                     <td className={`${TD} sticky left-0 z-10 min-w-[11rem] max-w-[16rem] bg-white`}>
@@ -415,9 +416,7 @@ export default function ClassesTable({ partnerId, orgId, orgName, viewer = "part
                     <td className={TD}>
                       <DocumentStatusBadge badge={classBadge(c)} />
                       {/* 20261211t: not yet confirmed with the partner (Kacy Cullen). */}
-                      {confirmationBadge(c, todayIso()) && (
-                        <div className="mt-1"><DocumentStatusBadge badge={confirmationBadge(c, todayIso())} /></div>
-                      )}
+                      {tentative && <div className="mt-1"><DocumentStatusBadge badge={tentative} /></div>}
                     </td>
                     <td className={`${TD} min-w-[8rem] text-j2s-ink/80`}>
                       {c.instructors?.length ? c.instructors.join(", ") : <span className="text-j2s-ink/45">Not assigned yet</span>}
