@@ -29,6 +29,7 @@ import { isGroupingDistrict } from '../../lib/districts.js';
 import { vipBundleAllowed, fetchVipOfferingPublic } from '../../lib/vipOffering.js';
 import { fetchPrereqMap, withPrerequisites, prereqsOncePerBundle } from '../../lib/curriculumPrereqs.js';
 import PrereqLine from '../../components/PrereqLine.jsx';
+import ProgramSearch from '../../components/ProgramSearch.jsx';
 import TestimonialQuote from '../../components/TestimonialQuote.jsx';
 import StayAllDayOffer from '../../components/StayAllDayOffer.jsx';
 import { loadStayAllDayPairs, pairForProgram, stayAllDayItem } from '../../lib/stayAllDay.js';
@@ -594,7 +595,7 @@ export default function Home() {
       .filter((p) => isCampProgram(p) || isClassOnSale(org, p, sessionsById.get(p.id) ?? null, todayIso))
       .map((p) => {
         const s = !isCampProgram(p) ? sessionsById.get(p.id) : null;
-        return s ? { ...p, sessions_left: s.sessions_left, sessions_total: s.sessions_total } : p;
+        return s ? { ...p, sessions_left: s.sessions_left, sessions_total: s.sessions_total, last_session: s.last_session } : p;
       });
     const pg = pgRes.data ? withPrerequisites(onSale, prereqMap) : pgRes.data;
     const wc = wcRes.data;
@@ -818,13 +819,27 @@ export default function Home() {
     // nothing: the family following the link the operator put on a flyer landed
     // on "No open programs at this school yet", with the camp one tab away.
     // Reproduced on staging before this guard existed.
+    openProgram(prog);
+    // districtsById is listed because openProgram reads it through districtOf.
+    // It is inert today - names, schools and programs are set in one batch from
+    // the same Promise.all, so they arrive together - but leaving a read out of
+    // the deps is how that stops being true silently.
+  }, [programs, schools, searchParams, selectedSchool, districtsById]);
+
+  // Bring one class or camp on screen and flag it to highlight. Shared by the
+  // shared-link effect above and by picking a search result, so the two can
+  // never land a family in different places.
+  function openProgram(prog) {
     if (isCampProgram(prog)) {
       setCatalogTab('camps');
-      setHighlightProgram(programId);
+      // Clear the city filter, or a camp in another city stays hidden behind it.
+      setCampArea('');
+      setHighlightProgram(prog.id);
       return;
     }
     const school = schools.find((s) => s.id === prog.program_location_id);
     if (!school) return;
+    setCatalogTab('classes');
     setSelectedDistrict(districtOf(school) || OTHER_DISTRICT);
     setSelectedSchool(school.id);
     // The lean catalog's own picker, which is a SEPARATE pair of state values.
@@ -834,12 +849,21 @@ export default function Home() {
     // every shared class link.
     setLocationDistrict(districtOf(school) || OTHER_DISTRICT);
     setLocationFilter(school.id);
-    setHighlightProgram(programId);
-    // districtsById is listed because this effect reads it through districtOf.
-    // It is inert today - names, schools and programs are set in one batch from
-    // the same Promise.all, so they arrive together - but leaving a read out of
-    // the deps is how that stops being true silently.
-  }, [programs, schools, searchParams, selectedSchool, districtsById]);
+    setHighlightProgram(prog.id);
+  }
+
+  // The search box, identical in both layouts below. Keyed on the provider so
+  // one provider's typed words never carry into the next one's page (this
+  // component does not remount when the :slug changes).
+  const programSearch = (
+    <ProgramSearch
+      key={org?.id}
+      programs={programs}
+      districtsById={districtsById}
+      isFull={(p) => programAction(p, fullFlags[p.id]) === ACTION_WAITLIST}
+      onPick={openProgram}
+    />
+  );
 
   // Once the highlighted card is in the DOM, scroll to it (clearing the
   // sticky header) and fade the ring.
@@ -1078,6 +1102,9 @@ export default function Home() {
               <div style={{ color: '#6b6b6b', padding: '24px 0', textAlign: 'center' }}>No open programs yet. Check back soon.</div>
             ) : (
               <>
+                {/* Only where there is something to search: a one-site provider
+                    with a few classes already shows them all below. */}
+                {(hasMultiLoc || allOpen.length > 6) && programSearch}
                 {/* The heading counts what is ON SCREEN. Before a school is
                     chosen there are no classes on screen, so counting the whole
                     catalog there would be the same "18 open programs, here they
@@ -1250,13 +1277,11 @@ export default function Home() {
                     // (never the literal "nulls"). Shared helper so this label and
                     // the schedule line below use the same one-session coercion.
                     const dayStr = formatDayLabel(p);
-                    // A camp's venue moves to its own "where" line (whereStr),
-                    // with the address; a class keeps it here, its school having
-                    // been picked above.
-                    // Per card, the same test the J2S layout uses below.
-                    const isCamp = isCampProgram(p);
-                    const whereStr = isCamp ? campWhereLabel(p) : null;
-                    const meta = [dayStr, timeStr, isCamp ? null : p.program_locations?.name, ageStr].filter(Boolean).join(' · ');
+                    // The venue and its street address get their own "where"
+                    // line on every card, class or camp, as in the J2S layout
+                    // below. A class's address used to be nowhere (2026-12-11).
+                    const whereStr = campWhereLabel(p);
+                    const meta = [dayStr, timeStr, ageStr].filter(Boolean).join(' · ');
                     // "When does it start, and how many weeks am I buying?" - the
                     // two questions that previously could only be answered by
                     // starting a registration, which is where families dropped out.
@@ -1486,10 +1511,13 @@ export default function Home() {
             <h2 className="font-titan text-2xl text-j2s-ink sm:text-3xl">
               Find your child&rsquo;s program
             </h2>
+            {!loading && programs.length > 1 && programSearch}
             <p className="mt-2 text-sm text-j2s-ink/70">
               {finderShowingCamps
                 ? 'Camps are open to any family — they are not tied to a school.'
-                : 'Pick your district, then your school, then the class.'}
+                : (!loading && programs.length > 1)
+                  ? 'Or pick your district, then your school, then the class.'
+                  : 'Pick your district, then your school, then the class.'}
             </p>
 
             {/* CAMPS AND CLASSES AS TABS, the same shape the lean catalog uses
@@ -1661,11 +1689,8 @@ export default function Home() {
                     // all, and it is the only one on THIS layout - so this change is
                     // inert on every live registration page.
                     const gradeStr = audienceLabel(p);
-                    // WHERE IT RUNS, on a camp only. This list serves both tabs:
-                    // for a class the family has already picked the district and
-                    // the school, so the venue is on screen above the card and
-                    // repeating it says nothing. A CAMP is reached without that
-                    // picker at all - camps are deliberately not school-bound -
+                    // WHERE IT RUNS, on every card. A CAMP is reached without the
+                    // school picker at all - camps are deliberately not school-bound -
                     // so nothing else on the page says where it is, and a family
                     // could book a camp an hour from the one they meant (J2S's
                     // winter camps span Vancouver to Beaverton, an hour apart).
@@ -1675,7 +1700,10 @@ export default function Home() {
                     // heading. Buried mid-line as a bare venue name it went
                     // unread: Jessica, 2026-10-19, "it doesn't say where the
                     // camps are".
-                    const whereStr = isCampProgram(p) ? campWhereLabel(p) : null;
+                    //
+                    // On class cards too since 2026-12-11: the school is picked
+                    // above, but its street address was nowhere.
+                    const whereStr = campWhereLabel(p);
                     const metaStr = [
                       dayLabel,
                       timeStr,

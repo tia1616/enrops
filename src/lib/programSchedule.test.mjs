@@ -109,5 +109,27 @@ eq('not started yet (all left): unchanged wording',
 eq('no counts: unchanged wording',
   programScheduleSummary({ first_session_date: '2026-09-15', session_count: 8 }, NOW),
   'Starts Sep 15 · 8 sessions');
+// --- first to last session, when the server has told us the last (2026-12-11) ---
+eq('range: one year, not this one',
+  programScheduleSummary({ first_session_date: '2027-01-13', session_count: 8, last_session: '2027-03-03' }, NOW),
+  'Jan 13 – Mar 3, 2027 · 8 sessions');
+eq('range: this year needs no year',
+  programScheduleSummary({ first_session_date: '2026-09-15', session_count: 8, last_session: '2026-11-10' }, NOW),
+  'Sep 15 – Nov 10 · 8 sessions');
+eq('range: across new year names both',
+  programScheduleSummary({ first_session_date: '2026-12-01', session_count: 8, last_session: '2027-02-02' }, NOW),
+  'Dec 1, 2026 – Feb 2, 2027 · 8 sessions');
+eq('range: no last session keeps the old wording',
+  programScheduleSummary({ first_session_date: '2027-01-13', session_count: 8, last_session: null }, NOW),
+  'Starts Jan 13, 2027 · 8 sessions');
+eq('range: a last session before the first is ignored',
+  programScheduleSummary({ first_session_date: '2027-01-13', session_count: 8, last_session: '2026-12-01' }, NOW),
+  'Starts Jan 13, 2027 · 8 sessions');
+eq('range: a one-off still just meets',
+  programScheduleSummary({ first_session_date: '2026-09-15', session_count: 1, last_session: '2026-09-15' }, NOW),
+  'Meets Sep 15');
+eq('range: already started keeps "sessions left"',
+  programScheduleSummary({ first_session_date: '2026-08-03', session_count: 8, sessions_left: 4, sessions_total: 8, last_session: '2026-09-21' }, NOW),
+  'Started Aug 3 · 4 of 8 sessions left');
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
