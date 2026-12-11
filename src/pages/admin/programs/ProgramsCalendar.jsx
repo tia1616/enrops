@@ -4698,6 +4698,10 @@ function FacilityRequestModal({ program, onCancel, onSave }) {
             onChange={(e) => setApproved(e.target.value)}
             style={facInput}
           />
+          {/* 20261211t: this date is what takes "Tentative" off the partner's page. */}
+          <span style={{ fontSize: 12, color: MUTED }}>
+            Set this once the room is booked and any agreement with the partner is in place. Until then, the partner sees this class as Tentative.
+          </span>
         </label>
 
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>

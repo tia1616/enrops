@@ -25,7 +25,7 @@ import {
 import { todayIso } from "./partnerShared.jsx";
 import SettingSwitch from "../../components/SettingSwitch.jsx";
 import {
-  scheduleText, enrolledText, countSourceText, classBadge, rosterAvailable,
+  scheduleText, enrolledText, countSourceText, classBadge, confirmationBadge, rosterAvailable,
   sortClasses, rosterDisplayRows, asksDismissal, showsHomeroom, groupClassesByTerm,
   detailsButtonText, sessionsHeadline, sessionStatusText, paidText, classSummaryCsv, summaryFileName, shortDate,
   paidByChild, childPaidText, termStatementCsv, statementFileName, canShareClass, partnerShareUrl,
@@ -412,7 +412,13 @@ export default function ClassesTable({ partnerId, orgId, orgName, viewer = "part
                       )}
                       {saved === k && !editingThis && <div role="status" className="mt-1 text-xs font-semibold text-emerald-700">Count saved.</div>}
                     </td>
-                    <td className={TD}><DocumentStatusBadge badge={classBadge(c)} /></td>
+                    <td className={TD}>
+                      <DocumentStatusBadge badge={classBadge(c)} />
+                      {/* 20261211t: not yet confirmed with the partner (Kacy Cullen). */}
+                      {confirmationBadge(c, todayIso()) && (
+                        <div className="mt-1"><DocumentStatusBadge badge={confirmationBadge(c, todayIso())} /></div>
+                      )}
+                    </td>
                     <td className={`${TD} min-w-[8rem] text-j2s-ink/80`}>
                       {c.instructors?.length ? c.instructors.join(", ") : <span className="text-j2s-ink/45">Not assigned yet</span>}
                     </td>

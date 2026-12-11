@@ -1,7 +1,7 @@
 // Partner portal Classes section (20261119a): words, counts and the roster rule pin.
 import { readFileSync } from 'node:fs';
 import {
-  scheduleText, enrolledText, countSourceText, classBadge, rosterAvailable,
+  scheduleText, enrolledText, countSourceText, classBadge, confirmationBadge, rosterAvailable,
   sortClasses, rosterDisplayRows, asksDismissal, shortDate, showsHomeroom,
   summaryAvailable, detailsButtonText, sessionsHeadline, sessionStatusText, paidText, dollars,
   csvCell, classSummaryCsv, summaryFileName, childPaidText, paidByChild,
@@ -40,6 +40,26 @@ eq('no max is never full', classBadge({ ...base, max_capacity: 0, enrolled: 40 }
 eq('cancelled wins', classBadge({ ...base, status: 'cancelled', enrolled: 18 }).label, 'Cancelled');
 eq('draft', classBadge({ ...base, status: 'draft' }).label, 'Not open yet');
 eq('partner-run never "Full" from a null', classBadge({ ...base, count_source: 'partner', enrolled: null }).label, 'Open');
+
+// --- Tentative chip (20261211t, Kacy Cullen) ------------------------------------
+// Each state, said out loud: the chip only says "Tentative" when it is true.
+const T = '2026-12-11';
+eq('tentative, not started: chip', confirmationBadge({ ...base, confirmation: 'tentative' }, T), { label: 'Tentative', tone: 'warn' });
+eq('tentative draft, not started: chip', confirmationBadge({ ...base, status: 'draft', confirmation: 'tentative' }, T)?.label, 'Tentative');
+eq('tentative, no dates yet: chip', confirmationBadge({ ...base, first_date: null, confirmation: 'tentative' }, T)?.label, 'Tentative');
+eq('confirmed: no chip (no claim)', confirmationBadge({ ...base, confirmation: 'confirmed' }, T), null);
+eq('camp (null): no chip', confirmationBadge({ ...base, kind: 'camp', confirmation: null }, T), null);
+eq('starts today: running, no chip', confirmationBadge({ ...base, first_date: T, confirmation: 'tentative' }, T), null);
+eq('already running: no chip', confirmationBadge({ ...base, first_date: '2026-10-01', confirmation: 'tentative' }, T), null);
+eq('cancelled: no chip', confirmationBadge({ ...base, status: 'cancelled', confirmation: 'tentative' }, T), null);
+eq('finished: no chip', confirmationBadge({ ...base, status: 'finished', confirmation: 'tentative' }, T), null);
+eq('older row without the column: no chip', confirmationBadge(base, T), null);
+{
+  // The migration keeps the function's grants exactly as live: no anon.
+  const sql = readFileSync(new URL('../../supabase/migrations/20261211t_partner_class_tentative.sql', import.meta.url), 'utf8');
+  eq('20261211t revokes anon', /revoke all on function public\.partner_portal_classes\(uuid\) from public, anon;/.test(sql), true);
+  eq('20261211t grants authenticated', /grant execute on function public\.partner_portal_classes\(uuid\) to authenticated, service_role;/.test(sql), true);
+}
 
 // --- roster availability --------------------------------------------------------
 eq('live open class has a roster', rosterAvailable(base), true);

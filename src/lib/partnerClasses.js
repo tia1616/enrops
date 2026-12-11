@@ -81,6 +81,22 @@ export function classBadge(c) {
   return { label: "Open", tone: "good" };
 }
 
+/**
+ * The second chip, "Tentative" (Kacy Cullen 2026-12-11; 20261211t): a class
+ * the provider has not yet confirmed with the partner (no approved date in
+ * Programs). Shown only while the class has not started and is not cancelled
+ * or finished: a class already running is plainly happening, and saying
+ * "Tentative" there would be false. Camps carry no confirmation (null) and
+ * get no chip. Nothing is said for a confirmed class: no chip = no claim.
+ * null when there is no chip.
+ */
+export function confirmationBadge(c, today) {
+  if (c?.confirmation !== "tentative") return null;
+  if (c.status !== "open" && c.status !== "draft") return null;
+  if (c.first_date && today && String(c.first_date) <= String(today)) return null;
+  return { label: "Tentative", tone: "warn" };
+}
+
 /** Is this class running or just finished (not cancelled, not a draft)? */
 function isLive(c) {
   return c.status === "open" || c.status === "finished";
