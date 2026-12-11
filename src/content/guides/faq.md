@@ -24,6 +24,9 @@ Yes. On **Programs**, tap **Add to your website** and **Copy code**. Or link to 
 ### Can families see only their own school's classes? {#faq-school-picker}
 Yes. If your classes are at more than one location, families pick their school first, and only then see its classes and prices.
 
+### Can families search for a class? {#faq-search}
+Yes. If your classes are at more than one location, or you have more than 6 classes and camps, your registration page has a **Search** box at the top. Families type a school, city or class name and tap a match to go straight to that class. The matches show the place and the day, never a price. Every class card also shows its street address, and its first and last dates once the class has them.
+
 ## Payments and fees
 
 ### Where does the money go, and when do I get it? {#faq-payouts}
