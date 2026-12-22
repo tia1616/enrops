@@ -56,6 +56,7 @@ import { rosterClassLabel } from "../../lib/rosterActions";
 import Chevron from "../../components/Chevron.jsx";
 import { formatDayLabel } from "../../lib/programSchedule.js";
 import { ROSTER_PAIR_COLS, stayAllDayRole, markLiveHalves } from "../../lib/stayAllDay.js";
+import { ROSTER_ADDON_COLS, rosterAddons } from "../../lib/campAddons.js";
 import {
   FIELD_DEFS,
   autoMap,
@@ -561,7 +562,7 @@ function RosterEditor({ target, orgId, onChanged, refreshToken, excludeCancelled
       .select(`
         id, status, notes, authorized_pickup_contacts, photo_release_consent, custom_field_values,
         payment_status, amount_cents, stripe_payment_intent_id, organization_id, cancelled_at,
-        ach_payment_state, ${ROSTER_PAIR_COLS},
+        ach_payment_state, ${ROSTER_PAIR_COLS}, ${ROSTER_ADDON_COLS},
         student:students (
           id, first_name, last_name, grade, birthdate, pronouns,
           allergies, dietary_restrictions, medical_notes, medical_conditions,
@@ -859,6 +860,12 @@ function CamperEditableRow({ registration, contacts = [], logins = [], absences 
                   {sad.badge}
                 </span>
               )}
+              {/* Early drop-off / late pickup (src/lib/campAddons.js). */}
+              {rosterAddons(registration).map((a) => (
+                <span key={a.kind} style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: a.pending ? MUTED : "#1d4ed8", background: a.pending ? "#f3f4f6" : "#dbeafe", padding: "1px 6px", borderRadius: 9, textTransform: "uppercase", letterSpacing: 0.3 }}>
+                  {a.badge}{a.pending ? " (not confirmed yet)" : ""}
+                </span>
+              ))}
               {/* GRADE, which this row has been fetching and throwing away.
                   Jeff, 2026-09-14: "Would it be possible to have a grade show
                   up in the class rosters when we do a drop down with student

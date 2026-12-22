@@ -44,6 +44,7 @@ import { linkifyText } from "../../lib/linkifyText.jsx";
 import { WAITLIST_STATUS } from "../../lib/waitlistState.js";
 import PwaInstallButton from "../../components/pwa/PwaInstallButton.jsx";
 import { ROSTER_PAIR_COLS, stayAllDayRole, markLiveHalves } from "../../lib/stayAllDay.js";
+import { ROSTER_ADDON_COLS, rosterAddons } from "../../lib/campAddons.js";
 import {
   readAuthRedirectError,
   clearAuthRedirectError,
@@ -4333,7 +4334,7 @@ function RosterSection({ campSessionId, programId, enrollment, startsOn, noun = 
         const { data, error } = await supabase
           .from("registrations")
           .select(`
-            id, status, payment_status, ach_payment_state, registered_at, notes, ${ROSTER_PAIR_COLS},
+            id, status, payment_status, ach_payment_state, registered_at, notes, ${ROSTER_PAIR_COLS}, ${ROSTER_ADDON_COLS},
             authorized_pickup_contacts, photo_release_consent, custom_field_values,
             student:students (
               id, first_name, last_name, grade, birthdate, pronouns, homeroom_teacher,
@@ -4613,6 +4614,12 @@ function CamperRow({ registration, contacts = [], canRecord = false, orgAsksDism
                 {sad.badge}
               </span>
             )}
+            {/* Early drop-off / late pickup (src/lib/campAddons.js). */}
+            {rosterAddons(registration).map((a) => (
+              <span key={a.kind} style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: a.pending ? MUTED : "#1d4ed8", background: a.pending ? "#f3f4f6" : "#dbeafe", padding: "1px 6px", borderRadius: 9, textTransform: "uppercase", letterSpacing: 0.3 }}>
+                {a.badge}{a.pending ? " (not confirmed yet)" : ""}
+              </span>
+            ))}
             {s.pronouns && (
               <span style={{ color: MUTED, fontSize: 11, marginLeft: 6, fontWeight: 500 }}>
                 ({s.pronouns})

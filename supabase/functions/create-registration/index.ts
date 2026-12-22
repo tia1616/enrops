@@ -37,6 +37,7 @@ import { clientIp, userAgent } from '../_shared/instructor.ts';
 import { emailIsValid } from '../_shared/emailAddress.ts';
 import { sendCareChanged } from '../_shared/otherParent.ts';
 import { todayInTimezone } from '../_shared/refundFeeProration.ts';
+import { addonSignupOpen, ADDON_SIGNUP_CLOSE_DAYS } from '../_shared/campAddons.ts';
 
 // The winter and spring terms that complete a fall term's school year:
 // FA26 -> WI27 + SP27. TWIN of schoolYearTermsForFall() in src/lib/terms.js,
@@ -238,16 +239,34 @@ serve(async (req) => {
     // A STAY ALL DAY item (20261202a) is two legs, morning then afternoon,
     // grouped by `sad_item`; the pair id the browser sent is only a claim, and
     // the pair is re-resolved and re-checked from the database below.
+    //
+    // CAMP ADD-ONS (20261222a): `item.addons` are the early drop-off / late
+    // pickup the family ticked for this item. Every line of the item carries
+    // the list and its `item_seq`; the add-on check below gives each add-on to
+    // the line of ITS camp (with Stay All Day, early goes on the morning camp
+    // and late on the afternoon one) and refuses any that match none.
     type FlatLine = {
       child_index: number; program_id: string; is_vip: boolean;
       vip_item?: number; vip_leg?: number;
       sad_item?: number; sad_leg?: number; sad_pair_id?: string;
+      item_seq: number; addon_ids: string[];
     };
     const flat: FlatLine[] = [];
     let vipItemSeq = 0;
     let sadItemSeq = 0;
+    let itemSeq = 0;
+    const ADDON_REFUSED = "That early drop-off or late pickup isn't available. Please refresh and try again.";
     for (const child of children) {
       for (const item of child.items || []) {
+        const item_seq = itemSeq++;
+        // Only the ids are read; the price and camp the browser sent with them
+        // (for its own display) are ignored and re-read from the database.
+        const addon_ids: string[] = Array.isArray(item.addons) ? item.addons.map((a: { id?: unknown }) => a?.id as string) : [];
+        if (addon_ids.length > 2
+            || addon_ids.some((id) => typeof id !== 'string' || !UUID_RE.test(id))
+            || new Set(addon_ids).size !== addon_ids.length) {
+          return json({ error: ADDON_REFUSED }, 400);
+        }
         const sad = item.isStayAllDay ? item.stayAllDay : null;
         if (item.isStayAllDay) {
           const pairId = typeof sad?.pair_id === 'string' ? sad.pair_id : '';
@@ -257,8 +276,8 @@ serve(async (req) => {
             return json({ error: "That Stay All Day option isn't available. Please refresh and try again." }, 400);
           }
           const sadItem = sadItemSeq++;
-          flat.push({ child_index: child.child_index, program_id: amId, is_vip: false, sad_item: sadItem, sad_leg: 0, sad_pair_id: pairId });
-          flat.push({ child_index: child.child_index, program_id: pmId, is_vip: false, sad_item: sadItem, sad_leg: 1, sad_pair_id: pairId });
+          flat.push({ child_index: child.child_index, program_id: amId, is_vip: false, sad_item: sadItem, sad_leg: 0, sad_pair_id: pairId, item_seq, addon_ids });
+          flat.push({ child_index: child.child_index, program_id: pmId, is_vip: false, sad_item: sadItem, sad_leg: 1, sad_pair_id: pairId, item_seq, addon_ids });
           continue;
         }
         const isBundle = !!(item.isVip && item.vipBundle);
@@ -276,6 +295,7 @@ serve(async (req) => {
           flat.push({
             child_index: child.child_index, program_id: prog.id, is_vip: isBundle,
             ...(isBundle ? { vip_item: vipItem, vip_leg: leg } : {}),
+            item_seq, addon_ids,
           });
         }
       }
@@ -482,6 +502,76 @@ serve(async (req) => {
       // Pay in full only (Jessica 11/27). create-checkout refuses it too.
       if (payment_plan) {
         return json({ error: 'Stay All Day is paid in full. Please turn off the payment plan and try again.' }, 400);
+      }
+    }
+
+    // CAMP ADD-ONS, server side (20261222a). The browser's ids are a claim:
+    // each must be an add-on of THIS business, switched on, for a camp that is
+    // a line of the SAME item (one child), still open for sign-ups (closes
+    // ADDON_SIGNUP_CLOSE_DAYS before camp), and with room - counted the way a
+    // camp's seats are, and failing CLOSED when it can't be counted. The price
+    // is the add-on's own, frozen at checkout below. `addonsByLine` is keyed by
+    // the line's index in `flat`.
+    const addonsByLine = new Map<number, Array<{ id: string; kind: string; price_cents: number }>>();
+    const allAddonIds = [...new Set(flat.flatMap((f) => f.addon_ids))];
+    if (allAddonIds.length) {
+      const { data: addonRows, error: addonErr } = await admin
+        .from('camp_addons')
+        .select('id, organization_id, program_id, kind, price_cents, enabled, programs ( first_session_date )')
+        .in('id', allAddonIds);
+      if (addonErr) throw new Error(`add-on lookup: ${addonErr.message}`);
+      const addonById = new Map((addonRows || []).map((a) => [a.id, a]));
+      const today = todayInTimezone(org.timezone);
+      const requestedPerAddon = new Map<string, number>();
+      const seenItems = new Set<number>();
+      for (const f of flat) {
+        if (seenItems.has(f.item_seq)) continue;
+        seenItems.add(f.item_seq);
+        const itemLines = flat.map((x, i) => ({ x, i })).filter(({ x }) => x.item_seq === f.item_seq);
+        const kinds = new Set<string>();
+        for (const id of f.addon_ids) {
+          const a = addonById.get(id) as { id: string; organization_id: string; program_id: string; kind: string; price_cents: number; enabled: boolean; programs?: { first_session_date?: string | null } | null } | undefined;
+          const line = a ? itemLines.find(({ x }) => x.program_id === a.program_id && !x.is_vip) : undefined;
+          let problem: string | null = null;
+          if (!a || a.organization_id !== orgId) problem = 'no such add-on for this business';
+          else if (!a.enabled) problem = 'switched off';
+          else if (!line) problem = 'not an add-on of a camp in this item';
+          else if (kinds.has(a.kind)) problem = 'two of one kind';
+          else if (!addonSignupOpen(a.programs?.first_session_date ?? null, today)) problem = 'sign-ups closed';
+          if (problem) {
+            console.warn('[create-registration] BLOCKED add-on:', problem, id);
+            return json({
+              error: problem === 'sign-ups closed'
+                ? `Sign-ups for early drop-off and late pickup close ${ADDON_SIGNUP_CLOSE_DAYS} days before camp starts. Please remove it and try again.`
+                : ADDON_REFUSED,
+            }, 400);
+          }
+          kinds.add(a!.kind);
+          const list = addonsByLine.get(line!.i) ?? [];
+          list.push({ id: a!.id, kind: a!.kind, price_cents: a!.price_cents });
+          addonsByLine.set(line!.i, list);
+          requestedPerAddon.set(a!.id, (requestedPerAddon.get(a!.id) ?? 0) + 1);
+        }
+      }
+      const { data: addonSeats, error: addonSeatErr } = await admin.rpc('camp_addon_seat_counts', { p_addon_ids: allAddonIds });
+      if (addonSeatErr) {
+        console.error('[create-registration] add-on count unavailable, refusing checkout (fail-closed)', addonSeatErr.message);
+        return json({ error: 'We could not confirm a spot just now. Please try again in a moment.' }, 503);
+      }
+      const seatByAddon = new Map(((addonSeats || []) as Array<{ camp_addon_id: string; capacity: number; seats_taken: number }>)
+        .map((s) => [s.camp_addon_id, s]));
+      const fullAddon = allAddonIds.find((id) => {
+        const s = seatByAddon.get(id);
+        return !s || Number(s.seats_taken) + (requestedPerAddon.get(id) ?? 0) > Number(s.capacity);
+      });
+      if (fullAddon) {
+        console.warn('[create-registration] BLOCKED add-on full', fullAddon);
+        return json({ error: 'That early drop-off or late pickup week is full. Please remove it and try again.', capacity_error: true }, 409);
+      }
+      // Paid in full: the add-on part is refunded on its own if it doesn't run,
+      // which an installment schedule can't do cleanly. create-checkout refuses it too.
+      if (payment_plan) {
+        return json({ error: 'Early drop-off and late pickup are paid in full. Please turn off the payment plan and try again.' }, 400);
       }
     }
 
@@ -1310,6 +1400,21 @@ serve(async (req) => {
 
     const priced = priceCart(toLineInputs(), { siblingPct, validatedPromo, timeZone: orgTimeZone });
 
+    // CAMP ADD-ONS go on AFTER every discount: no early bird, sibling or code
+    // ever touches them (Summer 2027 Camp Model). The line's amount_cents -
+    // what the registration row stores, Stripe charges and every money reader
+    // sums - includes them; registration_addons records which part they are,
+    // so one can be refunded on its own if it doesn't run. TWIN: pricing.js
+    // calculateCart, so the review screen shows the same total.
+    let addonTotalCents = 0;
+    priced.lines.forEach((pl, i) => {
+      const cents = (addonsByLine.get(i) ?? []).reduce((s, a) => s + a.price_cents, 0);
+      if (!cents) return;
+      pl.amount_cents += cents;
+      addonTotalCents += cents;
+    });
+    priced.total_cents += addonTotalCents;
+
     // --- For each child: upsert student, then one registration per cart item ---
     const registrationIds: string[] = [];
     const studentIdByChildIndex = new Map<number, string>();
@@ -1800,6 +1905,22 @@ serve(async (req) => {
           if (rErr) throw new Error(`registration insert: ${rErr.message}`);
           registrationIds.push(reg!.id);
           childRegIds.push(reg!.id);
+          // The add-ons on this line, at the price folded into amount_cents.
+          // Status starts 'pending' (the 14-day run check decides). A failure
+          // here fails the registration rather than charge for an add-on with
+          // no record of it, which could then never be refunded on its own.
+          const lineAddons = addonsByLine.get(priceIdx - 1) ?? [];
+          if (lineAddons.length) {
+            const { error: aErr } = await admin.from('registration_addons').insert(
+              lineAddons.map((a) => ({
+                organization_id: orgId,
+                registration_id: reg!.id,
+                camp_addon_id: a.id,
+                price_cents: a.price_cents,
+              })),
+            );
+            if (aErr) throw new Error(`registration add-on insert: ${aErr.message}`);
+          }
           returnLines.push({
             registration_id: reg!.id,
             program_id: prog.id,
@@ -1809,6 +1930,9 @@ serve(async (req) => {
             start_time: prog.start_time,
             amount_cents: pl.amount_cents,
             child_label: `Child ${child.child_index + 1}`,
+            addons_label: lineAddons.length
+              ? lineAddons.map((a) => (a.kind === 'early_dropoff' ? 'Early drop-off' : 'Late pickup')).join(' + ')
+              : null,
           });
         }
       }
