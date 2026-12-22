@@ -21,6 +21,7 @@ import { gradeFitProblem, ageFitProblem } from '../../../lib/grades.js';
 // before the card cannot disagree about which class a warning is about. It lived
 // here as a local function first, which is exactly how the two screens drifted.
 import { programForLine } from '../../../lib/cartPrograms.js';
+import { ADDON_LABELS, ADDON_PENDING_NOTE, addonHours } from '../../../lib/campAddons.js';
 import PrereqLine from '../../../components/PrereqLine.jsx';
 // Each cart line's prerequisite, said once per VIP bundle (same rule as the
 // catalog card). Lives in the lib so it is tested.
@@ -237,6 +238,20 @@ export default function StepReview({
                     </p>
                   </div>
                 </div>
+                {/* Early drop-off / late pickup on this camp (20261222a): their
+                    own price, no discount, so their own rows. */}
+                {(l.addons || []).map((a) => (
+                  <div key={a.id} className="mt-2 flex items-start justify-between gap-4 text-sm">
+                    <p className="text-j2s-ink">
+                      + {ADDON_LABELS[a.kind]}
+                      <span className="text-j2s-ink/60">
+                        {addonHours(a, programForLine(child, l)) ? `, ${addonHours(a, programForLine(child, l))}` : ''}
+                      </span>
+                      <span className="block text-xs text-j2s-ink/50">{ADDON_PENDING_NOTE}</span>
+                    </p>
+                    <p className="font-semibold text-j2s-ink">{formatMoney(a.price_cents)}</p>
+                  </div>
+                ))}
               </div>
             );
           })}
@@ -427,6 +442,13 @@ export default function StepReview({
               <span className="text-j2s-orange">
                 -{formatMoney(pricing.promo_discount_cents)}
               </span>
+            </div>
+          )}
+          {/* After the discounts, because none of them apply to it. */}
+          {pricing.addons_total_cents > 0 && (
+            <div className="flex justify-between">
+              <span className="text-white/70">Early drop-off &amp; late pickup</span>
+              <span>{formatMoney(pricing.addons_total_cents)}</span>
             </div>
           )}
           {/* Itemised rather than folded silently into the total. The doc's own

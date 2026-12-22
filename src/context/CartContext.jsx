@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useMemo } from 'react';
 import { calculateCart } from '../lib/pricing.js';
+import { programsInItem } from '../lib/cartPrograms.js';
 import { supabase } from '../lib/supabase.js';
 
 const CartContext = createContext(null);
@@ -134,12 +135,36 @@ export function CartProvider({ children }) {
     }));
   }
 
+  // Replaces the child's item. Early drop-off / late pickup the family already
+  // ticked (item.addons, 20261222a) are KEPT when the new item still has their
+  // camp - booking Stay All Day on top of a morning camp keeps its early
+  // drop-off - unless the caller passes its own `addons`.
   function setActiveChildItem(item) {
     setCart((c) => {
       const next = { ...c, children: [...c.children] };
+      const prev = next.children[c.active_child_index]?.items?.[0];
+      const keep = item && !('addons' in item) && Array.isArray(prev?.addons)
+        ? prev.addons.filter((a) => programsInItem(item).some((p) => p?.id === a.program_id))
+        : null;
       next.children[c.active_child_index] = {
         ...next.children[c.active_child_index],
-        items: [item],
+        items: [keep && keep.length ? { ...item, addons: keep } : item],
+      };
+      return next;
+    });
+  }
+
+  // Ticks or unticks one early drop-off / late pickup on the child's item.
+  function toggleActiveChildAddon(addon, on) {
+    setCart((c) => {
+      const child = c.children[c.active_child_index];
+      const item = child?.items?.[0];
+      if (!item) return c;
+      const rest = (item.addons || []).filter((a) => a.id !== addon.id);
+      const next = { ...c, children: [...c.children] };
+      next.children[c.active_child_index] = {
+        ...child,
+        items: [{ ...item, addons: on ? [...rest, addon] : rest }],
       };
       return next;
     });
@@ -317,6 +342,7 @@ export function CartProvider({ children }) {
     updateActiveStudent,
     updateParent,
     setActiveChildItem,
+    toggleActiveChildAddon,
     setActiveChildSchool,
     setActiveChildWaiver,
     addAnotherChild,

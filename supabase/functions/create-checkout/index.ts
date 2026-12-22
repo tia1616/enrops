@@ -268,12 +268,18 @@ serve(async (req) => {
       // program_pair_id: Stay All Day is paid in full (Jessica 11/27 "Stay All
       // Day pay-in-full only") - its two halves' amounts must never be revised
       // after payment, and a plan can't be unwound for one half (20261202a).
-      .select('id, amount_cents, organization_id, parent_id, program_pair_id')
+      // registration_addons (20261222a): early drop-off / late pickup are paid
+      // in full too - the add-on part is refunded on its own if it doesn't run.
+      // The table must exist on an environment before this is deployed there.
+      .select('id, amount_cents, organization_id, parent_id, program_pair_id, registration_addons ( id )')
       .in('id', registration_ids);
     if (regAmtErr) return json({ error: 'Could not verify the order total. Please try again.' }, 500);
     const serverSum = (regAmtRows || []).reduce((s, r) => s + (r.amount_cents || 0), 0);
     if (use_installments && (regAmtRows || []).some((r) => r.program_pair_id)) {
       return json({ error: 'Stay All Day is paid in full. Please turn off the payment plan and try again.' }, 400);
+    }
+    if (use_installments && (regAmtRows || []).some((r) => (r.registration_addons ?? []).length > 0)) {
+      return json({ error: 'Early drop-off and late pickup are paid in full. Please turn off the payment plan and try again.' }, 400);
     }
 
     // --- Scholarship fund gift ------------------------------------------------
@@ -1285,6 +1291,9 @@ serve(async (req) => {
             scheduleLabels.get(l.program_id) ?? (l.day_of_week ? `${l.day_of_week}s` : null),
             l.start_time,
             l.child_label,
+            // "Early drop-off + late pickup" (create-registration's line; the
+            // amount above already includes them).
+            typeof l.addons_label === 'string' ? l.addons_label.slice(0, 80) : null,
           ]
             .filter(Boolean)
             .join(' — '),

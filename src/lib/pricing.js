@@ -565,11 +565,30 @@ export function calculateCart(cart) {
     l.amount_cents = l.subtotal_cents - l.promo_discount_cents; // NET after promo
   });
 
+  // CAMP ADD-ONS (early drop-off / late pickup, 20261222a) go on AFTER every
+  // discount - no early bird, sibling or code touches them - on the line of
+  // their own camp (with Stay All Day: early on the morning line, late on the
+  // afternoon one). TWIN of create-registration, which charges exactly this.
+  let addons_total_cents = 0;
+  cart.children.forEach((child) => {
+    child.items.forEach((item) => {
+      for (const a of Array.isArray(item.addons) ? item.addons : []) {
+        const line = lines.find((l) => l.child_index === child.child_index && l.program_id === a.program_id && !l.is_vip);
+        if (!line) continue;
+        line.addons = [...(line.addons || []), a];
+        line.addon_cents = (line.addon_cents || 0) + a.price_cents;
+        line.amount_cents += a.price_cents;
+        addons_total_cents += a.price_cents;
+      }
+    });
+  });
+
   return {
     lines,
     subtotal_cents,
     sibling_total_cents,
     promo_discount_cents,
-    total_cents,
+    addons_total_cents,
+    total_cents: total_cents + addons_total_cents,
   };
 }

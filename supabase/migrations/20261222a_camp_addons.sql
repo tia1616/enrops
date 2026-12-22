@@ -110,6 +110,14 @@ drop policy if exists camp_addons_select on public.camp_addons;
 create policy camp_addons_select on public.camp_addons
   for select to anon, authenticated
   using (enabled or public.is_org_member(organization_id));
+-- An instructor (not a member) still sees an add-on switched off after
+-- families bought it, for the children on their roster: visible whenever one
+-- of its purchases is (registration_addons' own policy, which defers to
+-- registrations'). Separate policy so anon's never runs the subquery.
+drop policy if exists camp_addons_select_bought on public.camp_addons;
+create policy camp_addons_select_bought on public.camp_addons
+  for select to authenticated
+  using (exists (select 1 from public.registration_addons ra where ra.camp_addon_id = camp_addons.id));
 drop policy if exists camp_addons_insert on public.camp_addons;
 create policy camp_addons_insert on public.camp_addons
   for insert to authenticated with check (public.can_edit_org(organization_id));

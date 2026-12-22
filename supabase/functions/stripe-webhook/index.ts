@@ -875,14 +875,21 @@ serve(async (req) => {
 
       // Confirmation email (unchanged from v16)
       const CONFIRM_BASE_COLS = `id, amount_cents, programs(id, curriculum, day_of_week, start_time, end_time, first_session_date, term, room, program_locations(name, address, parent_arrival_instructions, parent_dismissal_instructions, room_number)), students(id, first_name, last_name)`;
+      // program_pair: a Stay All Day half (20261202a) - the email says to pack
+      // a lunch and where/when to pick up. The two halves are bought together.
+      const CONFIRM_SAD_COLS = `${CONFIRM_BASE_COLS}, program_pair_id, program_pair:program_pairs(am_program_id, pm_program_id, am:programs!program_pairs_am_program_id_fkey(curriculum), pm:programs!program_pairs_pm_program_id_fkey(curriculum, end_time))`;
+      // registration_addons: early drop-off / late pickup bought with this camp
+      // (20261222a) - listed under it with the "we confirm 14 days before" promise.
       let { data: regs, error: regsErr } = await admin.from('registrations').select(
-        // program_pair: a Stay All Day half (20261202a) - the email says to pack
-        // a lunch and where/when to pick up. The two halves are bought together.
-        `${CONFIRM_BASE_COLS}, program_pair_id, program_pair:program_pairs(am_program_id, pm_program_id, am:programs!program_pairs_am_program_id_fkey(curriculum), pm:programs!program_pairs_pm_program_id_fkey(curriculum, end_time))`,
+        `${CONFIRM_SAD_COLS}, registration_addons(price_cents, status, camp_addons(kind, start_time, end_time))`,
       ).in('id', regIds);
-      // FAIL SAFE: the Stay All Day columns only exist once 20261202a is applied.
-      // A read that fails on them must not cost a paying family their
-      // confirmation, so fall back to the columns every database has.
+      // FAIL SAFE, one layer at a time: the add-on table only exists once
+      // 20261222a is applied, the Stay All Day columns once 20261202a is. A read
+      // that fails on them must not cost a paying family their confirmation.
+      if (regsErr) {
+        console.error('[stripe-webhook] confirmation read with add-ons failed, retrying without:', regsErr.message);
+        ({ data: regs, error: regsErr } = await admin.from('registrations').select(CONFIRM_SAD_COLS).in('id', regIds));
+      }
       if (regsErr) {
         console.error('[stripe-webhook] confirmation read with Stay All Day failed, retrying without:', regsErr.message);
         ({ data: regs, error: regsErr } = await admin.from('registrations').select(CONFIRM_BASE_COLS).in('id', regIds));
@@ -2526,6 +2533,32 @@ function stayAllDayLine(r: any, all: any[] = []): string {
   return '';
 }
 
+// Early drop-off / late pickup bought with this camp (20261222a), as email
+// HTML lines, or ''. The camp's own time is the inner edge (the add-on was
+// pinned to it when saved; reading the camp keeps a later hours change right).
+// Cancelled / didn't-run ones are left out. Times are operator text: escaped.
+// deno-lint-ignore no-explicit-any
+function addonLines(r: any, fmt: (c: number) => string): string {
+  const list = Array.isArray(r?.registration_addons) ? r.registration_addons : [];
+  return list
+    // deno-lint-ignore no-explicit-any
+    .filter((a: any) => a?.camp_addons && (a.status === 'pending' || a.status === 'confirmed'))
+    // deno-lint-ignore no-explicit-any
+    .sort((a: any, b: any) => (a.camp_addons.kind === 'early_dropoff' ? 0 : 1) - (b.camp_addons.kind === 'early_dropoff' ? 0 : 1))
+    // deno-lint-ignore no-explicit-any
+    .map((a: any) => {
+      const early = a.camp_addons.kind === 'early_dropoff';
+      const from = early ? a.camp_addons.start_time : (r?.programs?.end_time ?? a.camp_addons.start_time);
+      const to = early ? (r?.programs?.start_time ?? a.camp_addons.end_time) : a.camp_addons.end_time;
+      const hours = from && to ? `, ${escapeHtml(from)} to ${escapeHtml(to)}` : '';
+      const note = a.status === 'confirmed'
+        ? 'Confirmed.'
+        : "We'll confirm by email 14 days before camp. If it doesn't run, you get a full refund.";
+      return `<div style="font-size:13px;color:#1A1530;margin-top:6px;"><strong>${early ? 'Early drop-off' : 'Late pickup'}</strong>${hours} (${fmt(a.price_cents)}, included above). ${note}</div>`;
+    })
+    .join('');
+}
+
 async function sendConfirmationEmail({
   admin, brand, to, parentName, registrations, totalCents, sessionId, useInstallments, installmentInfo,
   donationCents = 0, donationCoveredFeeCents = 0, enropsFeeCents = 0, bankDiscountCents = 0,
@@ -2609,6 +2642,7 @@ async function sendConfirmationEmail({
           <div style="font-size:14px;color:#6b6880;margin-top:4px;">${p?.day_of_week || ''}s &middot; ${timeDisplay}</div>
           <div style="font-size:13px;color:${brand.primary_color};margin-top:8px;font-weight:600;">First session: ${firstDate}</div>
           ${stayAllDayLine(r, registrations) ? `<div style="font-size:13px;color:#1A1530;margin-top:6px;"><strong>Stay All Day:</strong> ${stayAllDayLine(r, registrations)}</div>` : ''}
+          ${addonLines(r, fmt)}
         </td>
         <td style="padding:16px;text-align:right;vertical-align:top;border-bottom:${hasArrival ? 'none' : '1px solid #EDE9FE'};font-family:${brand.font_family};font-weight:700;color:#1A1530;">
           ${fmt(r.amount_cents)}

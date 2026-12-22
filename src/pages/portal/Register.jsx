@@ -22,6 +22,9 @@ import { readAttribution } from '../../lib/attribution.js';
 import { fetchPrereqMap } from '../../lib/curriculumPrereqs.js';
 import { loadStayAllDayPairs, loadPairFullFlags, pairForProgram, stayAllDayItem } from '../../lib/stayAllDay.js';
 import StayAllDayOffer from '../../components/StayAllDayOffer.jsx';
+import CampAddonOffer from '../../components/CampAddonOffer.jsx';
+import { loadCampAddons, offerableAddons, todayInZone, cartAddon } from '../../lib/campAddons.js';
+import { programsInItem } from '../../lib/cartPrograms.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import CheckoutEmailCode from '../../components/CheckoutEmailCode.jsx';
 import { pickSavedChildren, studentPrefill, savedContactsForCart } from '../../lib/savedFamily.js';
@@ -59,6 +62,7 @@ export default function Register() {
     updateChild,
     claimCartFor,
     setGuestEmail,
+    toggleActiveChildAddon,
   } = useCart();
 
   const [step, setStep] = useState(0);
@@ -615,8 +619,47 @@ export default function Register() {
     const sadItem = stayAllDayItem(pairForProgram(sadPairs, it.program.id), programs, { isFull: (p) => !!sadFull[p.id] });
     return sadItem ? { chosen: false, item: sadItem } : null;
   })();
+  // EARLY DROP-OFF / LATE PICKUP (20261222a) for this child's camp(s): the
+  // enabled add-ons, read fresh whenever the item's camps change, and what of
+  // them can still be offered (campAddons.js offerableAddons).
+  const activeItem = activeChild?.items?.length === 1 ? activeChild.items[0] : null;
+  const activeCampKey = activeItem && !activeItem.isVip
+    ? programsInItem(activeItem).filter((p) => isCampProgram(p)).map((p) => p.id).sort().join(',')
+    : '';
+  const [addonList, setAddonList] = useState({ key: null, list: [] });
+  useEffect(() => {
+    if (!activeCampKey) return undefined;
+    let live = true;
+    loadCampAddons(supabase, activeCampKey.split(',')).then((list) => {
+      if (live) setAddonList({ key: activeCampKey, list });
+    });
+    return () => { live = false; };
+  }, [activeCampKey]);
+  const addonsLoaded = !!activeCampKey && addonList.key === activeCampKey;
+  const addonOffers = addonsLoaded
+    ? offerableAddons(activeItem, addonList.list, todayInZone(cart.timezone))
+    : [];
+  // A SAVED choice is re-read against today's offer once loaded: one switched
+  // off, full, closed for sign-ups, or no longer on this item's camps drops
+  // out, and a price the business changed is refreshed - the server would
+  // refuse or re-price it anyway, and the review must match the charge.
+  useEffect(() => {
+    if (!addonsLoaded || !activeItem) return;
+    const saved = Array.isArray(activeItem.addons) ? activeItem.addons : [];
+    if (!saved.length) return;
+    const fresh = saved
+      .map((s) => addonOffers.find((o) => o.addon.id === s.id))
+      .filter(Boolean)
+      .map((o) => cartAddon(o.addon));
+    if (JSON.stringify(fresh) !== JSON.stringify(saved)) setActiveChildItem({ ...activeItem, addons: fresh });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addonsLoaded, addonList, activeChild?.child_index, cart.timezone]);
+  // Paid in full, like Stay All Day: an add-on that doesn't run is refunded on
+  // its own. create-registration and create-checkout refuse a plan for it.
+  const cartHasAddons = cart.children.some((c) => c.items.some((it) => (it.addons || []).length > 0));
+
   const canOfferPaymentPlan =
-    !!installmentSchedule && !cartHasStayAllDay && (pricing?.total_cents ?? 0) >= INSTALLMENT_MIN_CENTS;
+    !!installmentSchedule && !cartHasStayAllDay && !cartHasAddons && (pricing?.total_cents ?? 0) >= INSTALLMENT_MIN_CENTS;
   const usingPaymentPlan = canOfferPaymentPlan && !!cart.payment_plan;
 
   useEffect(() => {
@@ -1209,6 +1252,9 @@ export default function Register() {
               start_time: l.start_time,
               amount_cents: l.amount_cents,
               child_label: l.child_label,
+              // "Early drop-off + late pickup" (create-registration): named on
+              // the Stripe page, since amount_cents includes them.
+              addons_label: l.addons_label ?? null,
             }))
           : pricing.lines.map((l) => ({
               program_id: l.program_id,
@@ -1218,6 +1264,9 @@ export default function Register() {
               start_time: l.start_time,
               amount_cents: l.amount_cents, // NET (after sibling + promo)
               child_label: `Child ${l.child_index + 1}`,
+              addons_label: (l.addons || []).length
+                ? l.addons.map((a) => (a.kind === 'early_dropoff' ? 'Early drop-off' : 'Late pickup')).join(' + ')
+                : null,
             }));
       const checkoutPayload = {
         registration_ids: regData.registration_ids,
@@ -1470,6 +1519,15 @@ export default function Register() {
                   const { am, pm } = sadChoice.item.stayAllDay;
                   return `Book only ${(named === pm.id ? pm : am).curriculum} instead`;
                 })()}
+              />
+            </div>
+          )}
+          {step === 0 && addonOffers.length > 0 && (
+            <div className="mb-6">
+              <CampAddonOffer
+                offers={addonOffers}
+                chosenIds={(activeItem?.addons || []).map((a) => a.id)}
+                onToggle={(addon, on) => toggleActiveChildAddon(cartAddon(addon), on)}
               />
             </div>
           )}

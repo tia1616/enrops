@@ -249,6 +249,33 @@ serve(async (req: Request) => {
       // Calling the shared function keeps that true in both directions.
       (regs ?? []).filter((r: any) => r.student && isOnRoster(r)),
     );
+    // Early drop-off / late pickup (20261222a), twin of src/lib/campAddons.js
+    // rosterAddons. A SEPARATE read whose failure only drops the note: a
+    // database without the table must still send the roster.
+    const addonNote = new Map<string, string>();
+    if (students.length > 0) {
+      const { data: ras, error: raErr } = await supabase
+        .from('registration_addons')
+        .select('registration_id, status, camp_addons ( kind, start_time, end_time )')
+        .in('registration_id', students.map((r: any) => r.id))
+        .in('status', ['pending', 'confirmed']);
+      if (raErr) console.error('[email-program-roster] add-on read failed, sending without:', raErr.message);
+      const byReg = new Map<string, any[]>();
+      for (const a of (ras ?? []) as any[]) {
+        if (!a?.camp_addons) continue;
+        byReg.set(a.registration_id, [...(byReg.get(a.registration_id) ?? []), a]);
+      }
+      for (const [rid, list] of byReg) {
+        list.sort((a, b) => (a.camp_addons.kind === 'early_dropoff' ? 0 : 1) - (b.camp_addons.kind === 'early_dropoff' ? 0 : 1));
+        addonNote.set(rid, list.map((a) => {
+          const early = a.camp_addons.kind === 'early_dropoff';
+          const label = early ? `Early drop-off ${a.camp_addons.start_time}` : `Late pickup ${a.camp_addons.end_time}`;
+          return a.status === 'pending' ? `${label} (not confirmed yet)` : label;
+        }).join('; '));
+      }
+      // Rides on the row into buildRosterPdf (printed in the dismissal cell).
+      for (const r of students as any[]) r._addon_note = addonNote.get(r.id) ?? '';
+    }
 
     // Instructor(s): mirror the camp pattern (camp_assignments) — afterschool
     // scheduling writes program_assignments. Fall back to the denormalized
@@ -620,10 +647,16 @@ async function buildRosterPdf(params: {
         && !r.cancelled_at && r.status !== 'cancelled' && r.status !== 'waitlist'
         && (r.payment_status === 'paid' || r.status === 'confirmed' || r.ach_payment_state === 'processing'));
       const sadAm = isSad && pp!.am_program_id === program.id;
+      // Early drop-off / late pickup goes in the dismissal cell; an org that
+      // doesn't ask dismissal has no such column, so it rides on the name.
+      const addonNote = (reg as { _addon_note?: string })._addon_note ?? '';
+      const hasDismissalCol = COLS.some((c) => c.key === 'dismissal');
+      const baseName = isSad ? `${name} (Stay All Day)` : name;
       const values: Record<string, string> = {
-        name: isSad ? `${name} (Stay All Day)` : name,
+        name: !hasDismissalCol && addonNote ? `${baseName} - ${addonNote}` : baseName,
         grade, homeroom,
-        dismissal: sadAm ? 'Stays for the afternoon camp' : dismissalCell(s),
+        dismissal: [sadAm ? 'Stays for the afternoon camp' : dismissalCell(s), addonNote]
+          .filter((x) => x && x.trim()).join('. '),
       };
       let xc = MARGIN_X;
       for (const col of COLS) {

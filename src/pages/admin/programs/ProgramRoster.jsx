@@ -17,6 +17,7 @@ import { safeReturnPath } from "../../../lib/returnPath.js";
 import { supabase } from "../../../lib/supabase.js";
 import { dismissalSummary } from "../../../lib/dismissal.js";
 import { ROSTER_PAIR_COLS, stayAllDayRole, markLiveHalves } from "../../../lib/stayAllDay.js";
+import { ROSTER_ADDON_COLS, rosterAddons, rosterAddonText } from "../../../lib/campAddons.js";
 import { roomDisplay } from "../../../lib/roomLabel.js";
 import { sortRosterRows, isOnRoster } from "../../../lib/rosterOrder.js";
 import { upcomingAbsences } from "../../../lib/absences.js";
@@ -151,7 +152,7 @@ export default function ProgramRoster() {
           .from("registrations")
           .select(`
             id, status, payment_status, ach_payment_state, authorized_pickup_contacts, custom_field_values,
-            photo_release_consent, photo_release_consent_at, registered_at, ${ROSTER_PAIR_COLS},
+            photo_release_consent, photo_release_consent_at, registered_at, ${ROSTER_PAIR_COLS}, ${ROSTER_ADDON_COLS},
             student:students (
               id, first_name, last_name, grade, pronouns, birthdate,
               allergies, dietary_restrictions, medical_notes, medical_conditions,
@@ -267,7 +268,7 @@ export default function ProgramRoster() {
       "Medical notes", "Dietary", "Medications", "Accommodations",
       "Parent", "Parent email", "Parent phone", "Second guardian",
       "Emergency contact", "Emergency phone", "Dismissal", "Authorized pickup",
-      "Do not release", "Photo release", "Homeroom", "Payment",
+      "Do not release", "Photo release", "Homeroom", "Payment", "Early drop-off / late pickup",
     ];
     const lines = enrolled.map((r) => {
       const s = r.student ?? {};
@@ -295,6 +296,7 @@ export default function ProgramRoster() {
         r.photo_release_consent ? "OK" : "No",
         s.homeroom_teacher ?? "",
         paymentPhrase(r),
+        rosterAddonText(r),
       ].map(csvCell).join(",");
     });
     const csv = [headers.map(csvCell).join(","), ...lines].join("\r\n");
@@ -535,6 +537,9 @@ function StudentCard({ reg, absences, contacts = [] }) {
         </div>
         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
           {sad && <Badge color="#9a3412">{sad.badge}</Badge>}
+          {rosterAddons(reg).map((a) => (
+            <Badge key={a.kind} color={a.pending ? MUTED : "#1d4ed8"}>{a.badge}{a.pending ? " (not confirmed yet)" : ""}</Badge>
+          ))}
           {s.epipen_required && <Badge color={RED}>EpiPen</Badge>}
           <Badge color={reg.photo_release_consent ? OK_GREEN : MUTED}>
             {reg.photo_release_consent ? "Photo OK" : "No photo"}
