@@ -25,6 +25,7 @@ import {
   autoRuleMatches, CAMP_LENGTH_LABELS, scheduleStartsTooLateProblem,
 } from "../../lib/priceSchedule.js";
 import { PUBLISH_GATE_SQLSTATE } from "../../lib/publishGate.js";
+import CampAddOns from "./CampAddOns.jsx";
 
 const PURPLE = "#1C004F";
 const BRIGHT = "#5847C9";
@@ -94,13 +95,14 @@ export default function CampPricing() {
     <div style={{ maxWidth: 900 }}>
       <h1 style={{ margin: "0 0 4px", color: PURPLE, fontSize: 28, fontWeight: 700 }}>Camp pricing</h1>
       <p style={{ margin: "0 0 20px", color: MUTED, fontSize: 14 }}>
-        Camp prices that go up on dates you choose, and Stay All Day for families who book a morning and an afternoon camp.
+        Camp prices that go up on dates you choose, Stay All Day for families who book a morning and an afternoon camp, and early drop-off and late pickup.
       </p>
       {error && <div style={{ marginBottom: 16, padding: "10px 12px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, color: "#991b1b", fontSize: 13 }}>{error}</div>}
       {toast && <div style={{ marginBottom: 16, padding: "10px 12px", background: GREEN_BG, border: "1px solid #bbf7d0", borderRadius: 8, color: GREEN_INK, fontSize: 13 }}>{toast}</div>}
 
       <CampPriceSchedules org={org} programs={programs} narrow={narrow} onSaved={reloadPrograms} />
       <StayAllDayPairs org={org} programs={programs} narrow={narrow} onSaved={reloadPrograms} />
+      <CampAddOns org={org} programs={programs} narrow={narrow} />
     </div>
   );
 }
