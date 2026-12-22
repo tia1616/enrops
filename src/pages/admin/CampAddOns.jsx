@@ -95,8 +95,11 @@ export default function CampAddOns({ org, programs, narrow }) {
   }, [programs]);
 
   const draft = (programId, kind) => drafts[`${programId}|${kind}`] ?? draftFrom(rowFor(programId, kind), kind);
-  const setDraft = (programId, kind, patch) =>
+  const setDraft = (programId, kind, patch) => {
     setDrafts((d) => ({ ...d, [`${programId}|${kind}`]: { ...draft(programId, kind), ...patch } }));
+    // "Saved." stops being true the moment anything is edited again.
+    setMsg((m) => { const { [programId]: _gone, ...rest } = m; return rest; });
+  };
   const dirty = (programId) => KINDS.some(({ kind }) => drafts[`${programId}|${kind}`] !== undefined);
 
   // Writes one camp's two add-ons. Returns an error string or null.
