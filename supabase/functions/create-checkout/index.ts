@@ -1293,7 +1293,11 @@ serve(async (req) => {
             l.child_label,
             // "Early drop-off + late pickup" (create-registration's line; the
             // amount above already includes them).
-            typeof l.addons_label === 'string' ? l.addons_label.slice(0, 80) : null,
+            // Browser text, so only the two fixed wordings pass - a family
+            // can't write their own words onto the operator's Stripe line.
+            typeof l.addons_label === 'string'
+              && /^(Early drop-off|Late pickup)( \+ (Early drop-off|Late pickup))?$/.test(l.addons_label)
+              ? l.addons_label : null,
           ]
             .filter(Boolean)
             .join(' — '),

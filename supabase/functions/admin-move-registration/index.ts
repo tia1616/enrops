@@ -82,6 +82,8 @@ const MOVE_ERRORS: Record<string, { status: number; message: string }> = {
   different_kind: { status: 400, message: 'A class can only move to another class, and a camp to another camp.' },
   already_in_target: { status: 409, message: 'This child already has a place in that class, or a sign-up for it in progress.' },
   target_finished: { status: 409, message: 'That class has had its last session, so nobody can be moved into it.' },
+  // 20261222c: early drop-off / late pickup is tied to the camp week it was bought for.
+  registration_has_addons: { status: 409, message: 'This child has early drop-off or late pickup booked for this camp week, so they can not be moved. Refund this week instead, and have the family sign up for the new one.' },
   // target_full is answered separately (with the live count) below.
 };
 

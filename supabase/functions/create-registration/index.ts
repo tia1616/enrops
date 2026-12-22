@@ -537,6 +537,11 @@ serve(async (req) => {
           else if (!a.enabled) problem = 'switched off';
           else if (!line) problem = 'not an add-on of a camp in this item';
           else if (kinds.has(a.kind)) problem = 'two of one kind';
+          // Stay All Day: the child is there all day, so only the outer edges
+          // make sense - early drop-off on the MORNING camp (leg 0), late
+          // pickup on the AFTERNOON one (leg 1). Twin of offerableAddons.
+          else if (line.x.sad_leg === 0 && a.kind !== 'early_dropoff') problem = 'midday add-on on a Stay All Day day';
+          else if (line.x.sad_leg === 1 && a.kind !== 'late_pickup') problem = 'midday add-on on a Stay All Day day';
           else if (!addonSignupOpen(a.programs?.first_session_date ?? null, today)) problem = 'sign-ups closed';
           if (problem) {
             console.warn('[create-registration] BLOCKED add-on:', problem, id);
@@ -1919,6 +1924,13 @@ serve(async (req) => {
                 price_cents: a.price_cents,
               })),
             );
+            // 'addon_full': the insert's own locked recount (20261222c) lost a
+            // race for the last place. Say so plainly; the unpaid rows already
+            // written stop holding anything once their hold lapses.
+            if (aErr && (aErr.message ?? '').includes('addon_full')) {
+              console.warn('[create-registration] add-on filled during checkout', aErr.message);
+              return json({ error: 'That early drop-off or late pickup week just filled up. Please remove it and try again.', capacity_error: true }, 409);
+            }
             if (aErr) throw new Error(`registration add-on insert: ${aErr.message}`);
           }
           returnLines.push({

@@ -108,7 +108,7 @@ export const ADDON_PENDING_NOTE =
 
 // The enabled add-ons of these camps that a family can still choose, with
 // whether each week is full. Readable signed-out (camp_addons select policy;
-// camp_addon_seat_counts). On any read failure: nothing offered - the safe
+// camp_addon_full_flags). On any read failure: nothing offered - the safe
 // side, since the server would refuse what it cannot count.
 export async function loadCampAddons(supabase, programIds) {
   const ids = [...new Set((programIds || []).filter(Boolean))];
@@ -119,8 +119,10 @@ export async function loadCampAddons(supabase, programIds) {
     .in('program_id', ids)
     .eq('enabled', true);
   if (error || !data?.length) return [];
-  const { data: counts, error: cErr } = await supabase.rpc('camp_addon_seat_counts', { p_addon_ids: data.map((a) => a.id) });
+  // Yes/no only (20261222c): exact counts are the server's, never a visitor's.
+  const { data: flags, error: cErr } = await supabase.rpc('camp_addon_full_flags', { p_addon_ids: data.map((a) => a.id) });
   if (cErr) return [];
-  const taken = new Map((counts || []).map((c) => [c.camp_addon_id, Number(c.seats_taken) || 0]));
-  return data.map((a) => ({ ...a, full: (taken.get(a.id) ?? 0) >= a.capacity }));
+  const fullById = new Map((flags || []).map((f) => [f.camp_addon_id, !!f.is_full]));
+  // No flag back = can't tell = treat as full (the safe side).
+  return data.map((a) => ({ ...a, full: fullById.get(a.id) ?? true }));
 }
