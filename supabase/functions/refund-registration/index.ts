@@ -2041,7 +2041,12 @@ serve(async (req: Request) => {
         };
         const errMsg = stripeErr.raw?.message ?? stripeErr.message ?? 'unknown';
         const errCode = stripeErr.raw?.code ?? 'unknown';
-        console.error('[refund] stripe.refunds.create failed:', errCode, errMsg);
+        // The HTTP status and Stripe's own type are what decide held-vs-released
+        // below, so they are logged: without them a disputed classification
+        // cannot be checked after the fact.
+        const errStatus = (err as { statusCode?: number })?.statusCode ?? 'none';
+        const errRawType = (err as { rawType?: string })?.rawType ?? stripeErr.raw?.type ?? 'none';
+        console.error('[refund] stripe.refunds.create failed:', errStatus, errRawType, errCode, errMsg);
 
         // MARKING THIS 'failed' RELEASES THE MONEY, so only do it when Stripe
         // actually told us the refund did not happen.

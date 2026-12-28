@@ -5,12 +5,13 @@ import {
 } from '../declineRetry.ts';
 
 Deno.test('a refund Stripe flatly refused is definitive, not "unknown" (2026-12-22 insufficient-balance case)', () => {
-  // The shape refund-registration got on prod: the connected account could not
-  // cover the transfer reversal. Stripe answered 400 invalid_request_error, so
-  // no refund happened - but the old check read the minified `type` and held
-  // the money for 7 days.
+  // Modelled on the prod failure (the connected account could not cover the
+  // transfer reversal). The message is the real one; the status was never logged,
+  // so 400 is Stripe's documented status for invalid_request_error, not a
+  // capture. 'Ie' is the class name this bundle gives invalid_request_error.
+  // The old check read that minified `type` and held the money for 7 days.
   const insufficientBalance = {
-    type: 'Ke',
+    type: 'Ie',
     rawType: 'invalid_request_error',
     statusCode: 400,
     raw: {
