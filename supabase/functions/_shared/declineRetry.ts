@@ -233,12 +233,21 @@ export function classifyChargeError(err: unknown, errors?: {
 }
 
 /**
- * Did Stripe ANSWER and say the request did not happen? True only when Stripe
- * returned a card error or an invalid-request error (which is also the API type
- * Stripe uses for authentication, permission and rate-limit refusals). Anything
- * else - a timeout, a dropped connection, a Stripe 500 ('api_error'), an
- * idempotency conflict, an error with no Stripe type at all - is NOT an answer,
- * and the caller must treat the outcome as unknown.
+ * Did Stripe ANSWER and say the request did not happen? True only for a card
+ * error or an invalid-request error that came back as HTTP 400, 402 or 404.
+ *
+ * WHY THE STATUS CODE MATTERS: stripe-node retries once by default (v14
+ * maxNetworkRetries = 1) on a dropped connection, a timeout, a 409 or a 5xx,
+ * reusing the idempotency key, and the error we catch belongs to the LAST
+ * attempt only. So attempt 1 can succeed with its reply lost, and attempt 2
+ * can still fail. A 400/402/404 on attempt 2 is safe to trust: Stripe answers a
+ * repeated key with attempt 1's saved result, so a 400 means attempt 1 did
+ * not refund either. A 429 (rate limit), 401 or 403 is rejected BEFORE that
+ * lookup, and a 409 means attempt 1 is still running. Those say nothing about
+ * attempt 1, and Stripe types them `invalid_request_error` too, so they must
+ * count as unknown. Anything else (a timeout, a dropped connection, a Stripe
+ * 500 'api_error', 'idempotency_error', or an error with no Stripe type or
+ * status) is also unknown, and the caller must hold the money.
  *
  * LIVE BUG THIS REPLACES (2026-12-22): refund-registration tested
  * `err.type` against class names ('StripeInvalidRequestError', ...). In the
@@ -247,24 +256,21 @@ export function classifyChargeError(err: unknown, errors?: {
  * this transfer does not have sufficient funds in their Stripe balance to
  * reverse this amount") was left pending as UNRESOLVED, which holds the money
  * for 7 days and blocks the retry. Stripe confirmed no refund existed.
- * Same fix as classifyChargeError: read the API's own type, with `instanceof`
- * as a second signal.
+ * Same root fix as classifyChargeError: read the API's own type, never the
+ * minified class name. Verified in Stripe test mode through the same import:
+ * a refund of a missing payment intent arrives as { type: "Ie", rawType:
+ * "invalid_request_error", statusCode: 404 }.
  */
-export function isDefinitiveStripeRefusal(err: unknown, errors?: {
-  StripeCardError?: StripeErrorClass;
-  StripeInvalidRequestError?: StripeErrorClass;
-  StripeAuthenticationError?: StripeErrorClass;
-  StripePermissionError?: StripeErrorClass;
-  StripeRateLimitError?: StripeErrorClass;
-}): boolean {
+const DEFINITIVE_REFUSAL_STATUSES = new Set([400, 402, 404]);
+
+export function isDefinitiveStripeRefusal(err: unknown): boolean {
+  const e = (err ?? {}) as { code?: string; statusCode?: number; raw?: { code?: string; statusCode?: number } };
+  const status = e.statusCode ?? e.raw?.statusCode;
+  if (typeof status !== 'number' || !DEFINITIVE_REFUSAL_STATUSES.has(status)) return false;
+  // Belt and braces: an in-flight duplicate is never a "no", whatever status it carries.
+  if (e.code === 'idempotency_key_in_use' || e.raw?.code === 'idempotency_key_in_use') return false;
   const raw = rawStripeType(err);
-  if (raw === 'card_error' || raw === 'invalid_request_error') return true;
-  const isA = (cls?: StripeErrorClass) => !!cls && err instanceof cls;
-  return isA(errors?.StripeCardError)
-    || isA(errors?.StripeInvalidRequestError)
-    || isA(errors?.StripeAuthenticationError)
-    || isA(errors?.StripePermissionError)
-    || isA(errors?.StripeRateLimitError);
+  return raw === 'card_error' || raw === 'invalid_request_error';
 }
 
 /** 'YYYY-MM-DD' + n days, in UTC so the date never shifts with a timezone. */

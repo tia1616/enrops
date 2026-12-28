@@ -12,22 +12,34 @@ Deno.test('a refund Stripe flatly refused is definitive, not "unknown" (2026-12-
   const insufficientBalance = {
     type: 'Ke',
     rawType: 'invalid_request_error',
+    statusCode: 400,
     raw: {
       type: 'invalid_request_error',
+      statusCode: 400,
       message: 'The recipient of this transfer does not have sufficient funds in their Stripe balance to reverse this amount.',
     },
   };
   assertEquals(isDefinitiveStripeRefusal(insufficientBalance), true);
   // rawType absent, raw body present
-  assertEquals(isDefinitiveStripeRefusal({ type: 'Ke', raw: { type: 'invalid_request_error' } }), true);
-  assertEquals(isDefinitiveStripeRefusal({ type: 'Me', rawType: 'card_error' }), true);
-  // instanceof as a second signal, for the classes that share invalid_request_error
-  class FakeAuthError extends Error {}
-  assertEquals(isDefinitiveStripeRefusal(new FakeAuthError('x'), { StripeAuthenticationError: FakeAuthError }), true);
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Ke', raw: { type: 'invalid_request_error', statusCode: 400 } }), true);
+  // the exact shape a test-mode probe got through the same import (missing payment intent)
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Ie', rawType: 'invalid_request_error', code: 'resource_missing', statusCode: 404 }), true);
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Me', rawType: 'card_error', statusCode: 402 }), true);
 
   // NOT answers - these must still hold the money.
-  assertEquals(isDefinitiveStripeRefusal({ type: 'Ze', rawType: 'api_error' }), false);
-  assertEquals(isDefinitiveStripeRefusal({ type: 'Qe', rawType: 'idempotency_error' }), false);
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Ze', rawType: 'api_error', statusCode: 500 }), false);
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Qe', rawType: 'idempotency_error', statusCode: 400 }), false);
+  // Rejected BEFORE Stripe looks up the idempotency key. On the client's retry
+  // these say nothing about whether attempt 1 refunded - and Stripe types them
+  // invalid_request_error.
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Re', rawType: 'invalid_request_error', code: 'rate_limit', statusCode: 429 }), false);
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Ae', rawType: 'invalid_request_error', statusCode: 401 }), false);
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Pe', rawType: 'invalid_request_error', statusCode: 403 }), false);
+  // another request with this key is still in flight - it may complete the refund
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Ie', rawType: 'invalid_request_error', code: 'idempotency_key_in_use', statusCode: 409 }), false);
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Ie', rawType: 'invalid_request_error', code: 'idempotency_key_in_use', statusCode: 400 }), false);
+  // a Stripe type with no status is not trusted
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Ie', rawType: 'invalid_request_error' }), false);
   assertEquals(isDefinitiveStripeRefusal({ type: 'Ce', message: 'connection closed before message completed' }), false);
   // the old class-name strings on `type` alone are not trusted either way
   assertEquals(isDefinitiveStripeRefusal({ type: 'StripeConnectionError' }), false);

@@ -2074,7 +2074,7 @@ serve(async (req: Request) => {
         // failure counted as unknown. On 2026-12-22 a flat refusal (the connected
         // account's balance could not cover the transfer reversal) was held for
         // 7 days and the retry was blocked. See _shared/declineRetry.ts.
-        const ambiguous = !isDefinitiveStripeRefusal(err, Stripe.errors);
+        const ambiguous = !isDefinitiveStripeRefusal(err);
 
         // THE CREDIT HALF OF AN UNRESOLVED SLICE HAS NO SELF-HEALING ROUTE.
         // `remaining` is only decremented on a confirmed success, so this
