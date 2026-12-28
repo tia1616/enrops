@@ -212,17 +212,59 @@ export function declineFollowUp({ plan, retriesDone, familyAlreadyTold, hasEmail
  * string, which minification cannot touch; `instanceof` is kept as a second
  * signal because the class identity survives even when its name does not.
  */
-export function classifyChargeError(err: unknown, errors?: {
-  StripeCardError?: abstract new (...a: never[]) => unknown;
-  StripeIdempotencyError?: abstract new (...a: never[]) => unknown;
-}): { isCardDecline: boolean; isIdempotencyRefusal: boolean } {
+type StripeErrorClass = abstract new (...a: never[]) => unknown;
+
+/** Stripe's own API `error.type` ('card_error', 'invalid_request_error', ...), or undefined. */
+function rawStripeType(err: unknown): string | undefined {
   const e = (err ?? {}) as { rawType?: string; raw?: { type?: string } };
-  const raw = e.rawType ?? e.raw?.type;
-  const isA = (cls?: abstract new (...a: never[]) => unknown) => !!cls && err instanceof cls;
+  return e.rawType ?? e.raw?.type;
+}
+
+export function classifyChargeError(err: unknown, errors?: {
+  StripeCardError?: StripeErrorClass;
+  StripeIdempotencyError?: StripeErrorClass;
+}): { isCardDecline: boolean; isIdempotencyRefusal: boolean } {
+  const raw = rawStripeType(err);
+  const isA = (cls?: StripeErrorClass) => !!cls && err instanceof cls;
   return {
     isCardDecline: raw === 'card_error' || isA(errors?.StripeCardError),
     isIdempotencyRefusal: raw === 'idempotency_error' || isA(errors?.StripeIdempotencyError),
   };
+}
+
+/**
+ * Did Stripe ANSWER and say the request did not happen? True only when Stripe
+ * returned a card error or an invalid-request error (which is also the API type
+ * Stripe uses for authentication, permission and rate-limit refusals). Anything
+ * else - a timeout, a dropped connection, a Stripe 500 ('api_error'), an
+ * idempotency conflict, an error with no Stripe type at all - is NOT an answer,
+ * and the caller must treat the outcome as unknown.
+ *
+ * LIVE BUG THIS REPLACES (2026-12-22): refund-registration tested
+ * `err.type` against class names ('StripeInvalidRequestError', ...). In the
+ * minified esm.sh build `type` is a two-letter minified name, so EVERY refund
+ * failure was classed unknown. A refund Stripe flatly refused ("The recipient of
+ * this transfer does not have sufficient funds in their Stripe balance to
+ * reverse this amount") was left pending as UNRESOLVED, which holds the money
+ * for 7 days and blocks the retry. Stripe confirmed no refund existed.
+ * Same fix as classifyChargeError: read the API's own type, with `instanceof`
+ * as a second signal.
+ */
+export function isDefinitiveStripeRefusal(err: unknown, errors?: {
+  StripeCardError?: StripeErrorClass;
+  StripeInvalidRequestError?: StripeErrorClass;
+  StripeAuthenticationError?: StripeErrorClass;
+  StripePermissionError?: StripeErrorClass;
+  StripeRateLimitError?: StripeErrorClass;
+}): boolean {
+  const raw = rawStripeType(err);
+  if (raw === 'card_error' || raw === 'invalid_request_error') return true;
+  const isA = (cls?: StripeErrorClass) => !!cls && err instanceof cls;
+  return isA(errors?.StripeCardError)
+    || isA(errors?.StripeInvalidRequestError)
+    || isA(errors?.StripeAuthenticationError)
+    || isA(errors?.StripePermissionError)
+    || isA(errors?.StripeRateLimitError);
 }
 
 /** 'YYYY-MM-DD' + n days, in UTC so the date never shifts with a timezone. */

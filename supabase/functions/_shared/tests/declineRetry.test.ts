@@ -1,8 +1,40 @@
 import { assertEquals, assertNotEquals } from 'https://deno.land/std@0.208.0/assert/mod.ts';
 import {
-  addDaysUtc, chargeIdempotencyKey, classifyChargeError, declineFollowUp, formatRetryDate, isFinalNotice, NO_RETRY_DECLINE_CODES,
-  NOT_CHARGEABLE_REGISTRATION_STATUSES, planDeclineRetry, RETRY_GAPS_DAYS,
+  addDaysUtc, chargeIdempotencyKey, classifyChargeError, declineFollowUp, formatRetryDate, isDefinitiveStripeRefusal, isFinalNotice,
+  NO_RETRY_DECLINE_CODES, NOT_CHARGEABLE_REGISTRATION_STATUSES, planDeclineRetry, RETRY_GAPS_DAYS,
 } from '../declineRetry.ts';
+
+Deno.test('a refund Stripe flatly refused is definitive, not "unknown" (2026-12-22 insufficient-balance case)', () => {
+  // The shape refund-registration got on prod: the connected account could not
+  // cover the transfer reversal. Stripe answered 400 invalid_request_error, so
+  // no refund happened - but the old check read the minified `type` and held
+  // the money for 7 days.
+  const insufficientBalance = {
+    type: 'Ke',
+    rawType: 'invalid_request_error',
+    raw: {
+      type: 'invalid_request_error',
+      message: 'The recipient of this transfer does not have sufficient funds in their Stripe balance to reverse this amount.',
+    },
+  };
+  assertEquals(isDefinitiveStripeRefusal(insufficientBalance), true);
+  // rawType absent, raw body present
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Ke', raw: { type: 'invalid_request_error' } }), true);
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Me', rawType: 'card_error' }), true);
+  // instanceof as a second signal, for the classes that share invalid_request_error
+  class FakeAuthError extends Error {}
+  assertEquals(isDefinitiveStripeRefusal(new FakeAuthError('x'), { StripeAuthenticationError: FakeAuthError }), true);
+
+  // NOT answers - these must still hold the money.
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Ze', rawType: 'api_error' }), false);
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Qe', rawType: 'idempotency_error' }), false);
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Ce', message: 'connection closed before message completed' }), false);
+  // the old class-name strings on `type` alone are not trusted either way
+  assertEquals(isDefinitiveStripeRefusal({ type: 'StripeConnectionError' }), false);
+  assertEquals(isDefinitiveStripeRefusal(new Error('boom')), false);
+  assertEquals(isDefinitiveStripeRefusal(null), false);
+  assertEquals(isDefinitiveStripeRefusal(undefined), false);
+});
 
 Deno.test('a real Stripe decline is recognised although its class name is minified to "Me"', () => {
   // The exact shape process-installments receives from esm.sh stripe@14.14.0,
