@@ -2057,7 +2057,7 @@ serve(async (req: Request) => {
         // Left 'pending', the row keeps holding its share of the ceiling, and
         // the webhook promotes it to 'succeeded' when Stripe tells us the
         // refund was real. If it never happened, no webhook arrives, the row
-        // keeps no stripe_refund_id, and the 30-minute reservation window in
+        // keeps no stripe_refund_id, and the 7-day UNRESOLVED hold in
         // `registration_available_cents` releases it on its own.
         // THE TEST IS INVERTED ON PURPOSE: definitive is the allowlist, and
         // everything else is ambiguous. Listing the ambiguous cases instead
