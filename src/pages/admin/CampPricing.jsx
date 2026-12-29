@@ -53,7 +53,7 @@ function termSortKey(t) {
 // The program columns this page reads, in ONE place: class_days/status/dates/
 // times/site and price_schedule_id for the schedules and the Stay All Day weeks.
 const CAMP_PRICING_PROGRAM_COLS =
-  "id, curriculum, term, price_cents, early_bird_price_cents, early_bird_deadline, class_days, status, first_session_date, end_date, start_time, end_time, program_location_id, price_schedule_id, program_locations(name)";
+  "id, curriculum, term, price_cents, early_bird_price_cents, early_bird_deadline, class_days, status, first_session_date, end_date, start_time, end_time, program_location_id, runs_own_registration, price_schedule_id, program_locations(name)";
 
 export default function CampPricing() {
   const { org } = useOutletContext();
