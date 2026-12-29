@@ -7,6 +7,7 @@
 
 import { stayAllDayPriceNow, stayAllDayStepsFrom } from './pricing.js';
 import { audienceLabel } from './grades.js';
+import { totalWithFee } from './platformFee.js';
 import { fullFlagMap } from './waitlistState.js';
 
 // Every pair of this business, with its price steps. Readable signed-out
@@ -77,6 +78,17 @@ export function stayAllDayOffer(item, timeZone = 'UTC') {
     who: bothFitLabel(am, pm),
     hours: am.start_time && pm.end_time ? `${am.start_time} to ${pm.end_time}` : '',
   };
+}
+
+// That offer with the enrops service fee in, the way every catalog price is
+// quoted. The fee is per registration and Stay All Day is two of them, so each
+// half's share, and each camp alone, is fee'd separately and added. ONE place, so
+// the camp list and the registration step can't show two totals for one week.
+export function stayAllDayAllIn(offer, feeConfig) {
+  const fee = (c) => totalWithFee(c, feeConfig || {});
+  const allIn = fee(offer.leg_cents[0]) + fee(offer.leg_cents[1]);
+  const separate = fee(offer.am_alone_cents) + fee(offer.pm_alone_cents);
+  return { all_in_cents: allIn, separate_cents: separate, saving_cents: Math.max(0, separate - allIn) };
 }
 
 // ---------------------------------------------------------------------------
