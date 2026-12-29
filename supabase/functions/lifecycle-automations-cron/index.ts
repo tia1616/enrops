@@ -60,6 +60,7 @@ import {
 } from "../_shared/attachments.ts";
 import { cleanNoSchoolDates, toClosurePeriods, termToSchoolYear, nsdWeekdayLower, nsdDate, periodFires, formatDateList, isCampProgram } from "./noSchoolDates.ts";
 import { classProgramsOnly, classRegistrationsOnly, campRegistrationsOnly } from "./campAudience.ts";
+import { isNotRunning, runningRegistrationsOnly } from "./runningAudience.ts";
 import { campDayNotes, addonRegistrationIds, type BookedAddon } from "./campDayNotes.ts";
 import {
   orgToday,
@@ -1699,7 +1700,7 @@ async function resolveWelcomeAudience(
         id, parent_id, registered_at,
         students!inner ( id, first_name ),
         parents!inner ( id, first_name, email ),
-        programs!inner ( id, curriculum, runs_own_registration, day_of_week, class_days, first_session_date, start_time, end_time, program_location_id, curriculum_id, room, program_locations ( name, parent_arrival_instructions, parent_dismissal_instructions, room_number ), curricula ( final_showcase, mid_term_skills, final_recap_skills ) )
+        programs!inner ( id, curriculum, status, runs_own_registration, day_of_week, class_days, first_session_date, start_time, end_time, program_location_id, curriculum_id, room, program_locations ( name, parent_arrival_instructions, parent_dismissal_instructions, room_number ), curricula ( final_showcase, mid_term_skills, final_recap_skills ) )
       `;
     const afterschoolBase = () => supabase
       .from("registrations")
@@ -1753,7 +1754,7 @@ async function resolveWelcomeAudience(
     // derive_program_session_dates call below - same order as the recap
     // resolver. Doing it after would still suppress the email but would keep
     // paying one RPC per excluded program.
-    const mailable = classRegistrationsOnly(data)
+    const mailable = runningRegistrationsOnly(classRegistrationsOnly(data))
       .filter((r: any) => r.parents?.email && r.students?.id && !isPartnerRun(r.programs));
 
     const sessionsByProgram = new Map<string, string[]>();
@@ -2012,7 +2013,7 @@ async function resolveCampProgramWelcome(
       id, parent_id, registered_at,
       students!inner ( id, first_name ),
       parents!inner ( id, first_name, email ),
-      programs!inner ( id, curriculum, runs_own_registration, day_of_week, class_days, first_session_date, end_date, start_time, end_time, program_location_id, curriculum_id, room, program_locations ( name, parent_arrival_instructions, parent_dismissal_instructions, room_number ), curricula ( final_showcase, mid_term_skills, final_recap_skills ) )${sadCols}
+      programs!inner ( id, curriculum, status, runs_own_registration, day_of_week, class_days, first_session_date, end_date, start_time, end_time, program_location_id, curriculum_id, room, program_locations ( name, parent_arrival_instructions, parent_dismissal_instructions, room_number ), curricula ( final_showcase, mid_term_skills, final_recap_skills ) )${sadCols}
     `;
   const base = () => supabase
     .from("registrations")
@@ -2052,7 +2053,7 @@ async function resolveCampProgramWelcome(
 
   // Narrowed BEFORE the per-program RPC, same order as the afterschool branch,
   // so a partner-run camp costs neither an email nor a derive call.
-  const mailable = campRegistrationsOnly(Array.from(mergedById.values()))
+  const mailable = runningRegistrationsOnly(campRegistrationsOnly(Array.from(mergedById.values())))
     .filter((r: any) => r.parents?.email && r.students?.id && !isPartnerRun(r.programs));
   if (mailable.length === 0) return [];
 
@@ -2166,7 +2167,7 @@ async function resolveCheckInAudience(
       id, parent_id,
       students!inner ( id, first_name ),
       parents!inner ( id, first_name, email ),
-      programs!inner ( id, curriculum, runs_own_registration, class_days, first_session_date, start_time, end_time, program_location_id, curriculum_id, program_locations ( name, parent_arrival_instructions, parent_dismissal_instructions ), curricula ( final_showcase, mid_term_skills, final_recap_skills ) )
+      programs!inner ( id, curriculum, status, runs_own_registration, class_days, first_session_date, start_time, end_time, program_location_id, curriculum_id, program_locations ( name, parent_arrival_instructions, parent_dismissal_instructions ), curricula ( final_showcase, mid_term_skills, final_recap_skills ) )
     `)
     .eq("organization_id", a.organization_id)
     .eq("status", "confirmed")
@@ -2180,7 +2181,7 @@ async function resolveCheckInAudience(
   // term and meaningless to a camp family: a 3-day camp ended 11 days before
   // this would land. Camps inherited it silently when a camp became a program;
   // nobody chose it. class_days is selected above so the rule has a value to read.
-  return classRegistrationsOnly(data)
+  return runningRegistrationsOnly(classRegistrationsOnly(data))
     .filter((r: any) => r.parents?.email && r.students?.id && !isPartnerRun(r.programs))
     .map((r: any) => ({
       context_key: `program:${r.programs.id}:parent:${r.parents.id}:student:${r.students.id}:check_in`,
@@ -2972,7 +2973,7 @@ async function resolveRecapAudience(
   if (includeAfterschool) {
       const { data: programs, error: pErr } = await supabase
       .from("programs")
-      .select("id, curriculum, runs_own_registration, first_session_date, start_time, end_time, program_location_id, curriculum_id, program_locations ( name, parent_arrival_instructions, parent_dismissal_instructions ), curricula ( final_showcase, mid_term_skills, final_recap_skills )")
+      .select("id, curriculum, status, runs_own_registration, first_session_date, start_time, end_time, program_location_id, curriculum_id, program_locations ( name, parent_arrival_instructions, parent_dismissal_instructions ), curricula ( final_showcase, mid_term_skills, final_recap_skills )")
       .eq("organization_id", a.organization_id);
     if (pErr) throw pErr;
 
@@ -2981,7 +2982,7 @@ async function resolveRecapAudience(
     for (const p of (programs ?? []) as any[]) {
       // Skipped BEFORE the per-program RPC, so a partner-run roster costs no
       // derive_program_session_dates call either.
-      if (isPartnerRun(p)) continue;
+      if (isPartnerRun(p) || isNotRunning(p)) continue;
       const { data: sessions, error: dErr } = await supabase
         .rpc("derive_program_session_dates", { p_program_id: p.id });
       if (dErr || !sessions) continue;
@@ -3771,7 +3772,7 @@ async function resolveReviewRequestAudience(
         id, parent_id,
         students!inner ( id, first_name ),
         parents!inner ( id, first_name, email ),
-        programs!inner ( id, curriculum, runs_own_registration, first_session_date )
+        programs!inner ( id, curriculum, status, runs_own_registration, first_session_date )
       `)
       .eq("organization_id", a.organization_id)
       .eq("status", "confirmed")
@@ -3781,7 +3782,7 @@ async function resolveReviewRequestAudience(
     if (error) throw error;
     for (const r of (data ?? []) as any[]) {
       if (!r.parents?.email || !r.students?.id) continue;
-      if (isPartnerRun(r.programs)) continue;
+      if (isPartnerRun(r.programs) || isNotRunning(r.programs)) continue;
       regEntries.push(makeReviewEntry({
         year,
         parentId: r.parents.id,
