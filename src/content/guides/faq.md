@@ -146,6 +146,9 @@ It counts families, not children. Siblings share one email.
 
 ## Rosters and refunds
 
+### Can families book early drop-off or late pickup for camps? {#faq-extra-time}
+Yes, if **Camp pricing** is under your **Money** menu. Set your usual times and prices once, then tick the sites that offer it. See **Early drop-off and late pickup**.
+
 ### What does "unfinished registration" mean? {#faq-unfinished}
 A family started registering and didn't pay. They aren't on your roster yet.
 

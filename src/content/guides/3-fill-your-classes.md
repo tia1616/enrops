@@ -145,6 +145,34 @@ Where a site runs a morning camp and an afternoon camp the same week, families c
 - "Not offered: the morning camp isn't on a price schedule." Put the morning camp on a schedule with a Stay All Day price.
 - A week you expected isn't listed: check both camps are at the same site, on the same days, with a lunch gap.
 
+## Early drop-off and late pickup {#camp-extra-time}
+
+**Goal:** families add an hour before camp, or time after it, when they register. You set it up once.
+
+**What to have ready:** what time early drop-off starts, what time late pickup ends, and what you charge for a 5-day week of each.
+
+**Steps**
+1. **Money → Camp pricing.** Find **Early drop-off & late pickup**.
+2. Type your usual time and price for each, then tap **Save times and prices**.
+3. Tick **Early drop-off**, **Late pickup** or both next to each site that offers it. Each tick saves right away.
+
+**How it works**
+- A tick covers every upcoming camp at that site, not only summer. Camps you add there later get it too.
+- Shorter weeks cost less automatically. A 4-day week is four fifths of the 5-day price.
+- On a day with a morning and an afternoon camp, early drop-off goes on the morning one and late pickup on the afternoon one.
+- To use a different time or price at one site, or to skip a week, tap **Change** next to that site. Untick a week to skip it.
+- Families tick it on the first page of registration. It's paid in full, and discounts and promo codes don't lower it.
+- Each one has 12 places per camp week. Sign-ups for it close 3 days before camp starts.
+- It shows next to the child's name on your rosters, and on the family's portal.
+
+**Do this yourself for now**
+- Families are told: "Pending availability. We confirm by email 14 days before your camp week. If it doesn't run, you get a full refund." enrops doesn't send that email yet. Check your roster 14 days before, and email those families.
+- If a week won't run, email hello@enrops.com and we'll help you refund only that part.
+
+**If it goes wrong**
+- "No camp here fits yet.": early drop-off has to start before camp does, and late pickup has to end after it, by 3 hours at most.
+- You can't move a child to another camp: they have early drop-off or late pickup booked on this one. Refund that week instead, and have the family sign up for the new one.
+
 ## Show what families say about you {#testimonials}
 
 **Goal:** a parent deciding on a class reads a few kind words from another family, right on the class card.
