@@ -45,6 +45,15 @@ on the camp roster, set up per camp, a full refund when the business cancels it.
 - Refunding only the add-on is a partial refund on the registration, tagged with the add-on,
   and must NOT turn the camp's payment status to "partial".
 
+## Setup screen (2026-12-29, migration 20261229a)
+
+Set once, tick the sites. `camp_addon_defaults` holds the usual time and weekly price,
+`camp_addon_sites` the ticks (and a site's own time/price). `sync_camp_addons` is the only
+writer of `camp_addons`: a camp with none before it that day gets early drop-off, one with none
+after it gets late pickup, outer time at most 3 hours from camp, price per day actually run (typed for 5 days).
+It runs on any change to the usual, a tick, a camp, or a site's closed days. Skipping
+one week goes through `set_camp_addon_week_off`.
+
 ## Chunks
 
 Feb 1 (summer registration opens) needs chunks 1-2. Chunk 3 is needed before the first
