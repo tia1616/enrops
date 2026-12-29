@@ -881,16 +881,20 @@ export default function Home() {
     if (!highlightProgram) return;
     const target = document.getElementById(`program-card-${highlightProgram}`);
     // A camp is one choice inside its week's card, and the card's top is what
-    // says where and when. Scroll to that, not to the row.
-    const el = target?.closest('[data-camp-week]') ?? target;
+    // says where and when. Scroll to that, unless the row would then sit below
+    // the screen (a week with several camps, on a phone).
+    const week = target?.closest('[data-camp-week]');
     // Bail WITHOUT starting the clear timer when the card isn't there yet - the
     // original shape, preserved on purpose. A deep link to a program that is
     // slow to appear (or never does, e.g. filtered out) must not have its
     // 3-second highlight window burned down before anyone sees it; the effect
     // simply reruns once finderListed changes and the card exists.
-    if (!el) return;
+    if (!target) return;
     const header = document.querySelector('header');
     const headerOffset = (header?.getBoundingClientRect().height || 0) + 16;
+    const rowFits = week
+      && target.getBoundingClientRect().bottom - week.getBoundingClientRect().top <= window.innerHeight - headerOffset;
+    const el = rowFits ? week : target;
     const top = el.getBoundingClientRect().top + window.scrollY - headerOffset;
     // 'instant', not 'smooth': verified on the deployed staging build that a
     // smooth scroll's own rAF-driven animation can simply never complete (the

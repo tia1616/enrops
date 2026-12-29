@@ -145,6 +145,14 @@ function WeekCard({ week, allDay, row, testimonials, highlightProgram, open, onT
   const notes = new Set(prices.filter(Boolean).map((p) => (p.is_legacy ? p.price_note : '')));
   const sharedNote = notes.size === 1 ? [...notes][0] : '';
   const dates = campDates(first);
+  // The same quote often matches every camp in a week. Once per card is enough.
+  const said = new Set();
+  const quotes = week.camps.map((c) => {
+    const q = testimonials[c.id];
+    if (!q?.quote_text || said.has(q.quote_text)) return null;
+    said.add(q.quote_text);
+    return q;
+  });
 
   return (
     <section
@@ -169,7 +177,7 @@ function WeekCard({ week, allDay, row, testimonials, highlightProgram, open, onT
             note={sharedNote ? '' : prices[i]?.price_note}
             dates={dates}
             row={row}
-            quote={testimonials[camp.id]}
+            quote={quotes[i]}
             highlighted={highlightProgram === camp.id}
             open={!!open[camp.id]}
             onToggle={() => onToggle(camp.id)}
@@ -197,7 +205,7 @@ function ChoiceRow({ id, className = '', children, price, action }) {
     <div id={id} className={`px-4 py-3 sm:flex sm:items-start sm:justify-between sm:gap-5 sm:px-5 ${className}`}>
       <div className="min-w-0 sm:flex-1">{children}</div>
       <div className="mt-1.5 flex items-center justify-between gap-3 sm:mt-0 sm:w-40 sm:flex-shrink-0 sm:flex-col sm:items-end sm:gap-2 sm:text-right">
-        <div>{price}</div>
+        {price && <div>{price}</div>}
         {action}
       </div>
     </div>
