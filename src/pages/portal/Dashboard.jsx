@@ -15,6 +15,7 @@ import { renderWaiverText } from '../../lib/waiverText.js';
 import { venueLabel } from '../../lib/roomLabel.js';
 import { dismissalAnswerIncomplete, dismissalSummary } from '../../lib/dismissal.js';
 import { earlyReleaseLine } from '../../lib/timeText.js';
+import { ROSTER_ADDON_COLS, rosterAddons } from '../../lib/campAddons.js';
 import { earliestPayBy, formatDeadline, NOT_CHARGEABLE_REGISTRATION_STATUSES } from '../../lib/paymentDeadline.js';
 import WaiverGate from './WaiverGate.jsx';
 import PickupInfoGate from './PickupInfoGate.jsx';
@@ -668,6 +669,18 @@ export default function Dashboard() {
         }
       }
 
+      // Early drop-off / late pickup booked with a camp (20261222a). Separate read
+      // so a failure costs only these lines.
+      // The other parent's bookings bring their own (my_shared_enrollments, 20261229b).
+      const addonsOf = new Map((shared?.programs || []).map((r) => [r.id, rosterAddons(r)]));
+      if (asRegs?.length) {
+        const { data: addonRows, error: addonErr } = await supabase
+          .from('registrations').select(`id, ${ROSTER_ADDON_COLS}`)
+          .in('id', asRegs.map((r) => r.id));
+        if (addonErr) console.warn('[dashboard] add-ons unavailable:', addonErr.message);
+        for (const r of addonRows ?? []) addonsOf.set(r.id, rosterAddons(r));
+      }
+
       // 3. Normalize + cap sessions at program.session_count
       const merged = [];
       const programIdsForDates = [];
@@ -687,6 +700,7 @@ export default function Dashboard() {
           // Half of a Stay All Day booking (20261202a): badged on the card so
           // the two camps read as one booking. Both halves live (sadLive above).
           stayAllDay: sadLive.has(r.id),
+          addons: addonsOf.get(r.id) ?? [],
           student: r.students,
           name: pr?.curriculum || 'Class',
           site: pr?.program_locations?.name ?? null,
@@ -1497,6 +1511,11 @@ function ClassCard({ enrollment: e, expanded, onToggle }) {
         {e.stayAllDay && (
           <p className="mt-1 text-xs text-j2s-ink/60">Both camps plus a supervised lunch. Pack a lunch each day.</p>
         )}
+        {(e.addons ?? []).map((a) => (
+          <p key={a.kind} className="mt-1 text-sm font-semibold text-j2s-ink">
+            {a.badge}{a.pending && <span className="font-normal text-j2s-ink/60"> (not confirmed yet)</span>}
+          </p>
+        ))}
         <div className="mt-1 space-y-0.5 text-sm text-j2s-ink/60">
           {e.venue && <p>at {e.venue}</p>}
           {e.day && <p>{e.day}s, {fmtTime(e.startTime)}{e.endTime ? `–${fmtTime(e.endTime)}` : ''}</p>}
