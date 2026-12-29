@@ -60,6 +60,7 @@ import {
 } from "../_shared/attachments.ts";
 import { cleanNoSchoolDates, toClosurePeriods, termToSchoolYear, nsdWeekdayLower, nsdDate, periodFires, formatDateList, isCampProgram } from "./noSchoolDates.ts";
 import { classProgramsOnly, classRegistrationsOnly, campRegistrationsOnly } from "./campAudience.ts";
+import { campDayNotes, addonRegistrationIds, type BookedAddon } from "./campDayNotes.ts";
 import {
   orgToday,
   orgHour,
@@ -1985,40 +1986,6 @@ async function resolveCampSessionWelcome(
 // a port of the legacy camp resolver above. A camp-as-program is ONE row, so the
 // camp-run grouping has nothing to collapse, and standing up a second resolver
 // for it would be the parallel-path mistake the camps build spent days undoing.
-// STAY ALL DAY in the camp welcome (20261202a). Only while THIS child's other
-// half is still live and has a place (the roster rule) - a cancelled half must
-// not tell a family their child stays all day. Both strings empty otherwise.
-// deno-lint-ignore no-explicit-any
-function stayAllDayNotes(r: any): { arrival: string; dismissal: string } {
-  const pp = r?.program_pair;
-  const pid = r?.programs?.id;
-  const sid = r?.students?.id;
-  if (!r?.program_pair_id || !pp || !pid || !sid) return { arrival: "", dismissal: "" };
-  const isAm = pid === pp.am_program_id;
-  const isPm = pid === pp.pm_program_id;
-  if (!isAm && !isPm) return { arrival: "", dismissal: "" };
-  const other = isAm ? pp.pm_program_id : pp.am_program_id;
-  // deno-lint-ignore no-explicit-any
-  const live = (pp.registrations ?? []).some((o: any) => o.student_id === sid && o.program_id === other
-    && !o.cancelled_at && o.status !== "cancelled" && o.status !== "waitlist"
-    && (o.payment_status === "paid" || o.status === "confirmed" || o.ach_payment_state === "processing"));
-  if (!live) return { arrival: "", dismissal: "" };
-  const child = r.students?.first_name || "Your child";
-  if (isAm) {
-    const pm = pp.pm?.curriculum || "the afternoon camp";
-    const end = pp.pm?.end_time ? ` at ${pp.pm.end_time}` : "";
-    return {
-      arrival: `Stay All Day: please pack a lunch for ${child}.`,
-      dismissal: `Stay All Day: ${child} stays for a supervised lunch and the afternoon camp (${pm}). Pick up from the afternoon camp${end}, not at the end of this one.`,
-    };
-  }
-  const am = pp.am?.curriculum || "the morning camp";
-  return {
-    arrival: `Stay All Day: ${child} comes straight from the morning camp (${am}) after lunch. No separate drop-off.`,
-    dismissal: "",
-  };
-}
-
 function joinNotes(note: string, site: string): string {
   return [note, site].map((s) => (s ?? "").trim()).filter(Boolean).join(" ");
 }
@@ -2040,7 +2007,7 @@ async function resolveCampProgramWelcome(
   if (sadProbeErr) console.error("[camp welcome] Stay All Day columns unreadable, sending without them:", sadProbeErr.message);
   const sadCols = sadProbeErr ? "" : `,
       program_pair_id,
-      program_pair:program_pairs ( am_program_id, pm_program_id, am:programs!program_pairs_am_program_id_fkey ( curriculum, start_time ), pm:programs!program_pairs_pm_program_id_fkey ( curriculum, end_time ), registrations ( student_id, program_id, status, payment_status, ach_payment_state, cancelled_at ) )`;
+      program_pair:program_pairs ( am_program_id, pm_program_id, am:programs!program_pairs_am_program_id_fkey ( curriculum, start_time ), pm:programs!program_pairs_pm_program_id_fkey ( curriculum, end_time ), registrations ( id, student_id, program_id, status, payment_status, ach_payment_state, cancelled_at ) )`;
   const campProgramSelect = `
       id, parent_id, registered_at,
       students!inner ( id, first_name ),
@@ -2088,6 +2055,24 @@ async function resolveCampProgramWelcome(
   const mailable = campRegistrationsOnly(Array.from(mergedById.values()))
     .filter((r: any) => r.parents?.email && r.students?.id && !isPartnerRun(r.programs));
   if (mailable.length === 0) return [];
+
+  // Early drop-off / late pickup booked with these camps (20261222a). Read on its
+  // own: a failure costs only those lines, never the welcome. In batches, because
+  // a long id list makes the request too long to send.
+  const addons: BookedAddon[] = [];
+  const addonIds = addonRegistrationIds(mailable);
+  for (let i = 0; i < addonIds.length; i += 50) {
+    const { data, error } = await supabase
+      .from("registration_addons")
+      .select("registration_id, status, camp_addons ( kind, start_time, end_time )")
+      .in("registration_id", addonIds.slice(i, i + 50))
+      .in("status", ["pending", "confirmed"]);
+    if (error) {
+      console.error("[camp welcome] add-ons unreadable, sending without them:", error.message);
+      break;
+    }
+    addons.push(...((data ?? []) as unknown as BookedAddon[]));
+  }
 
   // derive_program_session_dates is camp-aware: it walks class_days between
   // first_session_date and end_date, ignores the district calendar (school being
@@ -2153,8 +2138,8 @@ async function resolveCampProgramWelcome(
       // Stay All Day (20261202a): the morning camp's email says lunch + pick up
       // from the afternoon camp; the afternoon camp's says no separate drop-off.
       // Ahead of the site's own instructions, which still follow.
-      arrival_instructions_raw: joinNotes(stayAllDayNotes(r).arrival, r.programs.program_locations?.parent_arrival_instructions ?? ""),
-      dismissal_instructions_raw: joinNotes(stayAllDayNotes(r).dismissal, r.programs.program_locations?.parent_dismissal_instructions ?? ""),
+      arrival_instructions_raw: joinNotes(campDayNotes(r, addons).arrival, r.programs.program_locations?.parent_arrival_instructions ?? ""),
+      dismissal_instructions_raw: joinNotes(campDayNotes(r, addons).dismissal, r.programs.program_locations?.parent_dismissal_instructions ?? ""),
       // Only the days this family still gets — a mid-camp joiner is never shown
       // a date that has passed.
       session_dates_raw: sessionsOnOrAfter(sessions, today),

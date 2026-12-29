@@ -188,8 +188,9 @@ export default function CampAddOns({ org, programs, narrow }) {
         const { time, dollars } = own[kind];
         const cents = dollars === undefined ? null : dollarsToCents(dollars);
         // Same as the usual = follow the usual, so a later change reaches it.
+        // `offered` is left out: saving a price must never tick a site back on.
         return {
-          organization_id: org.id, program_location_id: site.id, kind, offered: true,
+          organization_id: org.id, program_location_id: site.id, kind,
           outer_time: time === undefined ? t.outer_time : u && to24h(u.outer_time) === time ? null : to12hText(time),
           week_price_cents: dollars === undefined ? t.week_price_cents : u && u.week_price_cents === cents ? null : cents,
         };

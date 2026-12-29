@@ -2,7 +2,7 @@
 // add-on half of pricing.js calculateCart: the sign-up close rule (twin of
 // supabase/functions/_shared/campAddons.ts), which add-ons an item can offer,
 // and that no discount ever touches an add-on.
-import { addonLastSignupDay, addonSignupOpen, offerableAddons, addonHours, cartAddon, todayInZone, rosterAddons, rosterAddonText } from './campAddons.js';
+import { addonLastSignupDay, addonSignupOpen, offerableAddons, addonHours, cartAddon, refreshedAddonItems, withoutAddons, loadCampAddons, todayInZone, rosterAddons, rosterAddonText } from './campAddons.js';
 import { calculateCart } from './pricing.js';
 
 let failed = 0;
@@ -44,6 +44,26 @@ check('hours: early ends when camp starts', addonHours(early('am'), am), '8:00 A
 check('hours: late starts when camp ends (camp\'s own time)', addonHours(late('am'), am), '12:00 PM to 5:30 PM');
 check('cart copy carries no capacity or full flag', Object.keys(cartAddon(early('am'))).sort(),
   ['end_time', 'id', 'kind', 'price_cents', 'program_id', 'start_time']);
+
+// --- a saved cart, re-read for EVERY child ---
+const kid = (addons) => ({ items: [{ program: am, addons }] });
+const now60 = [cartAddon(early('am'))];
+check('nothing changed = no rewrite', refreshedAddonItems([kid(now60), { items: [] }], loaded, '2027-05-01'), []);
+const moved = refreshedAddonItems([kid(now60), kid(now60)], [early('am', { price_cents: 7000 })], '2027-05-01');
+check('a new price reaches both children, not just the one on screen', moved.map((m) => [m.index, m.items[0].addons[0].price_cents]), [[0, 7000], [1, 7000]]);
+check('a full one drops out', refreshedAddonItems([kid(now60)], [early('am', { full: true })], '2027-05-01')[0].items[0].addons, []);
+
+check('a refused one comes off every child', withoutAddons([kid(now60), { items: [] }, kid(now60)], ['e-am']).map((m) => [m.index, m.items[0].addons.length]),
+  now60[0].id === 'e-am' ? [[0, 0], [2, 0]] : 'fixture id changed');
+
+const fake = (rows, flags) => ({
+  from: () => ({ select: () => ({ in: () => ({ eq: async () => rows }) }) }),
+  rpc: async () => flags,
+});
+const okRows = { data: [{ id: 'e-am', program_id: 'am' }], error: null };
+check('a failed read is null, never "nothing offered"', await loadCampAddons(fake({ data: null, error: {} }, {}), ['am']), null);
+check('a failed full check is null too', await loadCampAddons(fake(okRows, { data: null, error: {} }), ['am']), null);
+check('no add-ons is an empty list', await loadCampAddons(fake({ data: [], error: null }, {}), ['am']), []);
 
 // --- pricing: added after every discount ---
 const camp = { ...am, price_cents: 30000, early_bird_price_cents: null, early_bird_deadline: null };

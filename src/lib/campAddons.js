@@ -58,6 +58,44 @@ export function cartAddon(addon) {
   };
 }
 
+// Every child's saved add-ons re-read against what is on offer now: one switched
+// off, full, closed for sign-ups or no longer on that child's camp drops out, and
+// a changed price is refreshed, so the review shows what will be charged.
+// Returns [{ index, items }] for the children that changed (index = position in
+// cart.children). `loaded` must be a real read, never a failed one.
+export function refreshedAddonItems(children, loaded, today) {
+  const out = [];
+  (children || []).forEach((child, index) => {
+    let changed = false;
+    const items = (child.items || []).map((item) => {
+      const saved = Array.isArray(item.addons) ? item.addons : [];
+      if (!saved.length) return item;
+      const offers = offerableAddons(item, loaded, today);
+      const fresh = saved
+        .map((s) => offers.find((o) => o.addon.id === s.id))
+        .filter(Boolean)
+        .map((o) => cartAddon(o.addon));
+      if (JSON.stringify(fresh) === JSON.stringify(saved)) return item;
+      changed = true;
+      return { ...item, addons: fresh };
+    });
+    if (changed) out.push({ index, items });
+  });
+  return out;
+}
+
+// The add-ons the server just refused, taken off every child. Same return shape
+// as refreshedAddonItems.
+export function withoutAddons(children, ids) {
+  const out = [];
+  (children || []).forEach((child, index) => {
+    const has = (it) => (it.addons || []).some((a) => ids.includes(a.id));
+    if (!(child.items || []).some(has)) return;
+    out.push({ index, items: child.items.map((it) => (has(it) ? { ...it, addons: it.addons.filter((a) => !ids.includes(a.id)) } : it)) });
+  });
+  return out;
+}
+
 // ROSTERS. Every roster adds this to its registration read (one string, so
 // the screens can't drift) and asks rosterAddons what to show: one entry per
 // early drop-off / late pickup the child has that is still on (pending or
@@ -108,8 +146,8 @@ export const ADDON_PENDING_NOTE =
 
 // The enabled add-ons of these camps that a family can still choose, with
 // whether each week is full. Readable signed-out (camp_addons select policy;
-// camp_addon_full_flags). On any read failure: nothing offered - the safe
-// side, since the server would refuse what it cannot count.
+// camp_addon_full_flags). NULL when it couldn't be read: nothing is offered, but
+// a choice already in the cart must not be dropped over a failed read.
 export async function loadCampAddons(supabase, programIds) {
   const ids = [...new Set((programIds || []).filter(Boolean))];
   if (!ids.length) return [];
@@ -118,10 +156,11 @@ export async function loadCampAddons(supabase, programIds) {
     .select('id, program_id, kind, start_time, end_time, price_cents, capacity, enabled')
     .in('program_id', ids)
     .eq('enabled', true);
-  if (error || !data?.length) return [];
+  if (error) return null;
+  if (!data?.length) return [];
   // Yes/no only (20261222c): exact counts are the server's, never a visitor's.
   const { data: flags, error: cErr } = await supabase.rpc('camp_addon_full_flags', { p_addon_ids: data.map((a) => a.id) });
-  if (cErr) return [];
+  if (cErr) return null;
   const fullById = new Map((flags || []).map((f) => [f.camp_addon_id, !!f.is_full]));
   // No flag back = can't tell = treat as full (the safe side).
   return data.map((a) => ({ ...a, full: fullById.get(a.id) ?? true }));

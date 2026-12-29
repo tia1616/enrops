@@ -273,7 +273,7 @@ serve(async (req: Request) => {
           return a.status === 'pending' ? `${label} (not confirmed yet)` : label;
         }).join('; '));
       }
-      // Rides on the row into buildRosterPdf (printed in the dismissal cell).
+      // Rides on the row into buildRosterPdf (printed on its own line).
       for (const r of students as any[]) r._addon_note = addonNote.get(r.id) ?? '';
     }
 
@@ -647,16 +647,14 @@ async function buildRosterPdf(params: {
         && !r.cancelled_at && r.status !== 'cancelled' && r.status !== 'waitlist'
         && (r.payment_status === 'paid' || r.status === 'confirmed' || r.ach_payment_state === 'processing'));
       const sadAm = isSad && pp!.am_program_id === program.id;
-      // Early drop-off / late pickup goes in the dismissal cell; an org that
-      // doesn't ask dismissal has no such column, so it rides on the name.
+      // Early drop-off / late pickup gets its own line under the child, the full
+      // table wide: inside a cell, two of them were cut off.
       const addonNote = (reg as { _addon_note?: string })._addon_note ?? '';
-      const hasDismissalCol = COLS.some((c) => c.key === 'dismissal');
       const baseName = isSad ? `${name} (Stay All Day)` : name;
       const values: Record<string, string> = {
-        name: !hasDismissalCol && addonNote ? `${baseName} - ${addonNote}` : baseName,
+        name: baseName,
         grade, homeroom,
-        dismissal: [sadAm ? 'Stays for the afternoon camp' : dismissalCell(s), addonNote]
-          .filter((x) => x && x.trim()).join('. '),
+        dismissal: sadAm ? 'Stays for the afternoon camp' : dismissalCell(s),
       };
       let xc = MARGIN_X;
       for (const col of COLS) {
@@ -665,6 +663,7 @@ async function buildRosterPdf(params: {
         page.drawText(truncate(pdfSafe(values[col.key] ?? '', font), col.width, font, 9), { x: xc + 4, y: y - 13, size: 9, font, color: rgb(ink.r, ink.g, ink.b) });
         xc += col.width;
       }
+      if (addonNote) page.drawText(truncate(pdfSafe(addonNote, bold), TABLE_W, bold, 8), { x: MARGIN_X + 4, y: y - 23, size: 8, font: bold, color: rgb(ink.r, ink.g, ink.b) });
       y -= ROW_H;
     }
   }

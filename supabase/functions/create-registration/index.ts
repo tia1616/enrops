@@ -249,7 +249,7 @@ serve(async (req) => {
       child_index: number; program_id: string; is_vip: boolean;
       vip_item?: number; vip_leg?: number;
       sad_item?: number; sad_leg?: number; sad_pair_id?: string;
-      item_seq: number; addon_ids: string[];
+      item_seq: number; addon_ids: string[]; addon_shown: number[];
     };
     const flat: FlatLine[] = [];
     let vipItemSeq = 0;
@@ -259,9 +259,10 @@ serve(async (req) => {
     for (const child of children) {
       for (const item of child.items || []) {
         const item_seq = itemSeq++;
-        // Only the ids are read; the price and camp the browser sent with them
-        // (for its own display) are ignored and re-read from the database.
+        // The ids are the claim. The price the family was SHOWN is only compared
+        // with the real one below, never charged.
         const addon_ids: string[] = Array.isArray(item.addons) ? item.addons.map((a: { id?: unknown }) => a?.id as string) : [];
+        const addon_shown: number[] = Array.isArray(item.addons) ? item.addons.map((a: { price_cents?: unknown }) => Number(a?.price_cents)) : [];
         if (addon_ids.length > 2
             || addon_ids.some((id) => typeof id !== 'string' || !UUID_RE.test(id))
             || new Set(addon_ids).size !== addon_ids.length) {
@@ -276,8 +277,8 @@ serve(async (req) => {
             return json({ error: "That Stay All Day option isn't available. Please refresh and try again." }, 400);
           }
           const sadItem = sadItemSeq++;
-          flat.push({ child_index: child.child_index, program_id: amId, is_vip: false, sad_item: sadItem, sad_leg: 0, sad_pair_id: pairId, item_seq, addon_ids });
-          flat.push({ child_index: child.child_index, program_id: pmId, is_vip: false, sad_item: sadItem, sad_leg: 1, sad_pair_id: pairId, item_seq, addon_ids });
+          flat.push({ child_index: child.child_index, program_id: amId, is_vip: false, sad_item: sadItem, sad_leg: 0, sad_pair_id: pairId, item_seq, addon_ids, addon_shown });
+          flat.push({ child_index: child.child_index, program_id: pmId, is_vip: false, sad_item: sadItem, sad_leg: 1, sad_pair_id: pairId, item_seq, addon_ids, addon_shown });
           continue;
         }
         const isBundle = !!(item.isVip && item.vipBundle);
@@ -295,7 +296,7 @@ serve(async (req) => {
           flat.push({
             child_index: child.child_index, program_id: prog.id, is_vip: isBundle,
             ...(isBundle ? { vip_item: vipItem, vip_leg: leg } : {}),
-            item_seq, addon_ids,
+            item_seq, addon_ids, addon_shown,
           });
         }
       }
@@ -547,8 +548,11 @@ serve(async (req) => {
             console.warn('[create-registration] BLOCKED add-on:', problem, id);
             return json({
               error: problem === 'sign-ups closed'
-                ? `Sign-ups for early drop-off and late pickup close ${ADDON_SIGNUP_CLOSE_DAYS} days before camp starts. Please remove it and try again.`
-                : ADDON_REFUSED,
+                ? `Sign-ups for early drop-off and late pickup close ${ADDON_SIGNUP_CLOSE_DAYS} days before camp starts, so we took it off your order. Please check your total and try again.`
+                : "That early drop-off or late pickup isn't available any more, so we took it off your order. Please check your total and try again.",
+              // The page takes these off EVERY child: a family can't reach an
+              // earlier child's add-ons from the pay step.
+              remove_addon_ids: [id],
             }, 400);
           }
           kinds.add(a!.kind);
@@ -557,6 +561,14 @@ serve(async (req) => {
           addonsByLine.set(line!.i, list);
           requestedPerAddon.set(a!.id, (requestedPerAddon.get(a!.id) ?? 0) + 1);
         }
+      }
+      // The review screen's price must be the one charged. create-checkout's own
+      // out-of-date check can't see this: it is handed this function's prices.
+      if (flat.some((f) => f.addon_ids.some((id, i) => f.addon_shown[i] !== addonById.get(id)?.price_cents))) {
+        return json({
+          error: 'The price of early drop-off or late pickup just changed. Your total now shows the new price. Please check it and try again.',
+          addons_changed: true,
+        }, 409);
       }
       const { data: addonSeats, error: addonSeatErr } = await admin.rpc('camp_addon_seat_counts', { p_addon_ids: allAddonIds });
       if (addonSeatErr) {
@@ -571,7 +583,10 @@ serve(async (req) => {
       });
       if (fullAddon) {
         console.warn('[create-registration] BLOCKED add-on full', fullAddon);
-        return json({ error: 'That early drop-off or late pickup week is full. Please remove it and try again.', capacity_error: true }, 409);
+        return json({
+          error: "There isn't enough room left in that early drop-off or late pickup week, so we took it off your order. Please check your total and try again.",
+          capacity_error: true, remove_addon_ids: [fullAddon],
+        }, 409);
       }
       // Paid in full: the add-on part is refunded on its own if it doesn't run,
       // which an installment schedule can't do cleanly. create-checkout refuses it too.
@@ -1929,7 +1944,10 @@ serve(async (req) => {
             // written stop holding anything once their hold lapses.
             if (aErr && (aErr.message ?? '').includes('addon_full')) {
               console.warn('[create-registration] add-on filled during checkout', aErr.message);
-              return json({ error: 'That early drop-off or late pickup week just filled up. Please remove it and try again.', capacity_error: true }, 409);
+              return json({
+                error: 'That early drop-off or late pickup week just filled up, so we took it off your order. Please check your total and try again.',
+                capacity_error: true, remove_addon_ids: lineAddons.map((a) => a.id),
+              }, 409);
             }
             if (aErr) throw new Error(`registration add-on insert: ${aErr.message}`);
           }

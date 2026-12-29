@@ -23,7 +23,7 @@ import { fetchPrereqMap } from '../../lib/curriculumPrereqs.js';
 import { loadStayAllDayPairs, loadPairFullFlags, pairForProgram, stayAllDayItem } from '../../lib/stayAllDay.js';
 import StayAllDayOffer from '../../components/StayAllDayOffer.jsx';
 import CampAddonOffer from '../../components/CampAddonOffer.jsx';
-import { loadCampAddons, offerableAddons, todayInZone, cartAddon } from '../../lib/campAddons.js';
+import { loadCampAddons, offerableAddons, refreshedAddonItems, withoutAddons, todayInZone, cartAddon } from '../../lib/campAddons.js';
 import { programsInItem } from '../../lib/cartPrograms.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import CheckoutEmailCode from '../../components/CheckoutEmailCode.jsx';
@@ -619,39 +619,36 @@ export default function Register() {
     const sadItem = stayAllDayItem(pairForProgram(sadPairs, it.program.id), programs, { isFull: (p) => !!sadFull[p.id] });
     return sadItem ? { chosen: false, item: sadItem } : null;
   })();
-  // EARLY DROP-OFF / LATE PICKUP (20261222a) for this child's camp(s): the
-  // enabled add-ons, read fresh whenever the item's camps change, and what of
-  // them can still be offered (campAddons.js offerableAddons).
+  // EARLY DROP-OFF / LATE PICKUP (20261222a): the enabled add-ons of every camp
+  // in the cart, read fresh whenever those camps change (or checkout says a price
+  // moved), and what of them this child can still be offered.
   const activeItem = activeChild?.items?.length === 1 ? activeChild.items[0] : null;
-  const activeCampKey = activeItem && !activeItem.isVip
-    ? programsInItem(activeItem).filter((p) => isCampProgram(p)).map((p) => p.id).sort().join(',')
-    : '';
+  const cartCampKey = [...new Set(cart.children.flatMap((c) => c.items)
+    .filter((it) => !it.isVip)
+    .flatMap((it) => programsInItem(it))
+    .filter((p) => isCampProgram(p))
+    .map((p) => p.id))].sort().join(',');
   const [addonList, setAddonList] = useState({ key: null, list: [] });
+  const [addonReads, setAddonReads] = useState(0);
   useEffect(() => {
-    if (!activeCampKey) return undefined;
+    if (!cartCampKey) return undefined;
     let live = true;
-    loadCampAddons(supabase, activeCampKey.split(',')).then((list) => {
-      if (live) setAddonList({ key: activeCampKey, list });
+    loadCampAddons(supabase, cartCampKey.split(',')).then((list) => {
+      if (live && list) setAddonList({ key: cartCampKey, list });
     });
     return () => { live = false; };
-  }, [activeCampKey]);
-  const addonsLoaded = !!activeCampKey && addonList.key === activeCampKey;
+  }, [cartCampKey, addonReads]);
+  const addonsLoaded = !!cartCampKey && addonList.key === cartCampKey;
   const addonOffers = addonsLoaded
     ? offerableAddons(activeItem, addonList.list, todayInZone(cart.timezone))
     : [];
-  // A SAVED choice is re-read against today's offer once loaded: one switched
-  // off, full, closed for sign-ups, or no longer on this item's camps drops
-  // out, and a price the business changed is refreshed - the server would
-  // refuse or re-price it anyway, and the review must match the charge.
+  // SAVED choices, for every child, re-read against today's offer once loaded
+  // (campAddons.js refreshedAddonItems).
   useEffect(() => {
-    if (!addonsLoaded || !activeItem) return;
-    const saved = Array.isArray(activeItem.addons) ? activeItem.addons : [];
-    if (!saved.length) return;
-    const fresh = saved
-      .map((s) => addonOffers.find((o) => o.addon.id === s.id))
-      .filter(Boolean)
-      .map((o) => cartAddon(o.addon));
-    if (JSON.stringify(fresh) !== JSON.stringify(saved)) setActiveChildItem({ ...activeItem, addons: fresh });
+    if (!addonsLoaded) return;
+    for (const { index, items } of refreshedAddonItems(cart.children, addonList.list, todayInZone(cart.timezone))) {
+      updateChild(index, { items });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addonsLoaded, addonList, activeChild?.child_index, cart.timezone]);
   // Paid in full, like Stay All Day: an add-on that doesn't run is refunded on
@@ -1231,6 +1228,12 @@ export default function Register() {
           await signOut();
           setStep(0);
         }
+        // An add-on's price moved: read it again so the total shown is the new one.
+        // One that can't be booked: take it off whichever child has it.
+        if (Array.isArray(regData?.remove_addon_ids)) {
+          for (const { index, items } of withoutAddons(cart.children, regData.remove_addon_ids)) updateChild(index, { items });
+        }
+        if (regData?.addons_changed || regData?.remove_addon_ids) setAddonReads((n) => n + 1);
         throw new Error(regData.error || 'Could not save registration.');
       }
 
