@@ -907,9 +907,9 @@ export default function Home() {
     // finderListed, not programsAtSchool: a highlighted CAMP renders from that
     // list, so keying on the class list alone would run this before the camp
     // card exists and never again.
-    // sadPairs like fullFlags: Stay All Day lands late too, and adds a row to
-    // the weeks above this one.
-  }, [highlightProgram, finderListed, fullFlags, sadPairs]);
+    // sadPairs and testimonials like fullFlags: both land late too, and make the
+    // cards above this one taller.
+  }, [highlightProgram, finderListed, fullFlags, sadPairs, testimonials]);
 
   function startRegistration(programId, isVip = false, stayAllDay = false) {
     if (!keepCart) clearCart();
