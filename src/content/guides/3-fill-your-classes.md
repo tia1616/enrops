@@ -136,7 +136,7 @@ Where a site runs a morning camp and an afternoon camp the same week, families c
 
 **How it works**
 - enrops finds these weeks for you: a morning and an afternoon camp at the same site, on the same days, at least 30 minutes apart for lunch.
-- Families see **Make it Stay All Day** on the camp, then **Book Stay All Day**. A child must fit the ages of both camps.
+- On your registration page, families see **Stay All Day: both camps** as the last choice for that week, with a **Book all day** button. A child must fit the ages of both camps.
 - Each Stay All Day child takes a seat in both camps and shows on both rosters.
 - Stay All Day is paid in full. No promo codes.
 - To stop offering a week, untick **Offer Stay All Day**. Families who booked it keep their booking.

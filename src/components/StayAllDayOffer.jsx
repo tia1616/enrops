@@ -1,30 +1,23 @@
 import React from 'react';
 import { formatMoney } from '../lib/pricing.js';
-import { totalWithFee } from '../lib/platformFee.js';
-import { stayAllDayOffer } from '../lib/stayAllDay.js';
+import { stayAllDayAllIn, stayAllDayOffer } from '../lib/stayAllDay.js';
 
 // The Stay All Day offer (Summer 2027 Camp Model: "families get two different
-// camps and a supervised lunch ... for the full-day price"). Used on the camp
-// card and on the first registration step, so both say the same thing.
-//
-// Prices are ALL-IN, the way the catalog quotes every price: the enrops service
-// fee is per registration, and Stay All Day is two registrations, so each half's
-// share and each camp alone are fee'd separately and added.
+// camps and a supervised lunch ... for the full-day price"), on the first
+// registration step. The camp list (CampFinder) draws it as one of a week's
+// choices instead, from the same offer and the same all-in price.
 //
 // `item` is a Stay All Day cart item (stayAllDay.js stayAllDayItem).
 // `chosen`: true when the cart already holds it (the card then offers the way
 // back to one camp). `onChoose` / `onUndo` are the buttons; either may be absent.
-export default function StayAllDayOffer({ item, feeConfig, timeZone, chosen = false, onChoose, onUndo, undoLabel, compact = false }) {
+export default function StayAllDayOffer({ item, feeConfig, timeZone, chosen = false, onChoose, onUndo, undoLabel }) {
   const o = stayAllDayOffer(item, timeZone);
   if (!o) return null;
   const { am, pm } = item.stayAllDay;
-  const fee = (c) => totalWithFee(c, feeConfig || {});
-  const allIn = fee(o.leg_cents[0]) + fee(o.leg_cents[1]);
-  const separateAllIn = fee(o.am_alone_cents) + fee(o.pm_alone_cents);
-  const saving = Math.max(0, separateAllIn - allIn);
+  const { all_in_cents: allIn, separate_cents: separateAllIn, saving_cents: saving } = stayAllDayAllIn(o, feeConfig);
 
   return (
-    <div className={`rounded-2xl border-2 ${chosen ? 'border-j2s-purple bg-j2s-purple-soft/20' : 'border-j2s-orange/40 bg-j2s-orange/5'} ${compact ? 'p-3' : 'p-4'}`}>
+    <div className={`rounded-2xl border-2 ${chosen ? 'border-j2s-purple bg-j2s-purple-soft/20' : 'border-j2s-orange/40 bg-j2s-orange/5'} p-4`}>
       <p className="font-bold text-j2s-ink">
         {chosen ? 'Stay All Day' : 'Make it Stay All Day'}
         {saving > 0 && (

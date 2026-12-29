@@ -19,7 +19,8 @@ import {
 import { formatTermLabel, termSeasonName, schoolYearTermsForFall } from '../../lib/terms.js';
 import { isClassOnSale, followsDates } from '../../lib/classSeasons.js';
 import { programScheduleSummary, formatDayLabel, isCampProgram } from '../../lib/programSchedule.js';
-import { groupCampsByArea, campWhereLabel, campAreaOf } from '../../lib/campAreas.js';
+import { campWhereLabel } from '../../lib/campAreas.js';
+import { NO_FILTERS, seasonFromParam, campsInSeason, seasonTerm } from '../../lib/campFinder.js';
 import { audienceLabel } from '../../lib/grades.js';
 import { feeOnCents, totalWithFee } from '../../lib/platformFee.js';
 import { buildCatalogPicker, OTHER_DISTRICT } from '../../lib/regCatalogPicker.js';
@@ -31,8 +32,8 @@ import { fetchPrereqMap, withPrerequisites, prereqsOncePerBundle } from '../../l
 import PrereqLine from '../../components/PrereqLine.jsx';
 import ProgramSearch from '../../components/ProgramSearch.jsx';
 import TestimonialQuote from '../../components/TestimonialQuote.jsx';
-import StayAllDayOffer from '../../components/StayAllDayOffer.jsx';
-import { loadStayAllDayPairs, pairForProgram, stayAllDayItem } from '../../lib/stayAllDay.js';
+import CampFinder from '../../components/CampFinder.jsx';
+import { loadStayAllDayPairs } from '../../lib/stayAllDay.js';
 
 // Tenant resolution: `org` (id, slug, name, active_registration_term, ...) is
 // provided by PublicLayout via Outlet context (from the public_org_directory
@@ -181,7 +182,7 @@ export default function Home() {
   // Embedded in the operator's own site (iframe): drop the big hero and the page
   // background so the widget reads as part of THEIR page, not a framed app.
   const isEmbed = isEmbedContext(embedLocation);
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   // ?keep=1 means we arrived here from the wizard's "Add another child" flow.
   // Skip clearCart so the in-progress sibling registration keeps its parent + child 1 state.
   const keepCart = searchParams.get('keep') === '1';
@@ -300,9 +301,14 @@ export default function Home() {
   // 'classes' | 'camps'. Classes first: it is what most providers sell most of,
   // and a family arriving from a class share link should land where they expect.
   const [catalogTab, setCatalogTab] = useState('classes');
-  // Which city's camps to show; '' is all of them, and is the default so a
-  // family never has to choose before seeing anything.
-  const [campArea, setCampArea] = useState('');
+  // The camp list's own answers (where, when, how old). Empty shows every camp,
+  // and is the default so a family never has to choose before seeing anything.
+  const [campFilters, setCampFilters] = useState(NO_FILTERS);
+  // ONE SEASON'S CAMPS, WITH THEIR OWN HEADLINE: /<slug>?camps=summer, the link a
+  // provider puts in an email or on their website. A family tapping "summer
+  // camps" landed on "Winter registration is open" above a list that started
+  // with winter. A link to one camp (?program=) wins over it.
+  const pageSeason = searchParams.get('program') ? '' : seasonFromParam(searchParams.get('camps'));
   // Fee config, so the class card can show what a family will actually pay.
   // The doc's rule is "never a surprise at the end" - until now the service fee
   // first appeared at the Pay step, after they had entered a child's details.
@@ -374,6 +380,7 @@ export default function Home() {
     // and had to stop happening instead.
     setLocationDistrict('');
     setLocationFilter('');
+    setCampFilters(NO_FILTERS);
 
     // The one term the catalog serves, per org. Every term-derived label on
     // this page reads from this same value, so the page can't claim one season
@@ -719,7 +726,27 @@ export default function Home() {
   // classes only.
   const classPrograms = useMemo(() => programs.filter((p) => !isCampProgram(p)), [programs]);
   const campPrograms = useMemo(() => programs.filter(isCampProgram), [programs]);
-  const finderShowingCamps = catalogTab === 'camps' && campPrograms.length > 0;
+  // On a season link the page IS that season's camps, even when none are open:
+  // it then says so, rather than quietly turning into the classes page.
+  const finderShowingCamps = !!pageSeason || (catalogTab === 'camps' && campPrograms.length > 0);
+  const listedCamps = useMemo(() => campsInSeason(campPrograms, pageSeason), [campPrograms, pageSeason]);
+  const seasonTitle = pageSeason ? `${formatTermLabel(seasonTerm(campPrograms, pageSeason)) || pageSeason} camps` : '';
+  const seasonSites = new Set(listedCamps.map((p) => p.program_location_id)).size;
+  const seasonIntro = loading
+    ? 'Finding open camps…'
+    : listedCamps.length === 0
+      ? 'No camps are open for this season right now.'
+      : `${listedCamps.length === 1 ? '1 camp' : `${listedCamps.length} camps`} at ${seasonSites === 1 ? '1 place' : `${seasonSites} places`}. Find your week and sign up.`;
+  // Out of the season view and onto the whole page, keeping anything else on
+  // the address (an embedded page's own flag).
+  function leaveSeason() {
+    const next = new URLSearchParams(searchParams);
+    next.delete('camps');
+    setCampFilters(NO_FILTERS);
+    setCatalogTab('classes');
+    setSearchParams(next);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
 
   const activeDistricts = useMemo(() => {
     const schoolsWithPrograms = new Set(classPrograms.map((p) => p.program_location_id));
@@ -755,53 +782,8 @@ export default function Home() {
   }, [selectedSchool, classPrograms]);
 
   // What the finder lists: camps ignore the school picker entirely, classes need
-  // one chosen. Sorted by start date because a camp is a block of dates, not a
-  // weekday - sorting those by day_of_week would order them by their first day's
-  // NAME ("Friday" before "Monday"), which is meaningless to a parent.
-  const finderListed = useMemo(() => {
-    if (!finderShowingCamps) return programsAtSchool;
-    // Narrowed to one city when the family has picked one. A camp whose venue
-    // has no area is NOT dropped silently - it has no button to be reached by,
-    // so it stays visible under "All areas", which is the default.
-    const inArea = campArea
-      ? campPrograms.filter((p) => campAreaOf(p) === campArea)
-      : campPrograms;
-    return [...inArea].sort((a, b) =>
-      String(a.first_session_date || '').localeCompare(String(b.first_session_date || '')),
-    );
-  }, [finderShowingCamps, campPrograms, programsAtSchool, campArea]);
-
-  // THE CITIES THAT ACTUALLY HAVE A CAMP, with a count each, in alphabetical
-  // order. Built from the camps themselves rather than from the location list,
-  // so a city whose camp has finished or sold out stops being offered on its
-  // own and no button ever leads to an empty list.
-  //
-  // A camp venue with no area contributes no button. It is still reachable
-  // under "All areas"; inventing an "Other" bucket would put a real camp behind
-  // a label that tells a parent nothing about where it is.
-  const campAreas = useMemo(() => {
-    const counts = new Map();
-    for (const p of campPrograms) {
-      const a = campAreaOf(p);
-      if (!a) continue;
-      counts.set(a, (counts.get(a) ?? 0) + 1);
-    }
-    return [...counts.entries()]
-      .map(([area, count]) => ({ area, count }))
-      .sort((x, y) => x.area.localeCompare(y.area));
-  }, [campPrograms]);
-
-  // A filter that offers one choice is not a filter. With every camp in a
-  // single city the row would say "Vancouver (4)" next to "All areas (4)",
-  // which is two buttons for one outcome.
-  const showCampAreas = finderShowingCamps && campAreas.length > 1;
-
-  // If the chosen city stops having camps - the last one there sells out or
-  // finishes while the page is open - fall back to all rather than leaving the
-  // family on an empty list they did not ask for.
-  useEffect(() => {
-    if (campArea && !campAreas.some((a) => a.area === campArea)) setCampArea('');
-  }, [campArea, campAreas]);
+  // one chosen. CampFinder puts the camps in order.
+  const finderListed = finderShowingCamps ? listedCamps : programsAtSchool;
 
   // Deep link from a shared per-program link (/<slug>?program=<id>): auto-select
   // the class's district + school so its card renders, then flag it to highlight.
@@ -832,8 +814,8 @@ export default function Home() {
   function openProgram(prog) {
     if (isCampProgram(prog)) {
       setCatalogTab('camps');
-      // Clear the city filter, or a camp in another city stays hidden behind it.
-      setCampArea('');
+      // Clear the filters, or a camp they rule out stays hidden behind them.
+      setCampFilters(NO_FILTERS);
       setHighlightProgram(prog.id);
       return;
     }
@@ -891,7 +873,10 @@ export default function Home() {
   // of leaving the family looking at the wrong spot.
   useEffect(() => {
     if (!highlightProgram) return;
-    const el = document.getElementById(`program-card-${highlightProgram}`);
+    const target = document.getElementById(`program-card-${highlightProgram}`);
+    // A camp is one choice inside its week's card, and the card's top is what
+    // says where and when. Scroll to that, not to the row.
+    const el = target?.closest('[data-camp-week]') ?? target;
     // Bail WITHOUT starting the clear timer when the card isn't there yet - the
     // original shape, preserved on purpose. A deep link to a program that is
     // slow to appear (or never does, e.g. filtered out) must not have its
@@ -912,7 +897,9 @@ export default function Home() {
     // finderListed, not programsAtSchool: a highlighted CAMP renders from that
     // list, so keying on the class list alone would run this before the camp
     // card exists and never again.
-  }, [highlightProgram, finderListed, fullFlags]);
+    // sadPairs like fullFlags: Stay All Day lands late too, and adds a row to
+    // the weeks above this one.
+  }, [highlightProgram, finderListed, fullFlags, sadPairs]);
 
   function startRegistration(programId, isVip = false, stayAllDay = false) {
     if (!keepCart) clearCart();
@@ -926,6 +913,35 @@ export default function Home() {
     if (isEmbed) params.set('embed', '1');
     navigate(`/${ORG_SLUG}/register?${params.toString()}`);
   }
+
+  // One camp list for both layouts, so they can't drift.
+  const campFinder = finderShowingCamps && !loading && (
+    listedCamps.length > 0 ? (
+      <CampFinder
+        camps={listedCamps}
+        filters={campFilters}
+        onFilters={setCampFilters}
+        sadPairs={sadPairs}
+        fullFlags={fullFlags}
+        feeConfig={feeConfig}
+        timeZone={org?.timezone || 'UTC'}
+        testimonials={testimonials}
+        highlightProgram={highlightProgram}
+        onRegister={(programId, stayAllDay) => startRegistration(programId, false, stayAllDay)}
+        onWaitlist={setWaitlistFor}
+        showFeeLine={org?.instructor_pay_model !== 'legacy_own_platform'}
+      />
+    ) : (
+      <p className="mt-4 rounded-xl bg-j2s-purple-soft p-5 text-sm text-j2s-ink/80">
+        No {pageSeason.toLowerCase()} camps are open right now.
+      </p>
+    )
+  );
+  const leaveSeasonLink = pageSeason && !loading && programs.length > listedCamps.length && (
+    <button type="button" onClick={leaveSeason} className="mt-6 py-1 text-sm font-semibold text-j2s-purple underline">
+      See classes and other camps
+    </button>
+  );
 
   // Lean, enrops-branded registration for self-serve operators (everyone except
   // legacy J2S). No hardcoded J2S hero, and the open programs render as a list
@@ -990,8 +1006,7 @@ export default function Home() {
     // camps tab renders its list whatever the picker says. Falls back to classes
     // the moment an org has no camps, so a stale 'camps' tab can never strand a
     // family on an empty page.
-    const showingCamps = catalogTab === 'camps' && campList.length > 0;
-    const listedPrograms = showingCamps ? campList : openPrograms;
+    const showingCamps = finderShowingCamps;
     // The SANITISED selection, not the raw state. If a value is not among the
     // options the module hands back '' - a select whose value is not in its own
     // option list renders blank and disagrees with the list beneath it.
@@ -1035,7 +1050,7 @@ export default function Home() {
             iframe, so repeating a big purple banner just looks like a bolted-on
             widget. Embed mode goes straight to the classes. */}
         {!isEmbed && (
-        <div style={{ background: '#1C004F', color: '#fff', padding: '56px 20px 72px' }}>
+        <div style={{ background: '#1C004F', color: '#fff', padding: pageSeason ? '32px 20px 60px' : '56px 20px 72px' }}>
           <div style={{ maxWidth: 820, margin: '0 auto' }}>
             {/* Don't announce "registration is open" above a page that then says
                 it isn't — the hero and the body have to tell the same story.
@@ -1044,13 +1059,13 @@ export default function Home() {
                 green "registration is open" badge directly above a body reading
                 "No open programs yet." Stripe being ready is not the same fact
                 as there being something to register for. */}
-            {paymentsReady && allOpen.length > 0 && (
+            {!pageSeason && paymentsReady && allOpen.length > 0 && (
               <span style={{ display: 'inline-block', background: 'rgba(38,214,135,0.14)', border: '1px solid rgba(38,214,135,0.35)', color: '#26D687', borderRadius: 100, padding: '5px 14px', fontSize: 12, fontWeight: 600 }}>
                 {termLabel ? `${termLabel} registration is open` : 'Registration is open'}
               </span>
             )}
-            <h1 style={{ fontSize: 38, fontWeight: 700, lineHeight: 1.12, margin: '18px 0 12px' }}>
-              {branding?.hero_headline || org?.name || 'Register today'}
+            <h1 style={{ fontSize: 38, fontWeight: 700, lineHeight: 1.12, margin: pageSeason ? '0 0 8px' : '18px 0 12px' }}>
+              {seasonTitle || branding?.hero_headline || org?.name || 'Register today'}
             </h1>
             {/* The DEFAULT tracks what the body actually shows. Three states, three
                 sentences: nothing published yet, a school still to pick, or a class
@@ -1062,7 +1077,7 @@ export default function Home() {
             <p style={{ fontSize: 17, lineHeight: 1.6, color: 'rgba(255,255,255,0.82)', maxWidth: 560, margin: 0 }}>
               {!paymentsReady
                 ? 'Classes are coming soon.'
-                : (branding?.hero_subtext
+                : pageSeason ? seasonIntro : (branding?.hero_subtext
                   || (allOpen.length === 0
                     ? 'Classes are coming soon.'
                     : hasMultiLoc
@@ -1104,7 +1119,7 @@ export default function Home() {
               <>
                 {/* Only where there is something to search: a one-site provider
                     with a few classes already shows them all below. */}
-                {(hasMultiLoc || allOpen.length > 6) && programSearch}
+                {!pageSeason && (hasMultiLoc || allOpen.length > 6) && programSearch}
                 {/* The heading counts what is ON SCREEN. Before a school is
                     chosen there are no classes on screen, so counting the whole
                     catalog there would be the same "18 open programs, here they
@@ -1118,7 +1133,7 @@ export default function Home() {
                     The tab strip only appears when there is something to switch
                     to, so a provider running no camps sees exactly the page they
                     see today. */}
-                {campList.length > 0 && (
+                {!pageSeason && campList.length > 0 && (
                   <div style={{ display: 'flex', gap: 8, margin: '0 0 16px' }}>
                     {[
                       { key: 'classes', label: 'After-school classes' },
@@ -1144,22 +1159,25 @@ export default function Home() {
                     ))}
                   </div>
                 )}
-                <h2 style={{ fontSize: 19, fontWeight: 700, margin: '2px 0 4px' }}>
-                  {showingCamps
-                    ? (campList.length === 1 ? '1 camp' : `${campList.length} camps`)
-                    : !schoolChosen
+                {/* CampFinder counts its own camps, which change with its filters. */}
+                {!showingCamps && (
+                  <h2 style={{ fontSize: 19, fontWeight: 700, margin: '2px 0 4px' }}>
+                    {!schoolChosen
                       ? 'Find your child’s class'
                       : (openPrograms.length === 1 ? '1 open program' : `${openPrograms.length} open programs`)}
-                </h2>
+                  </h2>
+                )}
                 {/* A CAMP IS NOT BOUND TO A SCHOOL. Camps run at parks-and-rec and
                     community centres, so there is no "which school does your child
                     attend?" question to ask - and asking it would hide every camp
                     from every family except the one school it happened to sit at. */}
                 {showingCamps && (
                   <p style={{ fontSize: 14, color: '#6b6b6b', margin: '0 0 16px' }}>
-                    Open to any family — camps are not tied to a school.
+                    Open to any family. Camps are not tied to a school.
                   </p>
                 )}
+                {campFinder}
+                {leaveSeasonLink}
                 {!showingCamps && hasMultiLoc && !schoolChosen && (
                   <p style={{ fontSize: 14, color: '#6b6b6b', margin: '0 0 16px' }}>
                     {useGroups ? 'Pick your district, then your school.' : 'Pick your school to see its classes.'}
@@ -1247,19 +1265,9 @@ export default function Home() {
                     No classes at that school right now.
                   </div>
                 )}
+                {!showingCamps && (
                 <div style={{ display: 'grid', gap: 12 }}>
-                  {/* Camps sit under one heading per city (groupCampsByArea,
-                      shared with the J2S layout below); classes are one
-                      unheaded group, exactly as before. */}
-                  {(showingCamps
-                    ? groupCampsByArea(listedPrograms)
-                    : [{ key: 'all', heading: null, items: listedPrograms }]
-                  ).map((g) => (
-                  <React.Fragment key={g.key}>
-                  {g.heading && (
-                    <h3 style={{ fontSize: 17, fontWeight: 700, color: '#1a1a1a', margin: '12px 0 0' }}>{g.heading}</h3>
-                  )}
-                  {g.items.map((p) => {
+                  {openPrograms.map((p) => {
                     const timeStr = [p.start_time, p.end_time].filter(Boolean).join(' – ');
                     // "Is my child old enough?" is the first thing a parent asks
                     // and the most common reason they message the provider
@@ -1386,9 +1394,8 @@ export default function Home() {
                       </div>
                     );
                   })}
-                  </React.Fragment>
-                  ))}
                 </div>
+                )}
               </>
             )}
           </div>
@@ -1416,7 +1423,7 @@ export default function Home() {
   return (
     <div>
       {/* Hero */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-j2s-purple via-j2s-purple-dark to-j2s-purple pb-24 pt-16 text-white sm:pt-24">
+      <section className={`relative overflow-hidden bg-gradient-to-br from-j2s-purple via-j2s-purple-dark to-j2s-purple text-white ${pageSeason ? 'pb-20 pt-8 sm:pt-12' : 'pb-24 pt-16 sm:pt-24'}`}>
         <div className="absolute inset-0 -z-0 opacity-30">
           <svg className="h-full w-full" preserveAspectRatio="none" viewBox="0 0 1200 600">
             <circle cx="1100" cy="100" r="220" fill="#F8A638" />
@@ -1425,17 +1432,19 @@ export default function Home() {
         </div>
         <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6">
           <div className="max-w-3xl">
-            <span className="inline-block rounded-full bg-white/15 px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-white">
-              {termLabel ? `${termLabel} registration is open` : 'Registration is open'}
-            </span>
+            {!pageSeason && (
+              <span className="inline-block rounded-full bg-white/15 px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-white">
+                {termLabel ? `${termLabel} registration is open` : 'Registration is open'}
+              </span>
+            )}
             {/* Operator-editable, same as every other tenant's page (Jessica
                 2026-08-05: J2S runs the same features as everyone, only its
                 colors, hero image and WORDING differ). These two lines used to
                 be hardcoded here, which is why the branding editor looked broken
                 for this layout. The literals below are now only a FALLBACK, so
                 the page reads identically until someone edits the wording. */}
-            <h1 className="mt-6 font-titan text-5xl leading-[1.05] tracking-tight sm:text-7xl">
-              {branding?.hero_headline || (
+            <h1 className={`font-titan leading-[1.05] tracking-tight ${pageSeason ? 'text-4xl sm:text-5xl' : 'mt-6 text-5xl sm:text-7xl'}`}>
+              {seasonTitle || branding?.hero_headline || (
                 <>
                   Future-Ready Skills.
                   <br />
@@ -1443,8 +1452,8 @@ export default function Home() {
                 </>
               )}
             </h1>
-            <p className="mt-6 max-w-2xl text-lg leading-relaxed text-white/90 sm:text-xl">
-              {branding?.hero_subtext
+            <p className={`max-w-2xl text-lg leading-relaxed text-white/90 sm:text-xl ${pageSeason ? 'mt-3' : 'mt-6'}`}>
+              {pageSeason ? seasonIntro : branding?.hero_subtext
                 || "Hands-on coding, LEGO, game design, and robotics at 30+ Portland-area schools. Small groups, expert instructors, and a kid who can't wait for next week."}
             </p>
             {isLegacyActive() && (
@@ -1509,12 +1518,12 @@ export default function Home() {
                 fields now belong to the hero above; this is just the control's
                 own heading. */}
             <h2 className="font-titan text-2xl text-j2s-ink sm:text-3xl">
-              Find your child&rsquo;s program
+              {pageSeason ? 'Find a camp' : <>Find your child&rsquo;s program</>}
             </h2>
-            {!loading && programs.length > 1 && programSearch}
+            {!pageSeason && !loading && programs.length > 1 && programSearch}
             <p className="mt-2 text-sm text-j2s-ink/70">
               {finderShowingCamps
-                ? 'Camps are open to any family — they are not tied to a school.'
+                ? 'Camps are open to any family. They are not tied to a school.'
                 : (!loading && programs.length > 1)
                   ? 'Or pick your district, then your school, then the class.'
                   : 'Pick your district, then your school, then the class.'}
@@ -1525,7 +1534,7 @@ export default function Home() {
                 "Semesters" from "Camps/Events" on one booking widget). Only
                 rendered when there is actually a camp, so a provider running
                 none sees the page exactly as before. */}
-            {campPrograms.length > 0 && (
+            {!pageSeason && campPrograms.length > 0 && (
               <div className="mt-4 flex gap-2">
                 {[
                   { key: 'classes', label: 'After-school classes' },
@@ -1548,7 +1557,7 @@ export default function Home() {
             )}
 
             {/* Banner image — pulled from org_branding, templated for all providers */}
-            {branding?.banner_image_url && (
+            {!pageSeason && branding?.banner_image_url && (
               <div className="mt-6 overflow-hidden rounded-2xl">
                 <img
                   src={branding.banner_image_url}
@@ -1562,42 +1571,10 @@ export default function Home() {
             {loading ? (
               <div className="mt-8 animate-pulse text-j2s-ink/50">Loading schools&hellip;</div>
             ) : finderShowingCamps ? (
-              /* WHERE THE CAMPS ARE. The classes tab answers this with the
-                 district and school pickers; the camps tab had nothing in this
-                 slot at all, so a family read four camps with no way to tell
-                 which were near them - J2S currently sells camps in Vancouver
-                 WA and in Beaverton OR, an hour apart, from one list.
-
-                 Cities, not districts: a camp runs at a community center or a
-                 library, so the school district a venue happens to sit in is
-                 not how a parent thinks about it, and several camp venues sit
-                 in districts their families have no connection to.
-
-                 Shown only when there is more than one city with a camp, so a
-                 provider running everything in one place sees the page exactly
-                 as before. */
-              showCampAreas ? (
-                <div className="mt-6">
-                  <p className="label-field">Where</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {[{ area: '', count: campPrograms.length }, ...campAreas].map((a) => (
-                      <button
-                        key={a.area || 'all'}
-                        type="button"
-                        onClick={() => setCampArea(a.area)}
-                        aria-pressed={campArea === a.area}
-                        className={
-                          campArea === a.area
-                            ? 'rounded-full bg-j2s-purple px-4 py-2 text-sm font-semibold text-white'
-                            : 'rounded-full border border-j2s-purple/20 bg-white px-4 py-2 text-sm font-semibold text-j2s-ink/70'
-                        }
-                      >
-                        {a.area || 'All areas'} ({a.count})
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : null
+              <>
+                {campFinder}
+                {leaveSeasonLink}
+              </>
             ) : (
               <div className="mt-6 grid gap-4 sm:grid-cols-2">
                 <div>
@@ -1642,28 +1619,16 @@ export default function Home() {
             )}
 
             {/* Program preview */}
-            {(finderShowingCamps || selectedSchool) && finderListed.length > 0 && (
+            {!finderShowingCamps && selectedSchool && programsAtSchool.length > 0 && (
               <div className="mt-8 animate-fade-in space-y-4">
                 <div className="flex items-center justify-between">
                   <h3 className="font-titan text-lg text-j2s-ink">
-                    {finderShowingCamps
-                      ? `Camps (${finderListed.length})`
-                      : `Open programs (${finderListed.length})`}
+                    Open programs ({programsAtSchool.length})
                   </h3>
                 </div>
                 <div className="space-y-4">
-                  {/* Camps sit under one heading per city (groupCampsByArea,
-                      shared with the lean layout above); classes are one
-                      unheaded group, exactly as before. */}
-                  {(finderShowingCamps
-                    ? groupCampsByArea(finderListed)
-                    : [{ key: 'all', heading: null, items: finderListed }]
-                  ).map((g) => (
-                  <React.Fragment key={g.key}>
-                  {g.heading && (
-                    <h4 className="pt-2 font-titan text-base text-j2s-purple">{g.heading}</h4>
-                  )}
-                  {g.items.map((p) => {
+                  {/* Weekly classes only. Camps are drawn by CampFinder. */}
+                  {programsAtSchool.map((p) => {
                     // "When does it start, and how many weeks am I buying?" - the
                     // two questions that previously could only be answered by
                     // starting a registration, which is where families dropped out.
@@ -1911,18 +1876,10 @@ export default function Home() {
                                 column; when it's the only option (no VIP bundle), drop
                                 the "only". Season comes from the open term — when Winter
                                 is open this must read "Winter", not "Fall". */}
-                            {/* seasonName is the ORG's open term, which is the
-                                right label for a class and wrong for a camp: a
-                                winter break camp sold during Fall registration
-                                would be badged "Fall". A camp is sold by its
-                                dates, which the line above already gives, so it
-                                takes no season at all. */}
                             <p className="font-titan text-xs uppercase tracking-widest text-j2s-ink/50">
-                              {isCampProgram(p)
-                                ? 'Camp'
-                                : cardSeasonName(p)
-                                  ? (vipEligible ? `${cardSeasonName(p)} only` : cardSeasonName(p))
-                                  : (vipEligible ? 'This term only' : 'This term')}
+                              {cardSeasonName(p)
+                                ? (vipEligible ? `${cardSeasonName(p)} only` : cardSeasonName(p))
+                                : (vipEligible ? 'This term only' : 'This term')}
                             </p>
                             <div className="mt-2">
                               {/* All-in on BOTH numbers, including the struck
@@ -1959,13 +1916,8 @@ export default function Home() {
                               )}
                             </div>
                             {/* The open term under the price tells a family which
-                                term they are buying. A camp is not bought by
-                                term - it is bought by its dates, already on the
-                                line above - so labelling a February camp
-                                "Fall 2026" is just wrong. */}
-                            {!isCampProgram(p) && (
-                              <p className="mt-1 text-xs text-j2s-ink/60">{cardTermLabel(p)}</p>
-                            )}
+                                term they are buying. */}
+                            <p className="mt-1 text-xs text-j2s-ink/60">{cardTermLabel(p)}</p>
                             {/* #8: Early-bird on both cards */}
                             {fallShowsEarlyBird && fallEarlyBirdLabel && (
                               <p className="mt-2 text-xs font-semibold text-j2s-orange-dark">
@@ -1987,42 +1939,16 @@ export default function Home() {
                                 onClick={() => startRegistration(p.id, false)}
                                 className="btn-j2s-secondary mt-4 w-full text-sm"
                               >
-                                {isCampProgram(p)
-                                  // Same reason as the badge above: "Register for
-                                  // fall" on a December camp is simply untrue.
-                                  ? 'Register'
-                                  : cardSeasonName(p)
-                                    ? (vipEligible ? `Register for ${cardSeasonName(p).toLowerCase()} only` : `Register for ${cardSeasonName(p).toLowerCase()}`)
-                                    : (vipEligible ? 'Register for this term only' : 'Register')}
+                                {cardSeasonName(p)
+                                  ? (vipEligible ? `Register for ${cardSeasonName(p).toLowerCase()} only` : `Register for ${cardSeasonName(p).toLowerCase()}`)
+                                  : (vipEligible ? 'Register for this term only' : 'Register')}
                               </button>
                             )}
-                            {/* STAY ALL DAY: this camp is half of a pair and both
-                                halves have seats (src/lib/stayAllDay.js). One button
-                                books both. Not offered when either camp is full. */}
-                            {(() => {
-                              if (!isCampProgram(p)) return null;
-                              const sadItem = stayAllDayItem(pairForProgram(sadPairs, p.id), programs, {
-                                isFull: (x) => !!fullFlags[x.id],
-                              });
-                              return sadItem ? (
-                                <div className="mt-3">
-                                  <StayAllDayOffer
-                                    item={sadItem}
-                                    feeConfig={feeConfig}
-                                    timeZone={org?.timezone || 'UTC'}
-                                    compact
-                                    onChoose={() => startRegistration(p.id, false, true)}
-                                  />
-                                </div>
-                              ) : null;
-                            })()}
                           </div>
                         </div>
                       </div>
                     );
                   })}
-                  </React.Fragment>
-                  ))}
                 </div>
               </div>
             )}
@@ -2033,7 +1959,7 @@ export default function Home() {
                 offered a different company's inbox. It is the provider's own
                 address now, and nothing at all when they have not set one -
                 "Check back soon" still reads correctly on its own. */}
-            {selectedSchool && programsAtSchool.length === 0 && (
+            {!finderShowingCamps && selectedSchool && programsAtSchool.length === 0 && (
               <div className="mt-8 rounded-xl bg-j2s-purple-soft p-6 text-center text-j2s-ink/70">
                 {supportEmail ? (
                   <>

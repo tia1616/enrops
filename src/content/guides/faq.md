@@ -27,6 +27,12 @@ Yes. If your classes are at more than one location, families pick their school f
 ### Can families search for a class? {#faq-search}
 Yes. If your classes are at more than one location, or you have more than 6 classes and camps, your registration page has a **Search** box at the top. Families type a school, city or class name and tap a match to go straight to that class. The matches show the place and the day, never a price. Every class card also shows its street address, and its first and last dates once the class has them.
 
+### How do families find a camp on my page? {#faq-find-a-camp}
+On the **Camps** tab they can narrow the list by place, week and child's age. Each card is one week at one site, with that week's camps listed inside it. **What they'll do** opens a camp's description.
+
+### Can I link to just my summer camps? {#faq-season-link}
+Yes. Add `?camps=summer` to the end of your registration link, and the page opens with only your summer camps under a summer headline. `?camps=winter`, `?camps=spring` and `?camps=fall` work the same way. The season comes from the date each camp starts. Use it in emails and on your website.
+
 ## Payments and fees
 
 ### Where does the money go, and when do I get it? {#faq-payouts}
