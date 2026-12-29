@@ -114,6 +114,7 @@ import { paidPaymentSlots } from '../_shared/refundPaidSlots.ts';
 import { logTransactionalSend, formatSendError } from '../_shared/sendLog.ts';
 import { maybeAlertOperatorFlagged } from '../_shared/operatorFlagAlert.ts';
 import { alertMarginShortfall } from '../_shared/marginShortfallAlert.ts';
+import { isDefinitiveStripeRefusal } from '../_shared/declineRetry.ts';
 
 // Per-environment site origin, same convention as the webhook. Only used to
 // link the refund watch screen in the internal alert.
@@ -2040,11 +2041,12 @@ serve(async (req: Request) => {
         };
         const errMsg = stripeErr.raw?.message ?? stripeErr.message ?? 'unknown';
         const errCode = stripeErr.raw?.code ?? 'unknown';
-        // Stripe's error CLASS, which is what separates "the card was declined"
-        // from "we never heard back". Read from both shapes because the Deno
-        // client surfaces it on the error and on `raw` depending on the failure.
-        const errType = stripeErr.type ?? stripeErr.raw?.type ?? '';
-        console.error('[refund] stripe.refunds.create failed:', errCode, errMsg);
+        // The HTTP status and Stripe's own type are what decide held-vs-released
+        // below, so they are logged: without them a disputed classification
+        // cannot be checked after the fact.
+        const errStatus = (err as { statusCode?: number })?.statusCode ?? 'none';
+        const errRawType = (err as { rawType?: string })?.rawType ?? stripeErr.raw?.type ?? 'none';
+        console.error('[refund] stripe.refunds.create failed:', errStatus, errRawType, errCode, errMsg);
 
         // MARKING THIS 'failed' RELEASES THE MONEY, so only do it when Stripe
         // actually told us the refund did not happen.
@@ -2060,24 +2062,24 @@ serve(async (req: Request) => {
         // Left 'pending', the row keeps holding its share of the ceiling, and
         // the webhook promotes it to 'succeeded' when Stripe tells us the
         // refund was real. If it never happened, no webhook arrives, the row
-        // keeps no stripe_refund_id, and the 30-minute reservation window in
+        // keeps no stripe_refund_id, and the 7-day UNRESOLVED hold in
         // `registration_available_cents` releases it on its own.
         // THE TEST IS INVERTED ON PURPOSE: definitive is the allowlist, and
         // everything else is ambiguous. Listing the ambiguous cases instead
         // failed OPEN - anything the list missed got marked 'failed', which
         // RELEASES the ceiling, which is the double-spend. Deno's own fetch
         // wording ("connection closed before message completed") matched none
-        // of the patterns I had written. These five classes are the ones where
-        // Stripe has told us the refund did not happen; if it is not one of
-        // them, we do not know, and not knowing must hold the money.
-        const DEFINITIVE_STRIPE_FAILURES = [
-          'StripeCardError',
-          'StripeInvalidRequestError',
-          'StripeAuthenticationError',
-          'StripePermissionError',
-          'StripeRateLimitError',
-        ];
-        const ambiguous = !DEFINITIVE_STRIPE_FAILURES.includes(errType);
+        // of the patterns I had written. isDefinitiveStripeRefusal is true only
+        // when Stripe has told us the refund did not happen; if it is not, we
+        // do not know, and not knowing must hold the money.
+        //
+        // READ FROM STRIPE'S OWN TYPE, NEVER `err.type`. This used to compare
+        // `err.type` with class names ('StripeInvalidRequestError', ...), but the
+        // minified esm.sh stripe build sets `type` to a two-letter name, so every
+        // failure counted as unknown. On 2026-12-22 a flat refusal (the connected
+        // account's balance could not cover the transfer reversal) was held for
+        // 7 days and the retry was blocked. See _shared/declineRetry.ts.
+        const ambiguous = !isDefinitiveStripeRefusal(err);
 
         // THE CREDIT HALF OF AN UNRESOLVED SLICE HAS NO SELF-HEALING ROUTE.
         // `remaining` is only decremented on a confirmed success, so this

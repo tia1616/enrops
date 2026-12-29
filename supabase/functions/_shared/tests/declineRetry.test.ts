@@ -1,8 +1,53 @@
 import { assertEquals, assertNotEquals } from 'https://deno.land/std@0.208.0/assert/mod.ts';
 import {
-  addDaysUtc, chargeIdempotencyKey, classifyChargeError, declineFollowUp, formatRetryDate, isFinalNotice, NO_RETRY_DECLINE_CODES,
-  NOT_CHARGEABLE_REGISTRATION_STATUSES, planDeclineRetry, RETRY_GAPS_DAYS,
+  addDaysUtc, chargeIdempotencyKey, classifyChargeError, declineFollowUp, formatRetryDate, isDefinitiveStripeRefusal, isFinalNotice,
+  NO_RETRY_DECLINE_CODES, NOT_CHARGEABLE_REGISTRATION_STATUSES, planDeclineRetry, RETRY_GAPS_DAYS,
 } from '../declineRetry.ts';
+
+Deno.test('a refund Stripe flatly refused is definitive, not "unknown" (2026-12-22 insufficient-balance case)', () => {
+  // Modelled on the prod failure (the connected account could not cover the
+  // transfer reversal). The message is the real one; the status was never logged,
+  // so 400 is Stripe's documented status for invalid_request_error, not a
+  // capture. 'Ie' is the class name this bundle gives invalid_request_error.
+  // The old check read that minified `type` and held the money for 7 days.
+  const insufficientBalance = {
+    type: 'Ie',
+    rawType: 'invalid_request_error',
+    statusCode: 400,
+    raw: {
+      type: 'invalid_request_error',
+      statusCode: 400,
+      message: 'The recipient of this transfer does not have sufficient funds in their Stripe balance to reverse this amount.',
+    },
+  };
+  assertEquals(isDefinitiveStripeRefusal(insufficientBalance), true);
+  // rawType absent, raw body present
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Ke', raw: { type: 'invalid_request_error', statusCode: 400 } }), true);
+  // the exact shape a test-mode probe got through the same import (missing payment intent)
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Ie', rawType: 'invalid_request_error', code: 'resource_missing', statusCode: 404 }), true);
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Me', rawType: 'card_error', statusCode: 402 }), true);
+
+  // NOT answers - these must still hold the money.
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Ze', rawType: 'api_error', statusCode: 500 }), false);
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Qe', rawType: 'idempotency_error', statusCode: 400 }), false);
+  // Rejected BEFORE Stripe looks up the idempotency key. On the client's retry
+  // these say nothing about whether attempt 1 refunded - and Stripe types them
+  // invalid_request_error.
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Re', rawType: 'invalid_request_error', code: 'rate_limit', statusCode: 429 }), false);
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Ae', rawType: 'invalid_request_error', statusCode: 401 }), false);
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Pe', rawType: 'invalid_request_error', statusCode: 403 }), false);
+  // another request with this key is still in flight - it may complete the refund
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Ie', rawType: 'invalid_request_error', code: 'idempotency_key_in_use', statusCode: 409 }), false);
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Ie', rawType: 'invalid_request_error', code: 'idempotency_key_in_use', statusCode: 400 }), false);
+  // a Stripe type with no status is not trusted
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Ie', rawType: 'invalid_request_error' }), false);
+  assertEquals(isDefinitiveStripeRefusal({ type: 'Ce', message: 'connection closed before message completed' }), false);
+  // the old class-name strings on `type` alone are not trusted either way
+  assertEquals(isDefinitiveStripeRefusal({ type: 'StripeConnectionError' }), false);
+  assertEquals(isDefinitiveStripeRefusal(new Error('boom')), false);
+  assertEquals(isDefinitiveStripeRefusal(null), false);
+  assertEquals(isDefinitiveStripeRefusal(undefined), false);
+});
 
 Deno.test('a real Stripe decline is recognised although its class name is minified to "Me"', () => {
   // The exact shape process-installments receives from esm.sh stripe@14.14.0,

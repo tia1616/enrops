@@ -212,17 +212,65 @@ export function declineFollowUp({ plan, retriesDone, familyAlreadyTold, hasEmail
  * string, which minification cannot touch; `instanceof` is kept as a second
  * signal because the class identity survives even when its name does not.
  */
-export function classifyChargeError(err: unknown, errors?: {
-  StripeCardError?: abstract new (...a: never[]) => unknown;
-  StripeIdempotencyError?: abstract new (...a: never[]) => unknown;
-}): { isCardDecline: boolean; isIdempotencyRefusal: boolean } {
+type StripeErrorClass = abstract new (...a: never[]) => unknown;
+
+/** Stripe's own API `error.type` ('card_error', 'invalid_request_error', ...), or undefined. */
+function rawStripeType(err: unknown): string | undefined {
   const e = (err ?? {}) as { rawType?: string; raw?: { type?: string } };
-  const raw = e.rawType ?? e.raw?.type;
-  const isA = (cls?: abstract new (...a: never[]) => unknown) => !!cls && err instanceof cls;
+  return e.rawType ?? e.raw?.type;
+}
+
+export function classifyChargeError(err: unknown, errors?: {
+  StripeCardError?: StripeErrorClass;
+  StripeIdempotencyError?: StripeErrorClass;
+}): { isCardDecline: boolean; isIdempotencyRefusal: boolean } {
+  const raw = rawStripeType(err);
+  const isA = (cls?: StripeErrorClass) => !!cls && err instanceof cls;
   return {
     isCardDecline: raw === 'card_error' || isA(errors?.StripeCardError),
     isIdempotencyRefusal: raw === 'idempotency_error' || isA(errors?.StripeIdempotencyError),
   };
+}
+
+/**
+ * Did Stripe ANSWER and say the request did not happen? True only for a card
+ * error or an invalid-request error that came back as HTTP 400, 402 or 404.
+ *
+ * WHY THE STATUS CODE MATTERS: stripe-node retries once by default (v14
+ * maxNetworkRetries = 1) on a dropped connection, a timeout, a 409 or a 5xx,
+ * reusing the idempotency key, and the error we catch belongs to the LAST
+ * attempt only. So attempt 1 can succeed with its reply lost, and attempt 2
+ * can still fail. A 400/402/404 on attempt 2 is safe to trust: Stripe answers a
+ * repeated key with attempt 1's saved result, so a 400 means attempt 1 did
+ * not refund either. A 429 (rate limit), 401 or 403 is rejected BEFORE that
+ * lookup, and a 409 means attempt 1 is still running. Those say nothing about
+ * attempt 1, and Stripe types them `invalid_request_error` too, so they must
+ * count as unknown. Anything else (a timeout, a dropped connection, a Stripe
+ * 500 'api_error', 'idempotency_error', or an error with no Stripe type or
+ * status) is also unknown, and the caller must hold the money.
+ *
+ * LIVE BUG THIS REPLACES (2026-12-22): refund-registration tested
+ * `err.type` against class names ('StripeInvalidRequestError', ...). In the
+ * minified esm.sh build `type` is a two-letter minified name, so EVERY refund
+ * failure was classed unknown. A refund Stripe flatly refused ("The recipient of
+ * this transfer does not have sufficient funds in their Stripe balance to
+ * reverse this amount") was left pending as UNRESOLVED, which holds the money
+ * for 7 days and blocks the retry. Stripe confirmed no refund existed.
+ * Same root fix as classifyChargeError: read the API's own type, never the
+ * minified class name. Verified in Stripe test mode through the same import:
+ * a refund of a missing payment intent arrives as { type: "Ie", rawType:
+ * "invalid_request_error", statusCode: 404 }.
+ */
+const DEFINITIVE_REFUSAL_STATUSES = new Set([400, 402, 404]);
+
+export function isDefinitiveStripeRefusal(err: unknown): boolean {
+  const e = (err ?? {}) as { code?: string; statusCode?: number; raw?: { code?: string; statusCode?: number } };
+  const status = e.statusCode ?? e.raw?.statusCode;
+  if (typeof status !== 'number' || !DEFINITIVE_REFUSAL_STATUSES.has(status)) return false;
+  // Belt and braces: an in-flight duplicate is never a "no", whatever status it carries.
+  if (e.code === 'idempotency_key_in_use' || e.raw?.code === 'idempotency_key_in_use') return false;
+  const raw = rawStripeType(err);
+  return raw === 'card_error' || raw === 'invalid_request_error';
 }
 
 /** 'YYYY-MM-DD' + n days, in UTC so the date never shifts with a timezone. */
