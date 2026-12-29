@@ -1,7 +1,7 @@
 // Pins src/lib/stayAllDay.js: which pair a camp is in, when the offer is
 // withheld (a camp full or not on sale), the "both camps" age label, and what
 // rosters say for each half of a Stay All Day booking.
-import { pairForProgram, stayAllDayItem, bothFitLabel, stayAllDayRole, markLiveHalves } from './stayAllDay.js';
+import { pairForProgram, stayAllDayItem, bothFitLabel, stayAllDayRole, markLiveHalves, stayAllDayAllIn } from './stayAllDay.js';
 
 let failed = 0;
 function check(name, actual, expected) {
@@ -56,6 +56,16 @@ check('marks the live half', marked.map((r) => r.stay_all_day_live), [true, fals
 check('asks only about paired rows', fake.calls[0][1].p_registration_ids, ['a', 'b']);
 const failed2 = await markLiveHalves(fake({ data: null, error: { message: 'x' } }), rows);
 check('an error marks nothing (safe side)', failed2.map((r) => r.stay_all_day_live), [undefined, undefined, undefined]);
+
+// The total both screens quote. Two registrations, so two fees: one fee on the
+// combined price would hit the cap once and quote less than checkout charges.
+const offer = { leg_cents: [22450, 22450], am_alone_cents: 25000, pm_alone_cents: 25000 };
+const feeCfg = { fee_pass_through: true, platform_fee_card_pct: 0.03, platform_fee_floor_cents: 199, platform_fee_cap_cents: 799 };
+check('a fee on each half, and on each camp alone', stayAllDayAllIn(offer, feeCfg),
+  { all_in_cents: 44900 + 2 * 674, separate_cents: 50000 + 2 * 750, saving_cents: 51500 - 46248 });
+check('no fee settings yet: the plain prices', stayAllDayAllIn(offer, null), { all_in_cents: 44900, separate_cents: 50000, saving_cents: 5100 });
+check('a pair that saves nothing never shows a negative saving',
+  stayAllDayAllIn({ ...offer, am_alone_cents: 20000, pm_alone_cents: 20000 }, null).saving_cents, 0);
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }
 console.log('\nall passed');

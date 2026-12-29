@@ -216,6 +216,9 @@ export default function Home() {
   const [highlightProgram, setHighlightProgram] = useState('');
   const [weeklyClasses, setWeeklyClasses] = useState([]); // recurring class_schedule (outside-registration tenants), safe public view
   const [loading, setLoading] = useState(true);
+  // The catalog read itself failed. A season link must not tell a family "no
+  // summer camps are open" when all we know is that we couldn't look.
+  const [catalogFailed, setCatalogFailed] = useState(false);
   // PHONE LAYOUT for the lean program cards. Mirrors QuickProgramBuilder's
   // `narrow` pattern (the only responsive convention in this inline-styled
   // codebase) rather than inventing a second one.
@@ -668,6 +671,7 @@ export default function Home() {
     setDistrictsById(dn);
     setSchools(sc || []);
     setPrograms(pg || []);
+    setCatalogFailed(!!pgRes.error);
     setVipBundles(bundles);
     setWeeklyClasses(wc || []);
     setLoading(false);
@@ -734,9 +738,11 @@ export default function Home() {
   const seasonSites = new Set(listedCamps.map((p) => p.program_location_id)).size;
   const seasonIntro = loading
     ? 'Finding open camps…'
-    : listedCamps.length === 0
-      ? 'No camps are open for this season right now.'
-      : `${listedCamps.length === 1 ? '1 camp' : `${listedCamps.length} camps`} at ${seasonSites === 1 ? '1 place' : `${seasonSites} places`}. Find your week and sign up.`;
+    : catalogFailed
+      ? 'We couldn’t load the camps just now.'
+      : listedCamps.length === 0
+        ? 'No camps are open for this season right now.'
+        : `${listedCamps.length === 1 ? '1 camp' : `${listedCamps.length} camps`} at ${seasonSites === 1 ? '1 place' : `${seasonSites} places`}. Find your week and sign up.`;
   // Out of the season view and onto the whole page, keeping anything else on
   // the address (an embedded page's own flag).
   function leaveSeason() {
@@ -933,7 +939,9 @@ export default function Home() {
       />
     ) : (
       <p className="mt-4 rounded-xl bg-j2s-purple-soft p-5 text-sm text-j2s-ink/80">
-        No {pageSeason.toLowerCase()} camps are open right now.
+        {catalogFailed
+          ? 'We couldn’t load the camps. Please refresh the page to try again.'
+          : `No ${pageSeason.toLowerCase()} camps are open right now.`}
       </p>
     )
   );
@@ -1114,7 +1122,9 @@ export default function Home() {
                 {org?.name} is still getting set up. Check back soon.
               </div>
             ) : allOpen.length === 0 ? (
-              <div style={{ color: '#6b6b6b', padding: '24px 0', textAlign: 'center' }}>No open programs yet. Check back soon.</div>
+              <div style={{ color: '#6b6b6b', padding: '24px 0', textAlign: 'center' }}>
+                {catalogFailed ? 'We couldn’t load this page’s programs. Please refresh the page to try again.' : 'No open programs yet. Check back soon.'}
+              </div>
             ) : (
               <>
                 {/* Only where there is something to search: a one-site provider

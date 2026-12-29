@@ -204,6 +204,15 @@ function ChoiceRow({ id, className = '', children, price, action }) {
   );
 }
 
+function FeeLine({ what, base, fee }) {
+  if (!(fee > 0)) return null;
+  return (
+    <p className="text-xs text-j2s-ink/70">
+      {formatMoney(base)} {what} + {formatMoney(fee)} enrops service fee
+    </p>
+  );
+}
+
 const BUTTON = '!px-5 !py-2.5 text-sm';
 
 function CampRow({ camp, price, note, dates, row, quote, highlighted, open, onToggle }) {
@@ -213,7 +222,7 @@ function CampRow({ camp, price, note, dates, row, quote, highlighted, open, onTo
   const label = [camp.curriculum, dates].filter(Boolean).join(', ');
   const detailsId = `camp-details-${camp.id}`;
   const who = [audienceLabel(camp), action === ACTION_WAITLIST ? 'Full, waitlist open' : null].filter(Boolean).join(' · ');
-  const hasDetails = !!(camp.short_description || quote?.quote_text);
+  const hasDetails = !!camp.short_description;
 
   return (
     <ChoiceRow
@@ -229,11 +238,7 @@ function CampRow({ camp, price, note, dates, row, quote, highlighted, open, onTo
               </span>
             )}
           </p>
-          {showFeeLine && feeOnCents(price.base_cents, feeConfig) > 0 && (
-            <p className="text-xs text-j2s-ink/70">
-              {formatMoney(price.base_cents)} camp + {formatMoney(feeOnCents(price.base_cents, feeConfig))} enrops service fee
-            </p>
-          )}
+          {showFeeLine && <FeeLine what="camp" base={price.base_cents} fee={feeOnCents(price.base_cents, feeConfig)} />}
           {note && <p className="text-xs font-semibold text-j2s-orange-dark">{note}</p>}
         </>
       )}
@@ -285,21 +290,21 @@ function CampRow({ camp, price, note, dates, row, quote, highlighted, open, onTo
       <PrereqLine text={camp.prerequisites} />
       {hasDetails && (
         <div id={detailsId} hidden={!open}>
-          {camp.short_description && (
-            <p className="mt-1 whitespace-pre-line text-sm leading-snug text-j2s-ink/80">{camp.short_description}</p>
-          )}
-          <TestimonialQuote quote={quote} />
+          <p className="mt-1 whitespace-pre-line text-sm leading-snug text-j2s-ink/80">{camp.short_description}</p>
         </div>
       )}
+      {/* Nor is this: a family's own words are what the provider put here to be read. */}
+      <TestimonialQuote quote={quote} />
     </ChoiceRow>
   );
 }
 
 function AllDayRow({ item, dates, row, showEnds }) {
-  const { timeZone, feeConfig, onRegister } = row;
+  const { timeZone, feeConfig, showFeeLine, onRegister } = row;
   const { am, pm } = item.stayAllDay;
   const offer = stayAllDayOffer(item, timeZone);
   const { all_in_cents: allIn, saving_cents: saving } = stayAllDayAllIn(offer, feeConfig);
+  const base = offer.leg_cents[0] + offer.leg_cents[1];
   const hours = formatClockRange(am.start_time, pm.end_time);
 
   return (
@@ -313,6 +318,7 @@ function AllDayRow({ item, dates, row, showEnds }) {
               <span className="ml-2 text-sm font-normal text-j2s-ink/60 line-through sm:ml-0 sm:block">{formatMoney(allIn + saving)}</span>
             )}
           </p>
+          {showFeeLine && <FeeLine what="for both camps" base={base} fee={allIn - base} />}
           {showEnds && offer.ends_on && (
             <p className="text-xs font-semibold text-j2s-orange-dark">{offer.label.replace(/^Stay All Day \(|\)$/g, '').replace(/^t/, 'T')}</p>
           )}
