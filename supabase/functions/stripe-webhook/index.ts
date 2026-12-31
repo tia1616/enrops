@@ -89,6 +89,7 @@ import { readChargeFeeFacts, FEE_REFUND_SOURCE_KEY, FEE_REFUND_REGISTRATION_KEY 
 import { runUpliftTrueUpForOrg } from '../_shared/upliftTrueUp.ts';
 import { feeReturnOutcome } from '../_shared/feeReturnOutcome.ts';
 import { allocateRefundAcrossRegistrations } from '../_shared/refundAllocation.ts';
+import { type OwnRefundRow, ownRefundTarget, resolveOwnRefund } from '../_shared/ownRefund.ts';
 import { sendRefundReceipt } from '../_shared/refundReceipt.ts';
 import { receiptFeeCents } from '../_shared/receiptFee.ts';
 import { cartFeeCents, decodeLineFees, LINE_FEE_METADATA_KEY } from '../_shared/cartFee.ts';
@@ -1471,15 +1472,23 @@ async function handleChargeRefunded(admin: SupabaseClient, event: Stripe.Event) 
   // never be paid back — silently, which is the worst version of it.
   // platform_fee_refunded_cents IS NOT NULL is the completion marker, and the
   // fee refund carries a stable idempotency key so re-running it is safe.
-  const { data: knownRows } = await admin
+  const { data: knownRows, error: knownErr } = await admin
     .from('refunds')
     .select('stripe_refund_id, registration_id, platform_fee_refunded_cents')
     .in('stripe_refund_id', succeeded.map((r) => r.id));
+  // An unreadable list is not an empty one. Read as empty, every finished refund
+  // looks new and the family is sent its receipt again. Throwing returns a 500,
+  // and Stripe redelivers.
+  if (knownErr) throw new Error(`could not read recorded refunds: ${knownErr.message}`);
   const known = new Set(
     ((knownRows ?? []) as Array<{ stripe_refund_id: string; registration_id: string; platform_fee_refunded_cents: number | null }>)
       .filter((r) => r.platform_fee_refunded_cents !== null)
       .map((r) => `${r.stripe_refund_id}:${r.registration_id}`),
   );
+
+  // Our own refunds that refund-registration is still writing. See the end of
+  // the loop: the event is handed back to Stripe rather than guessed at.
+  const inFlight: string[] = [];
 
   for (const refund of succeeded) {
     // ── is this OUR refund? ────────────────────────────────────────────────
@@ -1499,18 +1508,27 @@ async function handleChargeRefunded(admin: SupabaseClient, event: Stripe.Event) 
     // straight back to the operator — so this path only heals the row id and
     // never touches money.
     const ownRowId = (refund.metadata ?? {}).enrops_refund_id;
+    let ownRowToResume: OwnRefundRow | null = null;
     if (ownRowId) {
-      const { data: ownRow } = await admin
-        .from('refunds')
-        // platform_fee_refunded_cents is the completion marker - the same one
-        // `known` uses above - and decides whether we step aside or resume.
-        .select('id, stripe_refund_id, status, platform_fee_refunded_cents')
-        .eq('id', ownRowId)
-        .maybeSingle();
-      const own = ownRow as {
-        id: string; stripe_refund_id: string | null; status: string | null;
-        platform_fee_refunded_cents: number | null;
-      } | null;
+      // Waits a few seconds when the row is recent and unfinished, because that
+      // is refund-registration still running and not a call that died. Reading
+      // it as dead is what split one child's refund across a sibling and sent
+      // extra receipts. See _shared/ownRefund.ts.
+      const state = await resolveOwnRefund({
+        readRow: async () => {
+          const { data, error } = await admin
+            .from('refunds')
+            // platform_fee_refunded_cents is the completion marker - the same one
+            // `known` uses above - and decides whether we step aside or resume.
+            .select('id, registration_id, stripe_refund_id, status, platform_fee_refunded_cents')
+            .eq('id', ownRowId)
+            .maybeSingle();
+          if (error) throw new Error(`could not read refunds row ${ownRowId}: ${error.message}`);
+          return data as OwnRefundRow | null;
+        },
+        refundCreatedMs: (refund.created ?? 0) * 1000,
+      });
+      const own = state.kind === 'missing' ? null : state.row;
       if (own) {
         if (!own.stripe_refund_id) {
           // Writing the same value refund-registration is about to write is
@@ -1522,8 +1540,17 @@ async function handleChargeRefunded(admin: SupabaseClient, event: Stripe.Event) 
             .eq('id', own.id)
             .is('stripe_refund_id', null);
           if (healErr && (healErr as { code?: string }).code !== '23505') {
+            // Resuming needs this link: without it the insert below cannot
+            // collide with the row we already have, and writes a second one.
+            if (state.kind === 'resume') {
+              throw new Error(`could not link refunds row ${own.id}: ${healErr.message}`);
+            }
             console.error('[charge.refunded] could not link the in-app refund row:', healErr);
           }
+        }
+        if (state.kind === 'in_flight') {
+          inFlight.push(refund.id);
+          continue;
         }
         // STRIPE IS THE AUTHORITY ON WHETHER THE MONEY MOVED, and this event
         // says it did. Previously this branch linked the id and left `status`
@@ -1586,11 +1613,22 @@ async function handleChargeRefunded(admin: SupabaseClient, event: Stripe.Event) 
           `[charge.refunded] ${refund.id} is ours but its fee return never completed; resuming it here`,
         );
         // deliberate fall-through to the recording path below
+        ownRowToResume = own;
+      } else {
+        console.warn(`[charge.refunded] ${refund.id} claims refunds row ${ownRowId}, which does not exist`);
       }
-      console.warn(`[charge.refunded] ${refund.id} claims refunds row ${ownRowId}, which does not exist; treating as external`);
     }
 
-    const allocation = allocateRefundAcrossRegistrations(refund.amount ?? 0, slices);
+    // A refund enrops made belongs to the one registration it was made for. Only
+    // a refund made outside enrops is split across the charge.
+    const target = ownRefundTarget(
+      ownRowToResume,
+      (refund.metadata ?? {}).enrops_registration_id,
+      slices.map((s) => s.registrationId),
+    );
+    const allocation = target
+      ? [{ registrationId: target, amountCents: refund.amount ?? 0 }]
+      : allocateRefundAcrossRegistrations(refund.amount ?? 0, slices);
     const unrecorded = allocation.filter((a) => !known.has(`${refund.id}:${a.registrationId}`));
     if (unrecorded.length === 0) continue; // already handled — Enrops-initiated, or a replay
 
@@ -1623,8 +1661,16 @@ async function handleChargeRefunded(admin: SupabaseClient, event: Stripe.Event) 
         // is visible, but returns no fee and moves no payment_status until it
         // settles — see the status filter above.
         settled: refund.status === 'succeeded',
+        ownRowId: ownRowToResume?.id ?? null,
       });
     }
+  }
+
+  // Nothing was written for these. A non-200 makes Stripe redeliver, and by then
+  // the row is either finished (we step aside) or old enough to be a dead call
+  // (we resume it). Thrown last so every other refund above is still handled.
+  if (inFlight.length > 0) {
+    throw new Error(`enrops is still finishing ${inFlight.join(', ')}; redeliver`);
   }
 }
 
@@ -1647,6 +1693,8 @@ async function recordExternalRefund(
     reason: string | null;
     succeededAt: string;
     settled: boolean;
+    /** The refunds row when finishing a refund enrops started; null otherwise. */
+    ownRowId: string | null;
   },
 ) {
   const { data: regData } = await admin
@@ -2093,15 +2141,35 @@ async function recordExternalRefund(
     console.error('[charge.refunded] payment_status update failed (non-fatal):', statusErr);
   }
 
+  let receiptAlreadySent = false;
   // ── tell the family (v4 section 8) ─────────────────────────────────────
   // The operator refunded inside their own Stripe, so Stripe sent them its own
   // terse notice and nothing explained it. This is the same receipt the in-app
   // path sends, from the same renderer, so the family cannot get different copy
-  // depending on where the operator clicked. Only reached for genuinely
-  // external refunds: Enrops-initiated ones are recognised by metadata and
-  // skipped long before here, so there is no double send.
+  // depending on where the operator clicked. Reached for refunds made outside
+  // enrops, and for one of ours whose call died part-way. The second kind may
+  // already have sent its receipt before it died, so ask the send log first.
   try {
-    const { data: parentRow } = await admin
+    if (input.ownRowId) {
+      const { data: sentRows, error: sentErr } = await admin
+        .from('automation_run_recipients')
+        .select('id')
+        .eq('organization_id', reg.organization_id)
+        .eq('source', 'refund_receipt')
+        .eq('status', 'sent')
+        // refund-registration keys its receipt on its row ids, joined with '_'
+        // when one refund spans several payments; this handler keys on Stripe's.
+        .or(`context_key.like.*${input.ownRowId}*,context_key.eq.refunded:${input.stripeRefundId}`)
+        .limit(1);
+      // Unreadable: send. Hearing twice about a real refund is better than a
+      // family never hearing about it at all.
+      if (sentErr) console.error('[charge.refunded] could not check for an earlier receipt:', sentErr.message);
+      if (sentRows?.length) {
+        console.log(`[charge.refunded] receipt for ${input.stripeRefundId} already went out; not sending another`);
+        receiptAlreadySent = true;
+      }
+    }
+    const { data: parentRow } = receiptAlreadySent ? { data: null } : await admin
       .from('parents').select('email, first_name, last_name').eq('id', reg.parent_id).maybeSingle();
     const parent = parentRow as { email?: string; first_name?: string; last_name?: string } | null;
     if (parent?.email) {
