@@ -153,7 +153,9 @@ export default function PlanPage() {
         )}
         {onPro && (
           <p style={{ margin: "10px 0 0", color: MUTED, fontSize: 13 }}>
-            Manage billing opens Stripe, where you can update your card, get receipts or switch to Free.
+            Manage billing opens Stripe, where you can update your card and get receipts. {s.ends_at_period_end
+              ? "Changed your mind? You can keep Pro there too."
+              : "To switch to Free, end your plan there. You keep Pro until the time you've paid for is up."}
           </p>
         )}
       </section>
@@ -205,7 +207,7 @@ export default function PlanPage() {
               You don't have to do this yet. Everything stays included until {s.phase === "waiting" ? `you pick a plan after ${planDate(s.opens_on)}` : s.phase === "reached" ? "we ask you to pick a plan" : `you reach ${s.choose_at} paid registrations`}.
             </p>
           )}
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 18 }}>
             <button type="button" disabled={!!busy} onClick={chooseFree} style={btn(true)}>{busy === "free" ? "Moving…" : "Move to Free"}</button>
             <button type="button" disabled={!!busy} onClick={() => setConfirmFree(false)} style={btn(false)}>Not now</button>
           </div>
@@ -225,7 +227,7 @@ function PlanCard({ name, price, lead, items, current, children }) {
       </div>
       <div style={{ fontSize: 22, fontWeight: 700, color: INK, margin: "4px 0 12px" }}>{price}</div>
       <div style={{ fontSize: 14, fontWeight: 600, color: INK }}>{lead}</div>
-      <ul style={{ margin: "6px 0 16px", paddingLeft: 20, color: INK, fontSize: 14, lineHeight: 1.7 }}>
+      <ul style={{ margin: "6px 0 16px", paddingLeft: 20, listStyle: "disc", color: INK, fontSize: 14, lineHeight: 1.7 }}>
         {items.map((i) => <li key={i}>{i}</li>)}
       </ul>
       {children}
