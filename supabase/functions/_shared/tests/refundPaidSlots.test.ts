@@ -40,6 +40,25 @@ Deno.test('single-pay registration (no instalment rows) still uses the registrat
   assertEquals(got, [{ pi: 'pi_single', amount: 29900, sortKey: 1, chargeAccountId: null }]);
 });
 
+Deno.test('single-pay registration already part refunded can be refunded again', () => {
+  // The slot is what was PAID, not what is left: the caller subtracts earlier
+  // refunds itself, so netting them here would subtract them twice.
+  const got = paidPaymentSlots([], {
+    payment_status: 'partial', stripe_payment_intent_id: 'pi_single', amount_cents: 29900, stripe_charge_account_id: 'acct_x',
+  });
+  assertEquals(got, [{ pi: 'pi_single', amount: 29900, sortKey: 1, chargeAccountId: 'acct_x' }]);
+});
+
+Deno.test('an unpaid plan leg marked partial still does not borrow the sibling leg\'s charge', () => {
+  const got = paidPaymentSlots(
+    [{ installment_number: 2, amount_cents: 24000, status: 'pending', stripe_payment_intent_id: null }],
+    { payment_status: 'partial', stripe_payment_intent_id: SHARED_PI, amount_cents: 24000 },
+  );
+  assertEquals(got, []);
+});
+
 Deno.test('single-pay registration that is not paid has nothing to refund', () => {
-  assertEquals(paidPaymentSlots([], { payment_status: 'pending', stripe_payment_intent_id: 'pi_x', amount_cents: 29900 }), []);
+  for (const payment_status of ['pending', 'unpaid', null]) {
+    assertEquals(paidPaymentSlots([], { payment_status, stripe_payment_intent_id: 'pi_x', amount_cents: 29900 }), []);
+  }
 });
