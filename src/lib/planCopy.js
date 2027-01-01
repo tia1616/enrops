@@ -45,7 +45,7 @@ export function planNotice(s) {
         body: "Nothing changes today. We'll email you when it's time to pick a plan.", cta: "See the plans" };
     case "waiting":
       return { tone: "info", title: `You passed ${s.choose_at} paid registrations`,
-        body: `Nothing changes while your enrollment is open. You'll pick a plan starting ${planDate(s.opens_on)}.`, cta: "See the plans" };
+        body: `Your enrollment is open, so nothing changes now. You'll pick a plan starting ${planDate(s.opens_on)}.`, cta: "See the plans" };
     case "choose":
     case "overdue":
       return { tone: "warning", title: s.deadline ? `Pick your plan by ${planDate(s.deadline)}` : "It's time to pick your plan",
@@ -78,7 +78,7 @@ export function planStatus(s) {
     }
     if (s.phase === "waiting") {
       return { title: "Everything is included right now",
-        body: `You've passed ${s.choose_at} paid registrations. Nothing changes while your enrollment is open. You'll pick a plan starting ${planDate(s.opens_on)}.` };
+        body: `You've passed ${s.choose_at} paid registrations. Your enrollment is open, so nothing changes now. You'll pick a plan starting ${planDate(s.opens_on)}.` };
     }
     if (s.phase === "choose" || s.phase === "overdue") {
       return { title: s.deadline ? `Pick your plan by ${planDate(s.deadline)}` : "It's time to pick your plan",

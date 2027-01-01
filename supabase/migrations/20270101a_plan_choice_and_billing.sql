@@ -4,7 +4,8 @@
 --   - A new business has everything on until it reaches 50 paid registrations.
 --   - It gets a heads-up at 40.
 --   - At 50 it chooses Pro ($99/mo or $990/yr) or Free. If enrollment is open when
---     it reaches 50, the choice waits until the classes then on sale have started.
+--     it reaches 50, the choice waits until the classes then on sale have started,
+--     60 days at most (Arielle 2027-01-01).
 --   - No choice = Free, never charged. Registration never stops on any plan.
 --
 -- HOW. organizations.platform_plan already answers "what can this business do", so
@@ -32,6 +33,7 @@ insert into public.platform_settings (key, value) values ('plan_choice', jsonb_b
   'choose_at', 50,
   'heads_up_at', 40,
   'days_to_choose', 14,
+  'max_wait_days', 60,
   'pro_monthly_cents', 9900,
   'pro_yearly_cents', 99000))
 on conflict (key) do nothing;
@@ -157,7 +159,7 @@ begin
     select * into b from organization_plan_billing x where x.organization_id = o.id;
     if b.reached_at is null and v_count >= (plan_choice_setting('choose_at'))::int then
       insert into organization_plan_billing as t (organization_id, reached_at, choice_opens_on)
-      values (o.id, now(), greatest(v_today, coalesce((
+      values (o.id, now(), least(v_today + (plan_choice_setting('max_wait_days'))::int, coalesce((
         select max(p.first_session_date) from programs p
          where p.organization_id = o.id and p.status = 'open' and p.first_session_date > v_today
            and not coalesce(p.runs_own_registration, false)), v_today)))

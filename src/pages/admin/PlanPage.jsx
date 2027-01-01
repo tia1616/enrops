@@ -181,7 +181,10 @@ export default function PlanPage() {
                   {busy === "checkout" ? "Opening Stripe…" : "Choose Pro"}
                 </button>
               )}
-              {!onPro && <p style={fine}>You're charged today, then every {yearly ? "year" : "month"}. Payments aren't refunded, and you can switch to Free any time.</p>}
+              {/* The refund rule is section 5d of the enrops Terms (Arielle 2027-01-01). */}
+              {!onPro && <p style={fine}>{yearly
+                ? "You're charged today, then every year. Not for you? Email hello@enrops.com within 14 days of your first yearly payment for a full refund. After that, payments aren't refunded. You can switch to Free any time."
+                : "You're charged today, then every month. Payments aren't refunded, and you can switch to Free any time."}</p>}
             </PlanCard>
             <PlanCard name="Free" current={onFree} price="$0" lead="Includes:" items={FREE_INCLUDES}>
               {s.plan === "trial" && (
