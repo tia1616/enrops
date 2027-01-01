@@ -203,7 +203,7 @@ export default function PlanPage() {
             Nothing you set up is deleted, and registration keeps running.
           </p>
           {s.phase !== "choose" && s.phase !== "overdue" && (
-            <p style={{ color: INK, fontSize: 15, lineHeight: 1.5 }}>
+            <p style={{ color: INK, fontSize: 15, lineHeight: 1.5, margin: "12px 0 0" }}>
               You don't have to do this yet. Everything stays included until {s.phase === "waiting" ? `you pick a plan after ${planDate(s.opens_on)}` : s.phase === "reached" ? "we ask you to pick a plan" : `you reach ${s.choose_at} paid registrations`}.
             </p>
           )}
