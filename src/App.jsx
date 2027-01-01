@@ -87,6 +87,7 @@ const AdminSettings = lazy(() => import('./pages/admin/AdminSettings.jsx'));
 const SurveySettings = lazy(() => import('./pages/admin/SurveySettings.jsx'));
 const RegistrationQuestions = lazy(() => import('./pages/admin/RegistrationQuestions.jsx'));
 const WaiverManager = lazy(() => import('./pages/admin/WaiverManager.jsx'));
+const PlanPage = lazy(() => import('./pages/admin/PlanPage.jsx'));
 const EmailSenderSettings = lazy(() => import('./pages/admin/EmailSenderSettings.jsx'));
 const BackgroundCheckSettings = lazy(() => import('./pages/admin/BackgroundCheckSettings.jsx'));
 const ProviderDocuments = lazy(() => import('./pages/admin/ProviderDocuments.jsx'));
@@ -443,6 +444,7 @@ export default function App() {
         <Route path="registration-questions" element={<RegistrationQuestions />} />
         <Route path="waivers" element={<WaiverManager />} />
         <Route path="email-sender" element={<EmailSenderSettings />} />
+        <Route path="plan" element={<PlanPage />} />
         <Route path="pay-rates" element={<InstructorRoute><PayRatesSettings /></InstructorRoute>} />
         <Route path="background-checks" element={<BackgroundCheckSettings />} />
         <Route path="partner-documents" element={<ProviderDocuments />} />

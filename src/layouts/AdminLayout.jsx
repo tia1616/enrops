@@ -12,6 +12,7 @@ import FeedbackWidget from "../components/feedback/FeedbackWidget.jsx";
 import HelpTour from "../components/HelpTour.jsx";
 import EnnieChat from "../components/ennie/EnnieChat.jsx";
 import AnnouncementBanner from "../components/feedback/AnnouncementBanner.jsx";
+import PlanNotice from "../components/PlanNotice.jsx";
 import { getPermissions } from "../lib/permissions";
 import { canManageInstructors } from "../lib/entitlements.js";
 import PortalSwitcher from "../components/PortalSwitcher.jsx";
@@ -180,7 +181,7 @@ const NAV = [
   // /admin/branding by URL — previously they could view it read-only via
   // members_read_branding while their save would fail at RLS, i.e. a page they could
   // reach but not use. One viewer exists on prod. Same posture as /admin/email-sender.
-  { to: "/admin/settings", label: "Settings", gate: "settings", match: ["/admin/settings", "/admin/waivers", "/admin/survey-settings", "/admin/pay-rates", "/admin/email-sender", "/admin/branding", "/admin/instructor-documents", "/admin/registration-questions", "/admin/background-checks", "/admin/training"] }, // owner/admin only
+  { to: "/admin/settings", label: "Settings", gate: "settings", match: ["/admin/settings", "/admin/waivers", "/admin/survey-settings", "/admin/pay-rates", "/admin/email-sender", "/admin/branding", "/admin/instructor-documents", "/admin/registration-questions", "/admin/background-checks", "/admin/training", "/admin/plan"] }, // owner/admin only
   { to: "/admin/team", label: "Team", gate: "team" },             // owner/admin only
   // The provider guides (src/content/guides). Ungated: every role on every plan
   // can read how enrops works, and it is static text with no data behind it.
@@ -1063,6 +1064,7 @@ export default function AdminLayout() {
         {/* Main */}
         <main data-admin-main style={{ padding: "28px 36px", maxWidth: 1200 }}>
           <AnnouncementBanner />
+          {perm.canManageSettings && <PlanNotice org={org} />}
           {/* The starter cancellation-policy notice used to sit here, in the
               shell, so it appeared above every admin page. That was the bug:
               a disclosure with nothing to do with the screen you were on read

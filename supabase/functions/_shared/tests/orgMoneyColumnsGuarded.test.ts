@@ -90,6 +90,7 @@ const MUST_BE_AUDITED = [
   'platform_fee_override_until',
   'platform_fee_cents',
   'platform_monthly_cents',
+  'platform_plan',
   'stripe_fee_payer',
   'stripe_charge_model',
   'stripe_pending_account_id',

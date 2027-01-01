@@ -371,3 +371,17 @@ verify_jwt = true
 # caller is a member of the organization (the anon key satisfies verify_jwt).
 [functions.ennie-help]
 verify_jwt = true
+
+# The Plan page's own actions. TRUE: a signed-in owner or admin, whose role in the
+# business the function checks itself.
+[functions.plan-billing]
+verify_jwt = true
+
+# Stripe calls this with a signature, not a JWT. Checked against
+# PLAN_BILLING_WEBHOOK_SECRET; its own endpoint, separate from stripe-webhook.
+[functions.plan-billing-webhook]
+verify_jwt = false
+
+# Daily, from pg_cron with X-Cron-Secret, which the function checks itself.
+[functions.plan-billing-cron]
+verify_jwt = false

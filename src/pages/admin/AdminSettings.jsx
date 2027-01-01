@@ -194,6 +194,14 @@ export default function AdminSettings() {
         {org?.uses_enrops_registration !== false && <LateJoinSettingsCard org={org} setOrg={setOrg} />}
       </SettingsGroup>
 
+      {isLean && (
+        <SettingsGroup title="Your plan" intro="What you have on enrops, and what it costs.">
+          <SettingsRow title="Plan & billing" to="/admin/plan">
+            See your plan, switch, or update your card.
+          </SettingsRow>
+        </SettingsGroup>
+      )}
+
       <SettingsGroup title="Emails & photos" intro="What families get from you after they sign up.">
         {/* Title matches the destination page's own h1 ("Email sender"):
             NO_TENANT_INBOX_MESSAGE tells an operator to find it from Settings.

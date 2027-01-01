@@ -24,7 +24,7 @@ import { json } from './instructor.ts';
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.39.0';
 
 /** Mirrors FULL_ACCESS_PLANS in src/lib/entitlements.js. */
-const FULL_ACCESS_PLANS = new Set(['founding', 'enterprise']);
+const FULL_ACCESS_PLANS = new Set(['founding', 'enterprise', 'trial', 'pro']);
 
 export type CommsLevel = 'full' | 'registration_only';
 
@@ -35,6 +35,27 @@ export function commsLevelFor(
   // Non-lean orgs (J2S / legacy_own_platform) have always had the whole surface.
   if (org?.instructor_pay_model !== 'enrops_platform') return 'full';
   return FULL_ACCESS_PLANS.has(org?.platform_plan ?? '') ? 'full' : 'registration_only';
+}
+
+/**
+ * Automations that send on every plan: REGISTRATION_AUTOMATION_KEYS plus
+ * ALWAYS_LISTED_AUTOMATION_KEYS in src/lib/entitlements.js (a test compares them).
+ */
+export const EVERY_PLAN_AUTOMATION_KEYS = new Set([
+  'thank_you', 'welcome_afterschool', 'welcome_camp', 'no_school_day',
+  'class_photos', 'installment_reminder', 'final_class_photo',
+]);
+
+/**
+ * May this automation send for this org? A business that moves to Free keeps its
+ * saved automations but can no longer see them, and must never have email going
+ * out that it cannot find or switch off.
+ */
+export function automationAllowed(
+  org: { instructor_pay_model?: string | null; platform_plan?: string | null } | null,
+  templateKey: string,
+): boolean {
+  return commsLevelFor(org) === 'full' || EVERY_PLAN_AUTOMATION_KEYS.has(templateKey);
 }
 
 /**

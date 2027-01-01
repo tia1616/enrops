@@ -29,19 +29,19 @@
 // the price in organizations.platform_monthly_cents (9900). That column already
 // exists on every org and is 0 everywhere today. Access is untouched.
 //
-// No automatic expiry is modelled and none should be: there is no subscription
-// billing here, so a cron-driven downgrade would silently strip Comms from a
-// live operator mid-term and stop their families' emails.
+// A founding deal never expires by itself. 'trial' and 'pro' DO end (20270101a,
+// plan-billing-cron): a trial business is emailed and given time to choose first,
+// and a Pro business moves to 'free' when its Stripe subscription ends.
 
-// Plans whose orgs get the whole product. 'founding' is the free-until-agreed
-// early-partner deal.
+// Plans whose orgs get the whole product. 'founding' is the early-partner deal,
+// 'trial' is a new business that has not reached the Pro or Free choice yet.
 //
 // Note what this does NOT cover: a LEAN org on any other plan gets the reduced
 // tier, and that includes 'pilot'. The internal Enrops org and the demo tenants
 // are lean+pilot, so they see the registration_only surface too. That is correct
 // for a demo of the standard tier and wrong for demoing the full one — move the
 // org to 'founding' for the day if a full-surface demo is needed.
-const FULL_ACCESS_PLANS = new Set(["founding", "enterprise"]);
+const FULL_ACCESS_PLANS = new Set(["founding", "enterprise", "trial", "pro"]);
 
 /**
  * What this org is entitled to. Pure — takes the org row, returns a plain

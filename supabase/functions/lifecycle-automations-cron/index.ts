@@ -90,7 +90,7 @@ import { abandonedResumeUrl } from "./abandonedResumeUrl.ts";
 import { formatChildNameList } from "../_shared/childNameList.ts";
 import { photoDaysToNotify, classPhotoRecipients, PHOTO_LOOKBACK_DAYS, type EnrolledReg } from "./classPhotosAudience.ts";
 import { finalPhotoFire, teachersOnDay, type LeadAssignment, type SettledSub } from "./finalPhotoReminder.ts";
-import { commsLevelFor } from "../_shared/entitlements.ts";
+import { automationAllowed, commsLevelFor } from "../_shared/entitlements.ts";
 import { hmacBase64Url } from "../_shared/hmac.ts";
 import { assertRole, getCaller, hasCronSecret, isPlatformAdmin, isServiceRoleCaller } from "../_shared/assertRole.ts";
 import {
@@ -193,7 +193,7 @@ interface AutomationRow {
   template: TemplateRow;
   // timezone drives what "today" means for this org's audience windows — a
   // sweep runs at every hour of the day, so UTC is not good enough.
-  org: { id: string; slug: string; name: string; timezone: string | null };
+  org: { id: string; slug: string; name: string; timezone: string | null; instructor_pay_model?: string | null; platform_plan?: string | null };
 }
 
 interface TestSendParams {
@@ -586,7 +586,7 @@ serve(async (req) => {
         default_subject, default_body, default_timing, time_saved_minutes_per_send, is_v1_enabled,
         audience, default_withdrawn_subject, default_withdrawn_body
       ),
-      org:organizations!inner ( id, slug, name, timezone )
+      org:organizations!inner ( id, slug, name, timezone, instructor_pay_model, platform_plan )
     `)
     .eq("enabled", true)
     .eq("template.is_v1_enabled", true);
@@ -603,6 +603,7 @@ serve(async (req) => {
     // In event mode, only run Welcome workflows — other triggers are time-based.
     if (eventRegistrationId && a.template.trigger_type !== "days_before_first_session") continue;
     if (onlyTemplateKey && a.template.key !== onlyTemplateKey) continue;
+    if (!automationAllowed(a.org, a.template.key)) continue; // not on this plan
     if (sweepWelcome) {
       // Welcome is the only trigger that needs to react within minutes. Every
       // other one is anchored to a date, so the daily run is the right cadence

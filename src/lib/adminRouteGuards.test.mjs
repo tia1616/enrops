@@ -94,6 +94,10 @@ const BARE_ROUTES = new Set([
   'finances', 'discounts', 'camp-pricing', 'team', 'time-saved', 'settings', 'survey-settings',
   'registration-questions', 'waivers', 'email-sender',
   'background-checks', 'training', 'branding',
+  // plan (2027-01-01): a business on Free must reach it to switch to Pro, so no
+  // entitlement wrapper. Role is in Settings' `match` list, and plan_summary() and
+  // the plan-billing function each check owner/admin again.
+  'plan',
   // partner-documents (2026-10-12): every provider with a partner needs it, so
   // no entitlement wrapper. Role IS gated: it is its own nav item with
   // gate "settings" in AdminLayout (owner/admin; moved out of Settings'

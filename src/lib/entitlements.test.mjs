@@ -92,6 +92,22 @@ eq('...and neither does a lean org whose plan went missing',
 eq('families is always first', commsAudiencesFor(LEAN_FOUNDING)[0], 'families');
 eq('no duplicates', new Set(commsAudiencesFor(LEGACY)).size, commsAudiencesFor(LEGACY).length);
 
+// --- the trial and Pro (20270101a) ---
+for (const p of ['trial', 'pro']) {
+  const org = { instructor_pay_model: 'enrops_platform', platform_plan: p };
+  eq(`${p}: everything is on`, [entitlementsFor(org).comms, canManageInstructors(org), canReachCommsTab(org, 'marketing')], ['full', true, true]);
+}
+eq('free: registration tier', entitlementsFor({ instructor_pay_model: 'enrops_platform', platform_plan: 'free' }).comms, 'registration_only');
+
+// The server keeps its own copy of these sets; read it so they cannot drift.
+const serverSrc = readFileSync(new URL('../../supabase/functions/_shared/entitlements.ts', import.meta.url), 'utf8');
+const serverSet = (name) => [...serverSrc.match(new RegExp(`${name} = new Set\\(\\[([^\\]]*)\\]`))[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
+const webSrc = readFileSync(new URL('./entitlements.js', import.meta.url), 'utf8');
+eq('full-access plans match the server', serverSet('FULL_ACCESS_PLANS'),
+   [...webSrc.match(/FULL_ACCESS_PLANS = new Set\(\[([^\]]*)\]/)[1].matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).sort());
+eq('every-plan automations match the server', serverSet('EVERY_PLAN_AUTOMATION_KEYS'),
+   [...REGISTRATION_AUTOMATION_KEYS, ...ALWAYS_LISTED_AUTOMATION_KEYS].sort());
+
 // --- tab reachability (the route guards read this) ---
 eq('standard: contacts reachable',    canReachCommsTab(LEAN_STANDARD, 'contacts'), true);
 eq('standard: automations reachable', canReachCommsTab(LEAN_STANDARD, 'automations'), true);
