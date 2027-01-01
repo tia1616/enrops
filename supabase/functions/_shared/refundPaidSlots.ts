@@ -52,7 +52,12 @@ export function paidPaymentSlots(
       chargeAccountId: inst.stripe_charge_account_id ?? null,
     }));
   }
-  if (installments.length === 0 && reg.payment_status === 'paid' && reg.stripe_payment_intent_id) {
+  // 'partial' means PART REFUNDED, so the money was collected. Accepting only
+  // 'paid' made the first partial refund hide the payment: the panel said
+  // "Paid $0.00" and no second refund was possible. What is left is the caller's
+  // job (registration_available_cents), so this returns the full amount paid.
+  const collected = reg.payment_status === 'paid' || reg.payment_status === 'partial';
+  if (installments.length === 0 && collected && reg.stripe_payment_intent_id) {
     return [{
       pi: reg.stripe_payment_intent_id,
       amount: reg.amount_cents ?? 0,
