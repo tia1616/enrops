@@ -151,7 +151,7 @@ export default function PlanPage() {
             {busy === "portal" ? "Opening…" : s.subscription_status === "past_due" ? "Update your card" : "Manage billing"}
           </button>
         )}
-        {onPro && (
+        {onPro && s.has_customer && s.subscription_status !== "past_due" && (
           <p style={{ margin: "10px 0 0", color: MUTED, fontSize: 13 }}>
             Manage billing opens Stripe, where you can update your card and get receipts. {s.ends_at_period_end
               ? "Changed your mind? You can keep Pro there too."
