@@ -111,6 +111,7 @@ import { loadOrgBrand, formatFromAddress } from '../_shared/orgBrand.ts';
 import { isEmailAllowed } from '../_shared/emailGuard.ts';
 import { sendRefundReceipt } from '../_shared/refundReceipt.ts';
 import { paidPaymentSlots } from '../_shared/refundPaidSlots.ts';
+import { creditLegShare } from '../_shared/creditLegShare.ts';
 import { logTransactionalSend, formatSendError } from '../_shared/sendLog.ts';
 import { maybeAlertOperatorFlagged } from '../_shared/operatorFlagAlert.ts';
 import { alertMarginShortfall } from '../_shared/marginShortfallAlert.ts';
@@ -1623,11 +1624,13 @@ serve(async (req: Request) => {
       // on a part credit made the two buttons disagree by real money: on a $400
       // class funded $240 credit + $160 card with half retained, refunding $80
       // returned $200 while crediting $80 returned $320.
-      const creditLegShare = eligible > 0
-        ? Math.min(creditOnThisReg, Math.round((creditOnThisReg * creditedCents) / eligible))
-        : creditOnThisReg;
+      const creditLegShareCents = creditLegShare({
+        returnableCents: creditReturnable,
+        creditedCents,
+        eligibleCents: eligible,
+      });
       const [creditLegRestored, creditLegFailed] =
-        await restoreCreditLeg(creditLegShare, 'returned when this registration was credited instead of refunded');
+        await restoreCreditLeg(creditLegShareCents,'returned when this registration was credited instead of refunded');
 
       const { pausedRows, pauseError, cancelError } =
         await stopChargesAndCancel(supabase, registrationId, nowIso);
@@ -1693,7 +1696,7 @@ serve(async (req: Request) => {
         // The SHARE, not the whole leg - and only when there was one, so a
         // transport error on a registration that used no credit cannot make the
         // drawer announce "$0.00 could not be returned".
-        credit_restore_failed_cents: creditLegFailed && creditLegShare > 0 ? creditLegShare : undefined,
+        credit_restore_failed_cents: creditLegFailed && creditLegShareCents > 0 ? creditLegShareCents : undefined,
         // What the ledger holds. On a retry answered by the function's own
         // idempotency branch this is the ORIGINAL amount, not the one this
         // request asked for - and the drawer repeats this number to the
