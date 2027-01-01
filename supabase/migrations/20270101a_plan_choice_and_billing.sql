@@ -46,7 +46,6 @@ create table public.organization_plan_billing (
   chosen_by uuid,                    -- null when nobody chose and it moved to Free by itself
   stripe_customer_id text unique,
   stripe_subscription_id text unique,
-  checkout_session_id text,
   subscription_status text,
   billing_interval text check (billing_interval in ('month','year')),
   current_period_end timestamptz,
@@ -109,13 +108,27 @@ end $$;
 revoke all on function public.plan_choice_setting(text) from public, anon, authenticated;
 grant execute on function public.plan_choice_setting(text) to service_role;
 
+-- Today for a business. organizations.timezone has no CHECK, and one bad value must
+-- not stop the nightly job for everybody else.
+create function public.plan_today(p_timezone text) returns date
+language plpgsql stable set search_path = public, pg_temp as $$
+begin
+  return (now() at time zone coalesce(p_timezone, 'America/Los_Angeles'))::date;
+exception when invalid_parameter_value then
+  return (now() at time zone 'America/Los_Angeles')::date;
+end $$;
+revoke all on function public.plan_today(text) from public, anon, authenticated;
+grant execute on function public.plan_today(text) to service_role;
+
 -- Where a trial business stands today. Shared by the screen and the nightly job,
--- so a notice can never disagree with an email.
---   none | heads_up | waiting | choose | overdue
+-- so a notice can never disagree with an email. 'reached' lasts only until the next
+-- nightly run, which works out when the choice opens.
+--   none | heads_up | reached | waiting | choose | overdue
 create function public.plan_trial_phase(p_count int, p_reached timestamptz, p_opens date, p_deadline date, p_today date)
 returns text language sql stable security definer set search_path = public, pg_temp as $$
   select case
     when p_reached is null and p_count < (plan_choice_setting('heads_up_at'))::int then 'none'
+    when p_reached is null and p_count >= (plan_choice_setting('choose_at'))::int then 'reached'
     when p_reached is null then 'heads_up'
     when p_today < p_opens then 'waiting'
     when p_deadline is null or p_today <= p_deadline then 'choose'  -- the deadline day is theirs
@@ -138,7 +151,7 @@ begin
        and org.instructor_pay_model = 'enrops_platform' and not coalesce(org.is_internal, false)
        and (p_org is null or org.id = p_org)
   loop
-    v_today := coalesce(p_today, (now() at time zone coalesce(o.timezone, 'America/Los_Angeles'))::date);
+    v_today := coalesce(p_today, plan_today(o.timezone));
     v_count := org_paid_registration_count(o.id);
     b := null;
     select * into b from organization_plan_billing x where x.organization_id = o.id;
@@ -177,8 +190,7 @@ language plpgsql security definer set search_path = public, pg_temp as $$
 declare v date;
 begin
   update organization_plan_billing b
-     set choice_deadline = coalesce(p_today, (now() at time zone coalesce(o.timezone, 'America/Los_Angeles'))::date)
-                           + (plan_choice_setting('days_to_choose'))::int,
+     set choice_deadline = coalesce(p_today, plan_today(o.timezone)) + (plan_choice_setting('days_to_choose'))::int,
          updated_at = now()
     from organizations o
    where b.organization_id = p_org and o.id = p_org and b.choice_deadline is null;
@@ -195,12 +207,12 @@ create function public.end_trial_on_free(p_org uuid, p_by uuid default null, p_t
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare v_plan text; v_tz text; v_deadline date;
 begin
-  select platform_plan, coalesce(timezone, 'America/Los_Angeles') into v_plan, v_tz
+  select platform_plan, timezone into v_plan, v_tz
     from organizations where id = p_org for update;
   if v_plan is distinct from 'trial' then return false; end if;
   if p_by is null then
     select choice_deadline into v_deadline from organization_plan_billing where organization_id = p_org;
-    if v_deadline is null or coalesce(p_today, (now() at time zone v_tz)::date) <= v_deadline then return false; end if;
+    if v_deadline is null or coalesce(p_today, plan_today(v_tz)) <= v_deadline then return false; end if;
   end if;
   update organizations set platform_plan = 'free' where id = p_org;
   insert into organization_plan_billing as t (organization_id, chosen_at, chosen_by) values (p_org, now(), p_by)
@@ -256,10 +268,15 @@ begin
     elsif v_plan = 'pro' then plan_after := 'free';
     end if;
   end if;
+  -- An ended subscription clears the price only as Pro ends. It is re-read every
+  -- night, and must not wipe a price somebody agreed by hand afterwards.
   update organizations
      set platform_plan = plan_after,
-         platform_monthly_cents = case when not v_on then 0
-           when p_interval = 'year' then round(p_amount_cents / 12.0)::int else p_amount_cents end
+         platform_monthly_cents = case
+           when v_on and p_interval = 'year' then round(p_amount_cents / 12.0)::int
+           when v_on then p_amount_cents
+           when v_plan = 'pro' then 0
+           else platform_monthly_cents end
    where id = p_org;
   return next;
 end $$;
@@ -272,12 +289,13 @@ language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare o record; b organization_plan_billing; v_count int; v_today date; v_offered boolean;
 begin
   if not can_admin_org(p_org) then raise exception 'not allowed' using errcode = '42501'; end if;
-  select platform_plan, instructor_pay_model, timezone into o from organizations where id = p_org;
+  select platform_plan, instructor_pay_model, timezone, status, is_internal into o from organizations where id = p_org;
   select * into b from organization_plan_billing where organization_id = p_org;
   v_offered := (plan_choice_setting('enabled'))::boolean
-    and o.instructor_pay_model = 'enrops_platform' and o.platform_plan not in ('founding','enterprise');
+    and o.instructor_pay_model = 'enrops_platform' and o.platform_plan not in ('founding','enterprise')
+    and o.status = 'active' and not coalesce(o.is_internal, false);
   v_count := org_paid_registration_count(p_org);
-  v_today := (now() at time zone coalesce(o.timezone, 'America/Los_Angeles'))::date;
+  v_today := plan_today(o.timezone);
   return jsonb_build_object(
     'plan', o.platform_plan,
     'offered', v_offered,

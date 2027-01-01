@@ -42,14 +42,39 @@ export function checkoutParams(a: {
     }],
     metadata,
     subscription_data: { metadata },
-    success_url: `${a.siteUrl}/admin/plan?checkout=done`,
-    cancel_url: `${a.siteUrl}/admin/plan`,
+    // Cards only: a bank debit takes days to clear, and Pro turns on right away.
+    payment_method_types: ['card' as const],
+    success_url: planUrl(a.siteUrl, a.orgId, 'checkout'),
+    cancel_url: planUrl(a.siteUrl, a.orgId),
   };
+}
+
+/** The one checkout to keep. Ties go to the id, so two callers always agree. */
+export function newestSession(open: Array<{ id: string; created: number }>): string | null {
+  return [...open].sort((a, b) => b.created - a.created || (a.id < b.id ? 1 : -1))[0]?.id ?? null;
 }
 
 /** True while the business should have Pro. Mirrors apply_plan_subscription. */
 export function subscriptionIsOn(status: string | null | undefined): boolean {
   return status === 'active' || status === 'trialing' || status === 'past_due';
+}
+
+/**
+ * The one subscription that says what a business has, out of everything its Stripe
+ * customer has ever had: a live one, else the one we already know, else the newest.
+ * `live` above 1 means it is paying twice.
+ */
+// deno-lint-ignore no-explicit-any
+export function currentSubscription(subs: any[], knownId: string | null): { id: string | null; live: number } {
+  const ours = subs.filter((s) => readSubscription(s).orgId && !['incomplete', 'incomplete_expired'].includes(s.status))
+    .sort((a, b) => b.created - a.created);
+  const live = ours.filter((s) => subscriptionIsOn(s.status));
+  return { id: (live[0] ?? ours.find((s) => s.id === knownId) ?? ours[0])?.id ?? null, live: live.length };
+}
+
+/** The Plan page of one business. Someone in two businesses must land on the right one. */
+export function planUrl(siteUrl: string, orgId: string, back?: 'checkout' | 'billing'): string {
+  return `${siteUrl}/admin/plan?org=${orgId}${back ? `&${back}=done` : ''}`;
 }
 
 export interface SubscriptionFacts {
@@ -113,6 +138,7 @@ export type NoticeKind =
 
 export interface NoticeFacts {
   businessName: string;
+  orgId: string;
   siteUrl: string;
   paidCount?: number;
   chooseAt?: number;
@@ -225,7 +251,7 @@ function copyFor(kind: NoticeKind, f: NoticeFacts): { subject: string; paragraph
 
 export function renderPlanEmail(kind: NoticeKind, f: NoticeFacts): { subject: string; html: string; text: string } {
   const { subject, paragraphs, button } = copyFor(kind, f);
-  const url = `${f.siteUrl}/admin/plan`;
+  const url = planUrl(f.siteUrl, f.orgId);
   const closing = 'Questions? Just reply to this email.';
   const p = (s: string) =>
     `<p style="margin:0 0 16px;font-size:16px;color:#1a1a1a;line-height:1.6;">${esc(s)}</p>`;

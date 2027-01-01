@@ -18,10 +18,11 @@ const RULE = "#e2dfd5";
 
 const ERRORS = {
   already_subscribed: "You already have Pro, so you weren't charged again.",
+  checkout_elsewhere: "Someone else on your team just opened the payment page. Check with them, then try again if they didn't finish.",
   on_pro: "You're on Pro. To switch to Free, use Manage billing.",
   plan_not_self_serve: "Your plan is set up with enrops directly. Email hello@enrops.com to change it.",
 };
-const FALLBACK = "That didn't work, and nothing was charged. Please try again, or email hello@enrops.com.";
+const FALLBACK = "That didn't work. Please try again, or email hello@enrops.com.";
 
 async function callBilling(orgId, action, extra = {}) {
   const { data, error } = await supabase.functions.invoke("plan-billing", {
@@ -56,21 +57,26 @@ export default function PlanPage() {
     return data;
   }, [orgId, setOrg]);
 
+  // Back from Stripe: from paying (checkout) or from the billing page (billing).
   const justPaid = params.get("checkout") === "done";
+  const fromStripe = justPaid || params.get("billing") === "done";
   useEffect(() => {
     if (!orgId) return undefined;
     let live = true;
     (async () => {
-      if (justPaid) {
+      if (fromStripe) {
         setBusy("sync");
         try { await callBilling(orgId, "sync"); } catch (e) { console.warn("[PlanPage] sync", e.message); }
         const s = await load();
         if (!live) return;
         setBusy(null);
-        setMessage(s?.plan === "pro"
-          ? { ok: true, text: "You're on Pro. Thank you!" }
-          : { ok: true, text: "Your payment is being confirmed. Refresh this page in a minute." });
-        setParams({}, { replace: true });
+        if (justPaid) {
+          setMessage(s?.plan === "pro"
+            ? { ok: true, text: "You're on Pro. Thank you!" }
+            : { ok: true, text: "Your payment is being confirmed. Refresh this page in a minute." });
+        }
+        // ?org stays: it is what keeps someone in two businesses on this one.
+        setParams((p) => { p.delete("checkout"); p.delete("billing"); return p; }, { replace: true });
       } else {
         await load();
       }
@@ -101,6 +107,7 @@ export default function PlanPage() {
       setMessage({ ok: true, text: "You're on Free. You won't be charged." });
     } catch (e) {
       setMessage({ ok: false, text: e.message });
+      if (e.code === "on_pro") load();
     } finally {
       setBusy(null); setConfirmFree(false);
     }
@@ -114,7 +121,7 @@ export default function PlanPage() {
   }
   if (!summary || busy === "sync") {
     return <div>{back}<h1 style={h1}>Plan &amp; billing</h1>
-      <p style={{ color: MUTED }}>{busy === "sync" ? "Confirming your payment…" : "Loading your plan…"}</p></div>;
+      <p style={{ color: MUTED }}>{busy === "sync" ? "Checking with Stripe…" : "Loading your plan…"}</p></div>;
   }
 
   const s = summary;
@@ -195,7 +202,7 @@ export default function PlanPage() {
           </p>
           {s.phase !== "choose" && s.phase !== "overdue" && (
             <p style={{ color: INK, fontSize: 15, lineHeight: 1.5 }}>
-              You don't have to do this yet. Everything stays included until {s.phase === "waiting" ? `you pick a plan after ${planDate(s.opens_on)}` : `you reach ${s.choose_at} paid registrations`}.
+              You don't have to do this yet. Everything stays included until {s.phase === "waiting" ? `you pick a plan after ${planDate(s.opens_on)}` : s.phase === "reached" ? "we ask you to pick a plan" : `you reach ${s.choose_at} paid registrations`}.
             </p>
           )}
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>

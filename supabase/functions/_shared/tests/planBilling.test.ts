@@ -1,6 +1,6 @@
 import { assertEquals, assertThrows } from 'https://deno.land/std@0.177.0/testing/asserts.ts';
-import { checkoutParams, eventTarget, type NoticeKind, priceFor, readSubscription, renderPlanEmail, subscriptionIsOn } from '../planBilling.ts';
-import { automationAllowed } from '../entitlements.ts';
+import { checkoutParams, currentSubscription, eventTarget, newestSession, type NoticeKind, priceFor, readSubscription, renderPlanEmail, subscriptionIsOn } from '../planBilling.ts';
+import { automationAllowed, hasInstructorTools } from '../entitlements.ts';
 
 const PRICES = { pro_monthly_cents: 9900, pro_yearly_cents: 99000 };
 
@@ -54,6 +54,30 @@ Deno.test('a declined renewal is found in both the old and the new Stripe event 
   assertEquals(eventTarget(ev({ id: 'in_1', billing_reason: 'subscription_create', subscription: 'sub_1' })).failedInvoice, null);
 });
 
+Deno.test('the live subscription wins, even over the one we had on file', () => {
+  const s = (id: string, status: string, created: number, over = {}) => sub({ id, status, created, ...over });
+  // Came back to Pro, and the event about the new one was lost.
+  assertEquals(currentSubscription([s('old', 'canceled', 1), s('new', 'active', 2)], 'old'), { id: 'new', live: 1 });
+  // Nothing live: the one we know is re-read, or its ending would never be applied.
+  assertEquals(currentSubscription([s('known', 'canceled', 1), s('later', 'canceled', 2)], 'known'), { id: 'known', live: 0 });
+  assertEquals(currentSubscription([s('a', 'active', 1), s('b', 'past_due', 2)], 'a'), { id: 'b', live: 2 });
+  assertEquals(currentSubscription([s('x', 'incomplete', 1), s('y', 'active', 2, { metadata: {} })], null), { id: null, live: 0 });
+});
+
+Deno.test('coming back from Stripe, and from an email, lands on the same business', () => {
+  const p = checkoutParams({ orgId: 'o1', customer: 'cus_1', interval: 'month', cents: 9900, siteUrl: 'https://x.test' });
+  assertEquals(p.success_url, 'https://x.test/admin/plan?org=o1&checkout=done');
+  assertEquals(p.cancel_url, 'https://x.test/admin/plan?org=o1');
+  assertEquals(renderPlanEmail('heads_up', FACTS).text.includes('/admin/plan?org=o1'), true);
+});
+
+Deno.test('two callers keep the same checkout, whatever order they list them in', () => {
+  const a = { id: 'cs_a', created: 5 }, b = { id: 'cs_b', created: 5 }, old = { id: 'cs_z', created: 1 };
+  assertEquals(newestSession([a, b, old]), newestSession([old, b, a]));
+  assertEquals(newestSession([old, a]), 'cs_a');
+  assertEquals(newestSession([]), null);
+});
+
 Deno.test("a family's checkout is never mistaken for a plan", () => {
   const ev = (o: unknown) => ({ type: 'checkout.session.completed', data: { object: o } });
   assertEquals(eventTarget(ev({ mode: 'payment', subscription: null })).subId, null);
@@ -61,7 +85,7 @@ Deno.test("a family's checkout is never mistaken for a plan", () => {
 });
 
 const FACTS = {
-  businessName: 'Tom & <b>Co</b>', siteUrl: 'https://x.test', paidCount: 41, chooseAt: 50, daysToChoose: 14,
+  businessName: 'Tom & <b>Co</b>', orgId: 'o1', siteUrl: 'https://x.test', paidCount: 41, chooseAt: 50, daysToChoose: 14,
   opensOn: '2027-02-03', deadline: '2027-02-17', prices: PRICES,
 };
 const KINDS: NoticeKind[] = ['heads_up', 'waiting', 'choose', 'last_days', 'moved_to_free', 'payment_failed', 'pro_ended'];
@@ -92,6 +116,10 @@ Deno.test('a business on Free sends only the emails it can see and switch off', 
   assertEquals(automationAllowed(free, 'check_in'), false);
   assertEquals(automationAllowed(free, 'thank_you'), true);
   assertEquals(automationAllowed(free, 'installment_reminder'), true);
-  for (const p of ['trial', 'pro', 'founding']) assertEquals(automationAllowed({ ...free, platform_plan: p }, 'check_in'), true, p);
+  assertEquals(hasInstructorTools(free), false);
+  for (const p of ['trial', 'pro', 'founding']) {
+    assertEquals(automationAllowed({ ...free, platform_plan: p }, 'check_in'), true, p);
+    assertEquals(hasInstructorTools({ ...free, platform_plan: p }), true, p);
+  }
   assertEquals(automationAllowed({ instructor_pay_model: 'legacy_own_platform', platform_plan: 'free' }, 'check_in'), true);
 });

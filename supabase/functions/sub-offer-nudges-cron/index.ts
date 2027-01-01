@@ -34,6 +34,7 @@ import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
 import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.39.0';
 import { loadOrgBrand, formatFromAddress } from '../_shared/orgBrand.ts';
 import { fetchWithRateLimitRetry, SINGLE_EMAIL_RETRY } from '../_shared/resendRateLimit.ts';
+import { hasInstructorTools } from '../_shared/entitlements.ts';
 import { stageForDaysOut, daysBetween, allNudgeDaysOut } from '../_shared/subNudgeStages.ts';
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')!;
@@ -107,10 +108,11 @@ serve(async (req: Request) => {
 
     // ── orgs that have been switched on ──
     let orgQ = supabase.from('organizations')
-      .select('id, name, slug, alert_email, sub_nudges_enabled')
+      .select('id, name, slug, alert_email, sub_nudges_enabled, instructor_pay_model, platform_plan')
       .eq('sub_nudges_enabled', true);
     if (scopeOrg) orgQ = orgQ.eq('id', scopeOrg);
-    const { data: orgs, error: orgErr } = await orgQ;
+    const { data: allOrgs, error: orgErr } = await orgQ;
+    const orgs = allOrgs?.filter(hasInstructorTools);
     if (orgErr) {
       console.error('[sub-offer-nudges-cron] org lookup failed:', orgErr);
       return json({ error: 'org_lookup_failed', detail: orgErr.message }, 500);

@@ -1,6 +1,6 @@
-// plan-billing-cron - once a day: send each trial business the plan email it is due,
-// move those whose time ran out to Free, and re-check every subscription with Stripe
-// in case an event never arrived.
+// plan-billing-cron - once a day: re-check every paying business with Stripe in case an
+// event never arrived, then send each trial business the plan email it is due and move
+// those whose time ran out to Free.
 //
 // What is due is decided in the database (plan_choice_due, 20270101a). A business is
 // never moved to Free unless its "choose" email went out: the deadline does not exist
@@ -15,7 +15,7 @@ import { hasCronSecret } from '../_shared/assertRole.ts';
 import { emailGuardActive } from '../_shared/emailGuard.ts';
 import { json } from '../_shared/instructor.ts';
 import type { NoticeKind } from '../_shared/planBilling.ts';
-import { loadPlanSettings, sendPlanNotice, stripeClient, syncSubscription } from '../_shared/planBillingServer.ts';
+import { loadPlanSettings, sendPlanNotice, stripeClient, syncCustomer, syncSubscription } from '../_shared/planBillingServer.ts';
 
 /** Longer than any Stripe retry schedule we would pick, so Stripe normally gets there first. */
 const UNPAID_DAYS = 30;
@@ -36,11 +36,43 @@ serve(async (req) => {
   const errors: unknown[] = [];
 
   try {
+    // Stripe first, so a payment whose event was lost is found before anyone is
+    // told they did not pick, or moved to Free while being billed.
+    const unsure = new Set<string>();
+    let s = admin.from('organization_plan_billing')
+      .select('organization_id, stripe_customer_id, stripe_subscription_id, past_due_since')
+      .not('stripe_customer_id', 'is', null);
+    if (onlyOrg) s = s.eq('organization_id', onlyOrg);
+    const { data: customers, error: sErr } = await s;
+    if (sErr) throw new Error(`customer read failed: ${sErr.message}`);
+    const stripe = stripeClient();
+    for (const b of (customers ?? []) as Array<{ organization_id: string; stripe_customer_id: string; stripe_subscription_id: string | null; past_due_since: string | null }>) {
+      try {
+        const r = await syncCustomer(admin, stripe, b.stripe_customer_id, b.stripe_subscription_id);
+        if (!r) continue;
+        if (r.live > 1) errors.push({ org: b.organization_id, kind: 'paying twice', live: r.live });
+        let after = r.planAfter;
+        // Stripe normally ends an unpaid subscription when its retries run out. That
+        // is a dashboard setting, so this makes sure "then you move to Free" is true
+        // whatever it says. Checked after the fresh read: a card fixed today stays Pro.
+        if (r.status === 'past_due' && b.past_due_since
+            && Date.now() - Date.parse(b.past_due_since) > UNPAID_DAYS * 86_400_000) {
+          await stripe.subscriptions.cancel(r.subscription);
+          after = (await syncSubscription(admin, stripe, r.subscription)).planAfter;
+        }
+        if (r.planBefore !== after) done.push({ org: b.organization_id, kind: 'subscription corrected', from: r.planBefore, to: after });
+      } catch (e) {
+        unsure.add(b.organization_id);
+        errors.push({ org: b.organization_id, kind: 'subscription', error: (e as Error).message });
+      }
+    }
+
     const settings = await loadPlanSettings(admin);
     const { data, error } = await admin.rpc('plan_choice_due', { p_org: onlyOrg, p_today: today });
     if (error) throw new Error(`plan_choice_due failed: ${error.message}`);
 
     for (const d of (data ?? []) as Due[]) {
+      if (unsure.has(d.organization_id)) continue; // Stripe did not answer: tomorrow
       try {
         const facts = {
           paidCount: d.paid_count, chooseAt: settings.choose_at, daysToChoose: settings.days_to_choose,
@@ -84,28 +116,6 @@ serve(async (req) => {
       }
     }
 
-    let s = admin.from('organization_plan_billing').select('organization_id, stripe_subscription_id, past_due_since')
-      .not('stripe_subscription_id', 'is', null);
-    if (onlyOrg) s = s.eq('organization_id', onlyOrg);
-    const { data: subs, error: sErr } = await s;
-    if (sErr) throw new Error(`subscription read failed: ${sErr.message}`);
-    const stripe = stripeClient();
-    for (const b of (subs ?? []) as Array<{ organization_id: string; stripe_subscription_id: string; past_due_since: string | null }>) {
-      try {
-        let r = await syncSubscription(admin, stripe, b.stripe_subscription_id);
-        // Stripe normally ends an unpaid subscription when its retries run out. That
-        // is a dashboard setting, so this makes sure "then you move to Free" is true
-        // whatever it says. Checked after the fresh read: a card fixed today stays Pro.
-        if (r.status === 'past_due' && b.past_due_since
-            && Date.now() - Date.parse(b.past_due_since) > UNPAID_DAYS * 86_400_000) {
-          await stripe.subscriptions.cancel(b.stripe_subscription_id);
-          r = { ...(await syncSubscription(admin, stripe, b.stripe_subscription_id)), planBefore: r.planBefore };
-        }
-        if (r.planBefore !== r.planAfter) done.push({ org: b.organization_id, kind: 'subscription corrected', from: r.planBefore, to: r.planAfter });
-      } catch (e) {
-        errors.push({ org: b.organization_id, kind: 'subscription', error: (e as Error).message });
-      }
-    }
   } catch (e) {
     errors.push({ error: (e as Error).message });
   }

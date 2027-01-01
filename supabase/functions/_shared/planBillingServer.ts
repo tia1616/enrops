@@ -7,7 +7,7 @@ import { loadOrgBrand, formatFromAddress } from './orgBrand.ts';
 import { fetchWithRateLimitRetry, SINGLE_EMAIL_RETRY } from './resendRateLimit.ts';
 import { isEmailAllowed } from './emailGuard.ts';
 import { deliver, type DeliverResult } from './claimThenSend.ts';
-import { type NoticeFacts, type NoticeKind, readSubscription, renderPlanEmail } from './planBilling.ts';
+import { currentSubscription, type NoticeFacts, type NoticeKind, readSubscription, renderPlanEmail } from './planBilling.ts';
 
 export const SITE_URL = (Deno.env.get('PUBLIC_SITE_URL') ?? 'https://enrops.com').replace(/\/+$/, '');
 
@@ -35,7 +35,7 @@ export async function loadPlanSettings(admin: SupabaseClient): Promise<PlanSetti
  */
 export async function sendPlanNotice(
   admin: SupabaseClient, orgId: string, kind: NoticeKind, ref: string,
-  facts: Omit<NoticeFacts, 'businessName' | 'siteUrl'>,
+  facts: Omit<NoticeFacts, 'businessName' | 'orgId' | 'siteUrl'>,
 ): Promise<DeliverResult> {
   let claimedId: string | null = null;
   return await deliver<NoticeKind>([kind], {
@@ -45,6 +45,16 @@ export async function sendPlanNotice(
         .select('id');
       if (error) throw new Error(`plan notice claim failed: ${error.message}`);
       claimedId = (data as Array<{ id: string }> | null)?.[0]?.id ?? null;
+      if (!claimedId) {
+        // A claim that reached nobody and is over an hour old belongs to a run that
+        // died before sending. Take it over, once, or the email is lost for good.
+        const { data: stale, error: sErr } = await admin.from('organization_plan_notices')
+          .update({ created_at: new Date().toISOString() })
+          .eq('organization_id', orgId).eq('kind', kind).eq('ref', ref).eq('recipients', 0)
+          .lt('created_at', new Date(Date.now() - 3_600_000).toISOString()).select('id');
+        if (sErr) throw new Error(`plan notice re-claim failed: ${sErr.message}`);
+        claimedId = (stale as Array<{ id: string }> | null)?.[0]?.id ?? null;
+      }
       return claimedId ? items : [];
     },
     send: async () => {
@@ -58,7 +68,7 @@ export async function sendPlanNotice(
       const to = [...new Set((members ?? []).map((m: { email: string | null }) => m.email?.trim().toLowerCase())
         .filter((e): e is string => !!e && e.includes('@')))].filter(isEmailAllowed);
       const brand = await loadOrgBrand(admin, null);
-      const mail = renderPlanEmail(kind, { ...facts, businessName: org.name, siteUrl: SITE_URL });
+      const mail = renderPlanEmail(kind, { ...facts, businessName: org.name, orgId, siteUrl: SITE_URL });
       let sent = 0;
       for (const email of to) {
         try {
@@ -113,4 +123,25 @@ export async function syncSubscription(admin: SupabaseClient, stripe: Stripe, su
     await sendPlanNotice(admin, f.orgId, 'pro_ended', f.subscription, {});
   }
   return { orgId: f.orgId, status: f.status, planBefore: row.plan_before, planAfter: row.plan_after, ignored: row.ignored };
+}
+
+export interface CustomerSync extends SyncResult { subscription: string; live: number }
+
+/**
+ * What this business has right now, asked of Stripe by CUSTOMER. Our row may not know
+ * the subscription yet (a lost event), or may still name an old one, so the row is
+ * never enough to decide someone has not paid. Null when they never subscribed.
+ */
+export async function syncCustomer(
+  admin: SupabaseClient, stripe: Stripe, customer: string, knownId: string | null,
+): Promise<CustomerSync | null> {
+  const list = await stripe.subscriptions.list({ customer, status: 'all', limit: 100 });
+  // 'unpaid' is one way Stripe can stop retrying a card: Pro is off, but the
+  // subscription lives on and could bill again beside a new one. End it.
+  for (const s of list.data) {
+    if (s.status === 'unpaid' && readSubscription(s).orgId) await stripe.subscriptions.cancel(s.id);
+  }
+  const { id, live } = currentSubscription(list.data, knownId);
+  if (live > 1) console.error(`[plan-billing] PAYING TWICE: ${customer} has ${live} live Pro subscriptions`);
+  return id ? { ...(await syncSubscription(admin, stripe, id)), subscription: id, live } : null;
 }

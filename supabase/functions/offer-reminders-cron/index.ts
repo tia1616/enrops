@@ -39,6 +39,7 @@ import { AVAILABILITY_OVERRIDE_NOTE_HTML, AVAILABILITY_OVERRIDE_NOTE_TEXT, hasAv
 // on a camp holds only its FIRST day. See _shared/campProgram.ts.
 import { anyCampProgram, campDayLabel, programRunLabel, runsClause } from '../_shared/campProgram.ts';
 import { roomDisplay } from '../_shared/roomLabel.ts';
+import { hasInstructorTools } from '../_shared/entitlements.ts';
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')!;
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -192,13 +193,19 @@ serve(async (req: Request) => {
 
     // -------------------- REMINDER PASS --------------------
     // Skip cycles where the admin disabled auto-reminders for this batch.
+    // ...and businesses whose plan has no instructor screens to act on a reply.
+    const { data: orgRows, error: orgErr } = await supabase
+      .from('organizations').select('id, instructor_pay_model, platform_plan');
+    if (orgErr) return json({ error: `business query: ${orgErr.message}` }, 500);
+    const orgsWithTools = new Set((orgRows ?? []).filter(hasInstructorTools).map((o) => o.id));
+
     const { data: enabledCycles } = runCamp
       ? await supabase
           .from('scheduling_cycles')
-          .select('id')
+          .select('id, organization_id')
           .eq('auto_reminders_enabled', true)
       : { data: [] };
-    const enabledCycleIds = (enabledCycles ?? []).map((c) => c.id);
+    const enabledCycleIds = (enabledCycles ?? []).filter((c) => orgsWithTools.has(c.organization_id)).map((c) => c.id);
     const { data: enabledSessions } = enabledCycleIds.length
       ? await supabase.from('camp_sessions').select('id').in('cycle_id', enabledCycleIds)
       : { data: [] };
@@ -378,13 +385,14 @@ serve(async (req: Request) => {
     // toggle lives on the org's afterschool scheduling_cycle. Two different orgs
     // can each have an "FA26" afterschool cycle with opposite toggle states, so
     // we gate on the (organization_id, term) PAIR — never by term name alone.
-    const { data: asCycles } = runProgram
+    const { data: asCycleRows } = runProgram
       ? await supabase
           .from('scheduling_cycles')
           .select('organization_id, name')
           .eq('cycle_type', 'afterschool')
           .eq('auto_reminders_enabled', true)
       : { data: [] };
+    const asCycles = (asCycleRows ?? []).filter((c) => orgsWithTools.has(c.organization_id));
     const enabledProgramKeys = new Set((asCycles ?? []).map((c) => `${c.organization_id}:${c.name}`));
     const asOrgIds = Array.from(new Set((asCycles ?? []).map((c) => c.organization_id)));
     const asTermNames = Array.from(new Set((asCycles ?? []).map((c) => c.name)));

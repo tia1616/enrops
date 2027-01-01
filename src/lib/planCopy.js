@@ -8,7 +8,6 @@ export const FREE_INCLUDES = [
   "Class rosters and the school calendar",
   "Contacts",
   "Confirmation, welcome and no-school-day emails",
-  "Class photos",
 ];
 
 export const PRO_ADDS = [
@@ -41,6 +40,9 @@ export function planNotice(s) {
     case "heads_up":
       return { tone: "info", title: `You're at ${s.paid_count} paid registrations`,
         body: `Everything is included until you reach ${s.choose_at}. Then you pick a plan.`, cta: "See the plans" };
+    case "reached":
+      return { tone: "info", title: `You reached ${s.choose_at} paid registrations`,
+        body: "Nothing changes today. We'll email you when it's time to pick a plan.", cta: "See the plans" };
     case "waiting":
       return { tone: "info", title: `You passed ${s.choose_at} paid registrations`,
         body: `Nothing changes while your enrollment is open. You'll pick a plan starting ${planDate(s.opens_on)}.`, cta: "See the plans" };
@@ -70,6 +72,10 @@ export function planStatus(s) {
   }
   if (s.plan === "trial") {
     const n = s.paid_count === 1 ? "1 paid registration" : `${s.paid_count} paid registrations`;
+    if (s.phase === "reached") {
+      return { title: "Everything is included right now",
+        body: `You have ${n}. Nothing changes today. We'll email you when it's time to pick a plan.` };
+    }
     if (s.phase === "waiting") {
       return { title: "Everything is included right now",
         body: `You've passed ${s.choose_at} paid registrations. Nothing changes while your enrollment is open. You'll pick a plan starting ${planDate(s.opens_on)}.` };

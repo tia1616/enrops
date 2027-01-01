@@ -38,6 +38,17 @@ export function commsLevelFor(
 }
 
 /**
+ * Does this org have the instructor screens? Same answer as canManageInstructors in
+ * src/lib/entitlements.js. A job that emails about instructors must ask: on Free
+ * there is no screen on which to act on what the email says.
+ */
+export function hasInstructorTools(
+  org: { instructor_pay_model?: string | null; platform_plan?: string | null } | null,
+): boolean {
+  return commsLevelFor(org) === 'full';
+}
+
+/**
  * Automations that send on every plan: REGISTRATION_AUTOMATION_KEYS plus
  * ALWAYS_LISTED_AUTOMATION_KEYS in src/lib/entitlements.js (a test compares them).
  */

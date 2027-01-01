@@ -38,7 +38,9 @@ serve(async (req) => {
     // One email per unpaid invoice, however many times the card is retried, and
     // only while it is still unpaid.
     if (failedInvoice && r.orgId && !r.ignored && r.status === 'past_due') {
-      await sendPlanNotice(admin, r.orgId, 'payment_failed', failedInvoice, {});
+      const n = await sendPlanNotice(admin, r.orgId, 'payment_failed', failedInvoice, {});
+      // Nothing else sends this one, so let Stripe deliver the event again.
+      if (n.status === 'released') throw new Error(`payment_failed email not sent: ${n.reason}`);
     }
     return new Response('ok', { status: 200 });
   } catch (e) {
